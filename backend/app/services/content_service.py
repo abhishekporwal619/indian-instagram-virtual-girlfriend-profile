@@ -6,6 +6,7 @@ code is exercised directly by the tests. All model calls are loopback (netguard)
 
 from __future__ import annotations
 
+import hashlib
 import json
 import random
 from datetime import datetime, timedelta, timezone
@@ -18,7 +19,8 @@ from ..audit import append_audit
 from ..config import PROJECT_ROOT, get_settings
 from ..models import (APPROVAL_STATUS, CONTENT_STATUS, PERSONA_STATUS, ApprovalQueue,
                       ContentItem, IdentityKit, Persona)
-from .consistency import get_embedder, phash_hamming, phash_of, score_against_reference
+from .consistency import (EmbeddingError, ReferenceNotFound, get_embedder, phash_hamming,
+                          phash_of, score_against_reference)
 from .image_client import ImageClient, ImageError
 from .labeling import burn_label
 from .text_client import TextClient, TextError
@@ -114,14 +116,22 @@ def image_prompt_from_kit(kit: IdentityKit, *, pose: str = "front-facing portrai
     return ", ".join(parts)
 
 
-def _seed_for(kit: IdentityKit, attempt: int) -> int:
+def _seed_for(kit: IdentityKit, attempt: int, salt: str = "") -> int:
+    """Deterministic seed with a bounded retry stride.
+
+    ``salt`` (the prompt/scene) spreads otherwise-identical seeds apart: without it every item
+    in a batch reuses the same noise pattern, which makes renders correlated and weakens the
+    perceptual-hash dedupe. Retries of the *same* item share the salt, so a retry still shifts
+    predictably by ``jitter``.
+    """
     pol = kit.seed_policy or {}
     base = int(pol.get("base_seed", 1000))
     jitter = int(pol.get("jitter", 1))
     mode = pol.get("mode", "deterministic")
     if mode == "random":
         return random.randint(1, 2**31 - 1)
-    return base + attempt * jitter
+    offset = int(hashlib.sha256(salt.encode("utf-8")).hexdigest()[:8], 16) % 9973
+    return base + offset + attempt * jitter
 
 
 class ContentService:
@@ -184,8 +194,11 @@ class ContentService:
 
     def _generate_image(self, session, persona, kit, prompt, actor) -> ContentItem:
         s = self.s
-        refs = [r for r in (kit.canonical_refs or {}).get("views", [])
-                if (PROJECT_ROOT / r).exists()]
+        # Resolve against the project root: canonical_refs are stored as project-relative paths,
+        # but scoring opens them directly and would silently find nothing from another cwd.
+        refs: list[str | Path] = [
+            str(PROJECT_ROOT / r) for r in (kit.canonical_refs or {}).get("views", [])
+            if (PROJECT_ROOT / r).exists()]
         attempt = 0
         last_score = 0.0
         payload_path = ""
@@ -195,7 +208,7 @@ class ContentService:
         pos = ""
 
         while attempt <= s.max_retries:
-            seed = _seed_for(kit, attempt)
+            seed = _seed_for(kit, attempt, salt=prompt or "")
             pos = image_prompt_from_kit(kit, extra=prompt or "")
             neg = ", ".join(kit.negative_prompt_list or [])
             # Prefer reference-face conditioning when the node is loaded; fall back to the
@@ -218,7 +231,26 @@ class ContentService:
 
             # score against the canonical reference sheet
             if refs:
-                last_score = score_against_reference(raw, refs, self._embedder())
+                try:
+                    last_score = score_against_reference(raw, refs, self._embedder())
+                except ReferenceNotFound as exc:
+                    append_audit(session, actor=actor, action="score",
+                                 subject_type="persona", subject_id=persona.id,
+                                 payload={"error": str(exc), "refs": refs},
+                                 detail={"error": str(exc)})
+                    raise PipelineError(f"cannot score render: {exc}") from exc
+                except EmbeddingError as exc:
+                    # Rubric §1: no face -> reject with reason no_face, retried like any
+                    # other below-threshold render rather than crashing the pipeline.
+                    last_score = 0.0
+                    append_audit(session, actor=actor, action="score",
+                                 subject_type="content_item", subject_id="",
+                                 payload={"seed": seed, "score": 0.0,
+                                          "threshold": s.consistency_threshold},
+                                 detail={"retry": attempt, "verdict": "no_face",
+                                         "error": str(exc)})
+                    attempt += 1
+                    continue
             else:
                 last_score = 1.0  # no reference yet — first-run anchor
             model_hash = f"{self.image.checkpoint}:{seed}"

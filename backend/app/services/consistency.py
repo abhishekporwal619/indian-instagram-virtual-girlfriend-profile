@@ -98,6 +98,14 @@ def cosine(a: list[float], b: list[float]) -> float:
     return dot / (na * nb)
 
 
+class ReferenceNotFound(RuntimeError):
+    """Raised when no canonical reference view could be resolved.
+
+    Deliberately an error rather than a low score: returning 0.0 here would look exactly like a
+    badly-drifted render, so a path bug would silently burn every retry and reject good images.
+    """
+
+
 def score_against_reference(
     candidate: str | Path,
     reference_paths: list[str | Path],
@@ -106,10 +114,17 @@ def score_against_reference(
     """Max cosine similarity between the candidate and any canonical reference view."""
     cand = embedder.embed(candidate)
     best = 0.0
+    resolved = 0
     for ref in reference_paths:
         if not Path(ref).exists():
             continue
+        resolved += 1
         best = max(best, cosine(cand, embedder.embed(ref)))
+    if resolved == 0:
+        raise ReferenceNotFound(
+            f"no canonical reference view resolved for {candidate} "
+            f"(checked {len(reference_paths)} path(s); cwd={Path.cwd()})"
+        )
     return best
 
 

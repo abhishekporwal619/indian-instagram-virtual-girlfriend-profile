@@ -154,6 +154,91 @@ def test_image_retry_then_reject_below_threshold(persona):
         assert len(fake.calls) > 1  # it retried
 
 
+def test_project_relative_refs_are_resolved(persona):
+    """canonical_refs are stored project-root-relative; scoring must still resolve them.
+
+    Regression: scoring used to open them relative to cwd, silently find nothing, and return
+    0.0 — which looked exactly like a drifted render and rejected every image after 4 retries.
+    """
+    from app.config import PROJECT_ROOT
+
+    src = PROJECT_ROOT / "assets" / "personas" / persona.slug / "reference" / "front.png"
+    assert src.exists(), "real anchor must exist for this regression test"
+
+    class RealFace(FakeImage):
+        def ip_adapter_available(self):
+            return False
+
+        def generate(self, prompt, negative, **kwargs):
+            self.calls.append({"prompt": prompt, "negative": negative, **kwargs})
+            return src.read_bytes()
+
+    rel = f"assets/personas/{persona.slug}/reference/front.png"
+    with Session(get_engine()) as s:
+        kit = s.exec(select(IdentityKit).where(IdentityKit.persona_id == persona.id)).first()
+        kit.canonical_refs = {"views": [rel]}
+        s.add(kit)
+        s.commit()
+
+    fake = RealFace()
+    svc = _service(text=FakeText(), image=fake)
+    ids = svc.generate(persona.slug, "image", prompt="probe", actor="user")
+    with Session(get_engine()) as s:
+        item = s.get(ContentItem, ids[0])
+        assert item.status == "draft"
+        assert item.consistency_score is not None and item.consistency_score > 0.9
+
+
+def test_faceless_render_is_rejected_not_crashed(persona, monkeypatch):
+    """Rubric §1: no face in the render -> retry, then reject with reason no_face."""
+    from app.config import PROJECT_ROOT
+    from app.services import content_service as cs
+
+    class FaceLess(FakeImage):
+        def ip_adapter_available(self):
+            return False
+
+    class RaisingEmbedder:
+        name = "raising"
+
+        def embed(self, path):
+            raise cs.EmbeddingError(f"no face detected in {path}")
+
+    monkeypatch.setattr(cs, "get_embedder", lambda: RaisingEmbedder())
+
+    rel = f"assets/personas/{persona.slug}/reference/front.png"
+    assert (PROJECT_ROOT / rel).exists()
+    with Session(get_engine()) as s:
+        kit = s.exec(select(IdentityKit).where(IdentityKit.persona_id == persona.id)).first()
+        kit.canonical_refs = {"views": [rel]}
+        s.add(kit)
+        s.commit()
+
+    fake = FaceLess()
+    svc = _service(text=FakeText(), image=fake)
+    ids = svc.generate(persona.slug, "image", prompt="probe", actor="user")
+    with Session(get_engine()) as s:
+        item = s.get(ContentItem, ids[0])
+        assert item.status == "rejected"
+        assert len(fake.calls) > 1  # it retried rather than raising
+
+
+def test_seeds_are_prompt_salted_and_retry_shifted(persona):
+    """Different scenes get different seeds; a retry of the same scene shifts by jitter."""
+    from app.services.content_service import _seed_for
+
+    with Session(get_engine()) as s:
+        kit = s.exec(select(IdentityKit).where(IdentityKit.persona_id == persona.id)).first()
+    a = _seed_for(kit, 0, salt="market run")
+    b = _seed_for(kit, 0, salt="filter coffee")
+    assert a != b, "batch items must not share one noise seed"
+    # deterministic
+    assert _seed_for(kit, 0, salt="market run") == a
+    # retries of the same item still move predictably
+    stride = int((kit.seed_policy or {}).get("jitter", 1))
+    assert _seed_for(kit, 1, salt="market run") - a == stride
+
+
 def test_video_disabled_by_default(persona):
     svc = _service(text=FakeText(), image=FakeImage())
     with pytest.raises(PipelineError, match="video module is disabled"):

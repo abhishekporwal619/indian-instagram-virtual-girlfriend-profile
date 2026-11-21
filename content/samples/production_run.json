@@ -1,0 +1,83 @@
+{
+  "threshold": 0.62,
+  "personas": {
+    "ananya-iyer": [
+      {
+        "n": 1,
+        "scene": "the 6 am market run, cane basket in hand",
+        "id": "ca5467df-0f62-4e1b-85e7-f43726c1787e",
+        "status": "draft",
+        "score": 0.8227761040933103,
+        "seed": 20261121,
+        "model_hash": "sd_xl_base_1.0.safetensors:20261121",
+        "payload_path": "assets\\personas\\ananya-iyer\\generated\\ananya-iyer_20261121_labeled.png",
+        "label_path": "assets\\personas\\ananya-iyer\\generated\\ananya-iyer_20261121_labeled.png",
+        "seconds": 22.5
+      },
+      {
+        "n": 2,
+        "scene": "filter coffee at the stall, steel tumbler steaming",
+        "id": "01af46a7-4a2d-455b-b576-be7a8f22ae68",
+        "status": "draft",
+        "score": 0.8150160097759257,
+        "seed": 20261121,
+        "model_hash": "sd_xl_base_1.0.safetensors:20261121",
+        "payload_path": "assets\\personas\\ananya-iyer\\generated\\ananya-iyer_20261121_labeled.png",
+        "label_path": "assets\\personas\\ananya-iyer\\generated\\ananya-iyer_20261121_labeled.png",
+        "seconds": 17.0
+      }
+    ],
+    "meera-sharma": [
+      {
+        "n": 1,
+        "scene": "the same sketch at stage 1, pencil ghost lines",
+        "id": "758efec8-000e-45aa-a1fb-d4e134d094cb",
+        "status": "draft",
+        "score": 0.7021365720133981,
+        "seed": 20261122,
+        "model_hash": "sd_xl_base_1.0.safetensors:20261122",
+        "payload_path": "assets\\personas\\meera-sharma\\generated\\meera-sharma_20261122_labeled.png",
+        "label_path": "assets\\personas\\meera-sharma\\generated\\meera-sharma_20261122_labeled.png",
+        "seconds": 17.6
+      },
+      {
+        "n": 2,
+        "scene": "the same sketch at stage 2, inked contours",
+        "id": "e41597ae-2dc5-4c61-b295-a442af784290",
+        "status": "draft",
+        "score": 0.6860456278891927,
+        "seed": 20261122,
+        "model_hash": "sd_xl_base_1.0.safetensors:20261122",
+        "payload_path": "assets\\personas\\meera-sharma\\generated\\meera-sharma_20261122_labeled.png",
+        "label_path": "assets\\personas\\meera-sharma\\generated\\meera-sharma_20261122_labeled.png",
+        "seconds": 16.8
+      }
+    ],
+    "zoya-khan": [
+      {
+        "n": 1,
+        "scene": "couplet card on the desk, aaj ka sher",
+        "id": "d5c6bfee-6064-4070-9a73-abd7f15706fd",
+        "status": "draft",
+        "score": 0.8262239659331215,
+        "seed": 20261123,
+        "model_hash": "sd_xl_base_1.0.safetensors:20261123",
+        "payload_path": "assets\\personas\\zoya-khan\\generated\\zoya-khan_20261123_labeled.png",
+        "label_path": "assets\\personas\\zoya-khan\\generated\\zoya-khan_20261123_labeled.png",
+        "seconds": 19.8
+      },
+      {
+        "n": 2,
+        "scene": "practice sheet, qalam aur kaghaz",
+        "id": "9b327fe1-a11e-4153-b62b-647f4306de7e",
+        "status": "draft",
+        "score": 0.8263799478194783,
+        "seed": 20261123,
+        "model_hash": "sd_xl_base_1.0.safetensors:20261123",
+        "payload_path": "assets\\personas\\zoya-khan\\generated\\zoya-khan_20261123_labeled.png",
+        "label_path": "assets\\personas\\zoya-khan\\generated\\zoya-khan_20261123_labeled.png",
+        "seconds": 17.4
+      }
+    ]
+  }
+}

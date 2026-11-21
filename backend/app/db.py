@@ -24,11 +24,43 @@ def get_engine():
     return _engine
 
 
+def _repair_legacy_auditlog(engine) -> bool:
+    """Repair a pre-v0.2 ``auditlog`` whose primary key was declared ``BIGINT``.
+
+    SQLite only treats an ``INTEGER PRIMARY KEY`` column as a rowid alias and assigns it
+    automatically; a ``BIGINT PRIMARY KEY`` is an ordinary NOT NULL column, so every
+    ``append_audit`` insert fails with ``NOT NULL constraint failed: auditlog.id``. The stale
+    schema survives ``create_all`` because the table already exists, so it is rebuilt here.
+    Ids are carried across so the hash chain stays intact.
+    """
+    with engine.connect() as conn:
+        row = conn.exec_driver_sql(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='auditlog'"
+        ).first()
+        if not row or "BIGINT" not in (row[0] or "").upper():
+            return False
+        conn.exec_driver_sql("ALTER TABLE auditlog RENAME TO _auditlog_legacy")
+        conn.commit()
+    SQLModel.metadata.create_all(engine)  # recreates auditlog with INTEGER PK
+    cols = ("id", "ts", "actor", "action", "subject_type", "subject_id",
+            "payload_hash", "prev_row_hash", "detail", "row_hash")
+    with engine.connect() as conn:
+        conn.exec_driver_sql(
+            f"INSERT INTO auditlog ({', '.join(cols)}) "
+            f"SELECT {', '.join(cols)} FROM _auditlog_legacy"
+        )
+        conn.exec_driver_sql("DROP TABLE _auditlog_legacy")
+        conn.commit()
+    return True
+
+
 def init_db() -> None:
-    """Create all tables. Idempotent."""
+    """Create all tables and apply schema repairs. Idempotent."""
     from . import models  # noqa: F401  (register tables)
 
-    SQLModel.metadata.create_all(get_engine())
+    engine = get_engine()
+    SQLModel.metadata.create_all(engine)
+    _repair_legacy_auditlog(engine)
 
 
 @contextmanager
