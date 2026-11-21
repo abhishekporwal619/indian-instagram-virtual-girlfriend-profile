@@ -203,6 +203,13 @@ if [[ -d "$COMFY_MODELS" ]]; then
 else
   wr "ComfyUI models dir not found at $COMFY_MODELS"
 fi
+# Safety classifier (GUARDRAILS H5) — a missing filter fails CLOSED, so treat it as a hard gate.
+SAFETY_MODEL="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/models/nsfw/model_int8.onnx"
+if [[ -f "$SAFETY_MODEL" ]] && [[ $(stat -c%s "$SAFETY_MODEL") -eq 87333629 ]]; then
+  ok "safety classifier present ($(du -h "$SAFETY_MODEL" | cut -f1))"
+else
+  ko "safety classifier missing/truncated — run scripts/bootstrap_models.sh (generation will be blocked)"
+fi
 # Local model service endpoints (started separately; WARN if down)
 for spec in "llm:127.0.0.1:18435" "hermes-llm:127.0.0.1:18434" "image:127.0.0.1:8188"; do
   name="${spec%%:*}"; addr="${spec#*:}"; host="${addr%:*}"; port="${addr##*:}"

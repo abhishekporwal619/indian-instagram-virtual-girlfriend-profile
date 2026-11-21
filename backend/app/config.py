@@ -38,6 +38,14 @@ class Settings(BaseSettings):
     max_retries: int = 3                 # bounded consistency retries
     consistency_threshold: float = 0.62  # docs/CONSISTENCY_RUBRIC.md
 
+    # --- safety filter (GUARDRAILS H5) ---
+    # Local ViT classifier (onnxruntime, CPU). `required=true` fails CLOSED: if the filter
+    # cannot run, the render is treated as unverified and eventually rejected rather than
+    # allowed through unchecked.
+    safety_model_path: Path = PROJECT_ROOT / "models" / "nsfw" / "model_int8.onnx"
+    safety_threshold: float = 0.70       # p(nsfw) at/above which a render is unsafe
+    safety_required: bool = True
+
     # --- graph api ---
     graph_base_url: str = "https://graph.instagram.com"
     graph_api_version: str = "v21.0"

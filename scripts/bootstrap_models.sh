@@ -52,5 +52,16 @@ else
     https://huggingface.co/h94/IP-Adapter/resolve/main/models/image_encoder/model.safetensors
 fi
 
+echo "[5] Safety classifier (GUARDRAILS H5) — ONNX export of Falconsai/nsfw_image_detection"
+SAFETY_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/models/nsfw"
+mkdir -p "$SAFETY_DIR"
+SAFETY="$SAFETY_DIR/model_int8.onnx"
+if [[ -f "$SAFETY" ]] && [[ $(stat -c%s "$SAFETY") -eq 87333629 ]]; then
+  echo "    present ($(du -h "$SAFETY" | cut -f1))"
+else
+  curl -sL --retry 3 -o "$SAFETY" \
+    https://huggingface.co/onnx-community/nsfw_image_detection-ONNX/resolve/main/onnx/model_int8.onnx
+fi
+
 echo
 echo "Restart ComfyUI so it loads the new node, then run scripts/check_env.sh."

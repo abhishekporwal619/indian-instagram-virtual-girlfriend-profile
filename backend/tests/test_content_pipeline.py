@@ -43,12 +43,14 @@ class FakeImage:
         return buf.getvalue()
 
 
-def _service(text=None, image=None):
+def _service(text=None, image=None, safety=None):
     svc = ContentService()
     if text is not None:
         svc.text = text
     if image is not None:
         svc.image = image
+    # Default: permissive stub so the existing suite never touches the real 87 MB classifier.
+    svc.safety = safety or (lambda path: {"safe": True, "nsfw_prob": 0.0})
     return svc
 
 

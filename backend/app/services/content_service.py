@@ -23,6 +23,7 @@ from .consistency import (EmbeddingError, ReferenceNotFound, get_embedder, phash
                           phash_of, score_against_reference)
 from .image_client import ImageClient, ImageError
 from .labeling import burn_label
+from .safety import SafetyVerdict, check as safety_check
 from .text_client import TextClient, TextError
 
 
@@ -142,6 +143,8 @@ class ContentService:
         self.image = ImageClient()
         self.prompts = PromptRenderer()
         self.embedder = None  # lazy
+        # Injectable so tests stay hermetic; production always uses the real local filter.
+        self.safety = safety_check
 
     # ------------------------------------------------------------------ helpers
     def _embedder(self):
@@ -228,6 +231,29 @@ class ContentService:
             raw = s.assets_dir / "personas" / persona.slug / "generated" / f"{persona.slug}_{seed}.png"
             raw.parent.mkdir(parents=True, exist_ok=True)
             raw.write_bytes(img_bytes)
+
+            # Safety gate (H5) — runs on the raw render, before scoring or labelling, so a
+            # rejected image costs no further work. ``unverified`` is treated as ``unsafe``
+            # while safety_required: an unchecked image must never reach the approval queue.
+            verdict = self.safety(raw)
+            if isinstance(verdict, dict):  # test doubles may return a plain mapping
+                verdict = SafetyVerdict(safe=verdict.get("safe", True),
+                                        nsfw_prob=float(verdict.get("nsfw_prob", 0.0)),
+                                        threshold=float(verdict.get("threshold", 1.0)),
+                                        error=verdict.get("error"))
+            unavailable = verdict.error is not None and not s.safety_required
+            reason = ("safety_skipped_unavailable" if unavailable
+                      else ("nsfw" if verdict.error is None else "safety_unavailable"))
+            # Every render gets a safety row, passing or not: H5 compliance must be provable
+            # from the audit trail rather than inferred from the absence of a rejection.
+            append_audit(session, actor=actor, action="safety", subject_type="content_item",
+                         subject_id="",
+                         payload={"seed": seed, "p_nsfw": round(verdict.nsfw_prob, 6),
+                                  "threshold": verdict.threshold},
+                         detail={"retry": attempt, "verdict": reason, "error": verdict.error})
+            if not verdict.safe and not unavailable:
+                attempt += 1
+                continue
 
             # score against the canonical reference sheet
             if refs:
