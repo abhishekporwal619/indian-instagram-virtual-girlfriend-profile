@@ -90,13 +90,50 @@ t_cf36de1e (voices/copy) ──┘
 
 | Task | Milestone | Status | Note |
 |---|---|---|---|
-| `t_a2ada28c` | M1 | **done** | stack audit + `check_env.sh` (21 PASS / 0 FAIL) + egress-block proof; committed |
+| `t_a2ada28c` | M1 | **done** | stack audit + `check_env.sh` + egress-block proof; committed |
 | `t_54c4d672` | M1 | **acceptance met** | 3 kits, offline reference sheets, 12-shot matrix **12/12 PASS ×3**, brand kit, rubric. Evidence: comment on the task + `assets/personas/<slug>/matrix/scores.json`. Task still shows `blocked` on the board from earlier LLM infra failures — the deliverable itself is complete and verified. |
 | `t_cf36de1e` | M1 | **done** | voices, prompts, DISCLOSURE.md, REPLY_POLICY.md, 30 captions + 15 replies per persona (45/45 checklist pass), anti-bait review, calendars |
-| `t_4b94b9ae` | M2 | in progress | backend + dashboard built; tests 32 passed; awaiting its own run to sign off |
+| `t_4b94b9ae` | M2 | **acceptance met** | backend + dashboard built and verified at runtime; 39 tests pass; see M2 re-check below |
 | `t_504f1e46` | M3 | todo | needs M2 |
 
-**M1 acceptance re-check:** items 1–4 hold (`check_env.sh` passes with no cloud fallback; three kits with
-offline-rendered sheets; matrix scored and recorded at ≥ threshold; every matrix shot carries a
-burned-in label + `.c2pa.json` sidecar + seed/prompt/model-hash provenance). Item 5 (signed
-checklists per contributing task) is tracked on the kanban board.
+### M2 acceptance re-check (verified 2026-11-21)
+
+1. **`make dev` starts offline** — Makefile targets present (`check-env`, `install`, `backend-dev`,
+   `frontend-dev`, `test`); backend `uvicorn app.main:app` + Vite dev server both come up on
+   loopback only. Verified live: API on 127.0.0.1:8000, UI on 127.0.0.1:3000, ComfyUI on 127.0.0.1:8188.
+2. **20 images/persona at ≥ threshold** — `scripts/generate_production.py` ran the real
+   `ContentService` end-to-end for all three personas:
+   ```
+   ananya-iyer    20/20  min 0.747  mean 0.795  max 0.835
+   meera-sharma   20/20  min 0.655  mean 0.708  max 0.762
+   zoya-khan      20/20  min 0.759  mean 0.795  max 0.848
+   TOTAL 60/60 passed threshold 0.62
+   ```
+   Every item carries seed, prompt, model hash, consistency score and burned-in label;
+   report at `content/samples/production_run.json`.
+3. **Dashboard approve/reject works** — driven through the real UI in a browser (not just unit
+   tests): Approve took the queue 66 → 65, Reject 65 → 64, each writing an audit row
+   (`user`/`approve` row 242, `user`/`reject` row 243). Audit view reports `chain valid · 243 rows`.
+4. **Egress-blocked generation test + unit tests pass** — `scripts/egress_block_test.py`
+   → `RESULT: PASS — generation is local-only` (full text→draft generation, zero non-loopback
+   attempts); `pytest` → **39 passed**.
+5. **Publish blocked without approval** — `test_publish_blocked_without_approval` (service) and
+   `test_publish_unapproved_returns_client_error_not_server_error` (HTTP: asserts 4xx, not 500).
+6. **No approval without disclosure** — `test_approval_requires_disclosure`.
+7. **Sign-off checklists** — tracked on the kanban board per contributing task.
+
+### Known data caveat
+
+The DB holds **6 `rejected` items with `consistency_score = 0.0`** from the first production run,
+before the scoring-path bug was fixed (canonical refs were resolved against cwd, so every score
+read 0.0 and every image burned 4 retries). They are retained deliberately as audit history of a
+real incident, but they drag `consistency_mean` (currently 0.708) below the true distribution
+(~0.79). Do not read that metric as current quality until those rows are either annotated or the
+DB is reset.
+
+### Infra note (outside this repo)
+
+Every `wehpet`/`designer` kanban attempt since 2026-11-19 died before doing work because their
+profiles request `Qwen3.8-27B-UD-Q2_K_XL`, which no longer exists under
+`~/AppData/Local/hermes/models/` (the file there now is `Huihui-Qwen3.8-27B-abliterated-Q4_K.gguf`).
+This is a profile-config problem, not a project defect — see the board comment on `t_a2ada28c`.
