@@ -79,7 +79,13 @@ def build_graph_payload(item: ContentItem, persona: Persona) -> dict:
 
 
 def publish(session: Session, content_item_id: str, *, actor: str = "user") -> dict:
-    item, queue = assert_publishable(session, content_item_id)
+    # assert_publishable raises ApprovalError (H4: no approval, or not in an approvable state).
+    # Surface it as PublishError so the API answers with a clean 4xx instead of a 500 — the
+    # approval gate must be a visible rejection, never an internal error.
+    try:
+        item, queue = assert_publishable(session, content_item_id)
+    except ApprovalError as exc:
+        raise PublishError(str(exc)) from exc
     persona = session.get(Persona, item.persona_id)
     if not persona:
         raise PublishError("persona not found")

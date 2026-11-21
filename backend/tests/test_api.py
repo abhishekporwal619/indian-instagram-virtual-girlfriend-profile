@@ -59,3 +59,30 @@ def test_metrics_have_no_addiction_proxies(client):
     banned = {"streak", "intimacy", "response_latency", "dependency", "retention_score"}
     assert names.isdisjoint(banned)
     assert "consistency_mean" in names
+
+
+def test_publish_unapproved_returns_client_error_not_server_error(client, persona):
+    """H4: publishing an unapproved draft must reject with a 4xx, not a 500.
+
+    The approval gate is the most important guardrail. A 500 suggests an internal bug; a 4xx
+    clearly communicates the precondition failure to the client (and clients can surface it
+    as a friendly message).
+    """
+    from app.models import ContentItem, ApprovalQueue
+    from app.db import get_engine
+    from sqlmodel import Session, select
+
+    with Session(get_engine()) as s:
+        item = ContentItem(persona_id=persona.id, kind="image", status="draft", disclosure=True,
+                           payload_path="x.png", caption="hello")
+        s.add(item)
+        s.flush()
+        queue = ApprovalQueue(content_item_id=item.id, status="pending")
+        s.add(queue)
+        s.commit()
+        item_id = item.id
+
+    r = client.post(f"/publish/{item_id}")
+    assert r.status_code in (400, 403, 409), f"publish without approval must return 4xx, got {r.status_code}"
+    body = r.json()
+    assert "approved" in body.get("detail", "").lower(), f"error message must mention approval status; got {body}"

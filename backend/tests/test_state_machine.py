@@ -22,12 +22,13 @@ def _draft(session, persona_id, *, disclosure=True, kind="image"):
 
 
 def test_publish_blocked_without_approval(persona):
+    """H4/S6: publishing an unapproved draft is rejected."""
     with Session(get_engine()) as s:
         item = _draft(s, persona.id)
         s.commit()
         item_id = item.id
     with Session(get_engine()) as s:
-        with pytest.raises(approval_svc.ApprovalError):
+        with pytest.raises(publisher_svc.PublishError, match="approved"):
             publisher_svc.publish(s, item_id)
 
 
