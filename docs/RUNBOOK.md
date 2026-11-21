@@ -19,6 +19,17 @@ Stack + ports + startup order: `docs/LOCAL_STACK.md` §7.
 1. **`bash scripts/check_env.sh`** — hard gate.
 2. **Text model** — the studio's local LLM. The default in `backend/.env` points at the dedicated
    CPU server on `127.0.0.1:18435`; the Hermes local runtime server on `127.0.0.1:18434` also works.
+   Start the 18435 server with:
+
+   ```bash
+   cd "$LOCALAPPDATA/hermes/models"
+   "$LOCALAPPDATA/hermes/tools/llamacpp-cuda-12144-win32-x64/llama-server.exe" \
+     -m Qwen3.5-9B-Q4_K_M.gguf --host 127.0.0.1 --port 18435 --alias studio-llm -ngl 0 -c 8192
+   ```
+
+   `-ngl 0` keeps text on CPU so diffusion keeps the GPU. `--alias studio-llm` matches
+   `STUDIO_LLM_MODEL` in `backend/.env`, so no `.env` edit is needed. If caption/reply generation
+   fails with `ConnectError 10061`, this server is simply not running — start it and retry.
 3. **ComfyUI** — headless on `127.0.0.1:8188` (see `docs/LOCAL_STACK.md` §7 for the exact command).
 4. **Backend + worker** — `make -C backend dev` (FastAPI on `127.0.0.1:8000`, worker thread inside).
 5. **Dashboard** — `make -C frontend dev` (`http://127.0.0.1:5173`).

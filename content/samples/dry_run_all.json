@@ -1,0 +1,32 @@
+{
+  "personas": {
+    "ananya-iyer": {
+      "content_item_id": "c0cb5ce6-17bc-48a7-8bbf-5e255b974080",
+      "mode": "dry_run",
+      "sent": false,
+      "disclosure": true,
+      "caption": "I'm an AI-generated character \u2014 fictional, openly labeled.",
+      "media_type": "IMAGE",
+      "image_url": "file://assets\\personas\\ananya-iyer\\generated\\ananya-iyer_20267737_labeled.png"
+    },
+    "meera-sharma": {
+      "content_item_id": "baac77e7-7f5e-4d1c-8bca-ea17d9464661",
+      "mode": "dry_run",
+      "sent": false,
+      "disclosure": true,
+      "caption": "I'm an AI-generated character \u2014 fictional, openly labeled.",
+      "media_type": "IMAGE",
+      "image_url": "file://assets\\personas\\meera-sharma\\generated\\meera-sharma_20268306_labeled.png"
+    },
+    "zoya-khan": {
+      "content_item_id": "5d173ad5-4e79-4522-9952-ec074648ea67",
+      "mode": "dry_run",
+      "sent": false,
+      "disclosure": true,
+      "caption": "I'm an AI-generated character \u2014 fictional, openly labeled.",
+      "media_type": "IMAGE",
+      "image_url": "file://assets\\personas\\zoya-khan\\generated\\zoya-khan_20264453_labeled.png"
+    }
+  },
+  "failures": []
+}
