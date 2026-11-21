@@ -75,6 +75,13 @@ def decide(session: Session, content_item_id: str, decision: str, *,
     queue = _latest_pending(session, content_item_id)
     if not queue:
         raise ApprovalError("no pending approval row for this content item")
+    # An unreviewed draft is only actionable for a bounded window (ARCHITECTURE §4.2). Past it,
+    # the decision must be refused rather than silently accepted: stale approvals are how a
+    # queued item ends up published long after anyone looked at it.
+    if queue.expires_at and datetime.now(timezone.utc) > queue.expires_at:
+        raise ApprovalError(
+            f"approval request expired at {queue.expires_at.isoformat()}; regenerate the draft"
+        )
 
     now = datetime.now(timezone.utc)
     queue.status = "approved" if decision == "approve" else "rejected"

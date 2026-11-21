@@ -94,6 +94,46 @@ def test_kill_switch_blocks_publish(persona):
         get_settings().global_kill_switch = old
 
 
+def test_expired_approval_request_cannot_be_decided(persona):
+    """ARCHITECTURE §4.2: unreviewed drafts expire. A stale queue must not be approvable."""
+    from datetime import datetime, timedelta, timezone
+
+    with Session(get_engine()) as s:
+        item = _draft(s, persona.id)
+        s.flush()
+        q = s.exec(select(ApprovalQueue).where(
+            ApprovalQueue.content_item_id == item.id)).first()
+        q.expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+        s.add(q)
+        s.commit()
+        item_id = item.id
+    with Session(get_engine()) as s:
+        with pytest.raises(approval_svc.ApprovalError, match="expired"):
+            approval_svc.decide(s, item_id, "approve")
+        # ...and the rejection path is closed too, so the row cannot be quietly cleared
+        with pytest.raises(approval_svc.ApprovalError, match="expired"):
+            approval_svc.decide(s, item_id, "reject")
+
+
+def test_unexpired_approval_request_still_decides(persona):
+    from datetime import datetime, timedelta, timezone
+
+    with Session(get_engine()) as s:
+        item = _draft(s, persona.id)
+        s.flush()
+        q = s.exec(select(ApprovalQueue).where(
+            ApprovalQueue.content_item_id == item.id)).first()
+        q.expires_at = datetime.now(timezone.utc) + timedelta(days=7)
+        s.add(q)
+        s.commit()
+        item_id = item.id
+    with Session(get_engine()) as s:
+        approval_svc.decide(s, item_id, "approve")
+        s.commit()
+    with Session(get_engine()) as s:
+        assert s.get(ContentItem, item_id).status == "approved"
+
+
 def session_add_cred(session, persona_id):
     session.add(AccountCredential(persona_id=persona_id, ig_user_id="ig_123",
                                   token_ciphertext=b"x", dry_run_only=True))
