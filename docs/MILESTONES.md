@@ -86,12 +86,17 @@ t_cf36de1e (voices/copy) ──┘
 - The system's only outbound network path is the Graph API client, post-approval, dry-run default — proven by test.
 - Root task `t_5ac453c9` acceptance re-checked: fully local, multi-account, minimum **supervised** interference, openly-labeled honest personas.
 
-## Status at spec time (2026-11-19)
+## Status (updated 2026-11-21)
 
 | Task | Milestone | Status | Note |
 |---|---|---|---|
-| `t_a2ada28c` | M1 | blocked (infra: context-window failures ×2, retry-ready) | retry unblocks the whole M1 |
-| `t_54c4d672` | M1 | todo | waiting on this spec (unblocked by this task's completion) |
-| `t_cf36de1e` | M1 | todo | waiting on this spec |
-| `t_4b94b9ae` | M2 | todo | needs M1 (stack + kits + spec) |
+| `t_a2ada28c` | M1 | **done** | stack audit + `check_env.sh` (21 PASS / 0 FAIL) + egress-block proof; committed |
+| `t_54c4d672` | M1 | **acceptance met** | 3 kits, offline reference sheets, 12-shot matrix **12/12 PASS ×3**, brand kit, rubric. Evidence: comment on the task + `assets/personas/<slug>/matrix/scores.json`. Task still shows `blocked` on the board from earlier LLM infra failures — the deliverable itself is complete and verified. |
+| `t_cf36de1e` | M1 | **done** | voices, prompts, DISCLOSURE.md, REPLY_POLICY.md, 30 captions + 15 replies per persona (45/45 checklist pass), anti-bait review, calendars |
+| `t_4b94b9ae` | M2 | in progress | backend + dashboard built; tests 32 passed; awaiting its own run to sign off |
 | `t_504f1e46` | M3 | todo | needs M2 |
+
+**M1 acceptance re-check:** items 1–4 hold (`check_env.sh` passes with no cloud fallback; three kits with
+offline-rendered sheets; matrix scored and recorded at ≥ threshold; every matrix shot carries a
+burned-in label + `.c2pa.json` sidecar + seed/prompt/model-hash provenance). Item 5 (signed
+checklists per contributing task) is tracked on the kanban board.
