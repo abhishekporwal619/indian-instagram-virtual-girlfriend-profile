@@ -1,0 +1,123 @@
+"""Data model — mirrors docs/ARCHITECTURE.md §4.2.
+
+Entities: Persona, IdentityKit, ContentItem, ApprovalQueue, AccountCredential, AuditLog.
+No ORM relationships are used on purpose: foreign keys are plain fields and joins are
+explicit queries. This keeps the state machine and the audit chain easy to reason about.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import JSON, Column
+from sqlmodel import Field, SQLModel
+
+
+def _uuid() -> str:
+    return str(uuid.uuid4())
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+# --- enumerations (kept as plain strings; validated in services) ---
+PERSONA_STATUS = {"active", "paused", "killed"}
+CONTENT_KIND = {"image", "video", "caption", "story", "reply", "comment"}
+CONTENT_STATUS = {"draft", "approved", "scheduled", "published", "rejected"}
+APPROVAL_STATUS = {"pending", "approved", "rejected"}
+KIT_STATUS = {"active", "superseded"}
+
+
+class Persona(SQLModel, table=True):
+    id: str = Field(default_factory=_uuid, primary_key=True)
+    slug: str = Field(unique=True, index=True)
+    display_name: str
+    account_handle: str
+    status: str = Field(default="active")
+    age_band: str = Field(default="23-30")
+    bio: str = ""
+    disclosure_line: str = ""
+    locale: str = "en-IN"
+    languages: dict = Field(default_factory=dict, sa_column=Column(JSON))
+    occupation: str = ""
+    personality: dict = Field(default_factory=dict, sa_column=Column(JSON))
+    aesthetic: str = ""
+    cadence: dict = Field(default_factory=dict, sa_column=Column(JSON))
+    created_at: datetime = Field(default_factory=_now)
+
+
+class IdentityKit(SQLModel, table=True):
+    id: str = Field(default_factory=_uuid, primary_key=True)
+    persona_id: str = Field(index=True)
+    version: int = 1
+    canonical_refs: dict = Field(default_factory=dict, sa_column=Column(JSON))
+    locked_descriptors: dict = Field(default_factory=dict, sa_column=Column(JSON))
+    wardrobe_tokens: list = Field(default_factory=list, sa_column=Column(JSON))
+    palette: list = Field(default_factory=list, sa_column=Column(JSON))
+    negative_prompt_list: list = Field(default_factory=list, sa_column=Column(JSON))
+    seed_policy: dict = Field(default_factory=dict, sa_column=Column(JSON))
+    camera_defaults: dict = Field(default_factory=dict, sa_column=Column(JSON))
+    face_embedding_ref: str = ""
+    model_hash: str = ""
+    status: str = Field(default="active")
+    created_at: datetime = Field(default_factory=_now)
+
+
+class ContentItem(SQLModel, table=True):
+    id: str = Field(default_factory=_uuid, primary_key=True)
+    persona_id: str = Field(index=True)
+    kind: str
+    status: str = Field(default="draft", index=True)
+    payload_path: str = ""
+    caption: str = ""
+    disclosure: bool = False
+    disclosure_label_path: str = ""
+    seed: int | None = None
+    full_prompt: str = ""
+    model_hash: str = ""
+    consistency_score: float | None = None
+    dedupe_phash: str = ""
+    c2pa_path: str = ""
+    published_as: str | None = None
+    created_at: datetime = Field(default_factory=_now)
+    updated_at: datetime = Field(default_factory=_now)
+    status_changed_at: datetime = Field(default_factory=_now)
+
+
+class ApprovalQueue(SQLModel, table=True):
+    id: str = Field(default_factory=_uuid, primary_key=True)
+    content_item_id: str = Field(index=True)
+    batch_id: str | None = None
+    status: str = Field(default="pending", index=True)
+    requested_at: datetime = Field(default_factory=_now)
+    expires_at: datetime | None = None
+    decided_by: str | None = None
+    decided_at: datetime | None = None
+    decision_note: str | None = None
+
+
+class AccountCredential(SQLModel, table=True):
+    id: str = Field(default_factory=_uuid, primary_key=True)
+    persona_id: str = Field(unique=True, index=True)
+    ig_user_id: str
+    token_ciphertext: bytes = Field(default=b"")
+    scopes: list = Field(default_factory=list, sa_column=Column(JSON))
+    owner: str = Field(default="user")
+    dry_run_only: bool = True
+    created_at: datetime = Field(default_factory=_now)
+    revoked_at: datetime | None = None
+
+
+class AuditLog(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    ts: datetime = Field(default_factory=_now)
+    actor: str
+    action: str
+    subject_type: str = ""
+    subject_id: str = ""
+    payload_hash: str = ""
+    prev_row_hash: str = ""
+    detail: dict = Field(default_factory=dict, sa_column=Column(JSON))
+    row_hash: str = ""

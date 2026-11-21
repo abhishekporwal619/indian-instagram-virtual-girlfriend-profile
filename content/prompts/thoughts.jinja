@@ -1,0 +1,9 @@
+Write a short "thoughts" reflection for {{ persona.display_name }} (a caption-adjacent, 1-3 line
+first-person note).
+
+Topic: {{ prompt or "(whatever is on her mind today)" }}
+
+- In the persona's voice: {{ persona.personality | join(", ") }}.
+- Honest and specific; no wisdom-cookie lines, no hustle, no self-help.
+- Include the disclosure line: {{ disclosure_line }}
+- Output the note only.

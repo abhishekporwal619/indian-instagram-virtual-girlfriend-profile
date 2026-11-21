@@ -1,0 +1,19 @@
+# Backend dependencies — pinned to the versions installed in .venv (2026-11-21)
+fastapi==0.165.0
+uvicorn[standard]==0.54.0
+sqlmodel==0.0.50
+pydantic==2.14.4
+pydantic-settings==2.16.3
+apscheduler==3.11.3
+cryptography==50.0.2
+pillow==13.0.0
+imagehash==4.3.2
+jinja2==3.1.6
+httpx==0.28.1
+requests==2.34.2
+python-multipart==0.0.34
+numpy==2.5.5
+pytest==9.2.0
+pytest-asyncio==1.5.0
+# Local inference / scoring (installed separately; see docs/LOCAL_STACK.md):
+#   onnxruntime, insightface

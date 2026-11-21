@@ -1,0 +1,173 @@
+"""Content pipeline: generate → score → label → draft. Uses fakes; no network."""
+
+from __future__ import annotations
+
+import io
+from pathlib import Path as _P
+
+import pytest
+from PIL import Image
+from sqlmodel import Session, select
+
+from app.db import get_engine
+from app.models import ContentItem, IdentityKit
+from app.services.content_service import ContentService, PipelineError
+
+
+class FakeText:
+    def __init__(self, reply="A quiet, honest caption."):
+        self.reply = reply
+        self.calls = []
+
+    def generate(self, system, prompt, **kwargs):
+        self.calls.append((system, prompt))
+        return f"{self.reply}\n\nI'm an AI-generated character — fictional, openly labeled."
+
+
+class FakeImage:
+    checkpoint = "test-sdxl"
+
+    def __init__(self, color=(200, 120, 60), ip_adapter=False):
+        self.color = color
+        self.calls = []
+        self._ip_adapter = ip_adapter
+
+    def ip_adapter_available(self):
+        return self._ip_adapter
+
+    def generate(self, prompt, negative, **kwargs):
+        self.calls.append({"prompt": prompt, "negative": negative, **kwargs})
+        img = Image.new("RGB", (64, 64), self.color)
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        return buf.getvalue()
+
+
+def _service(text=None, image=None):
+    svc = ContentService()
+    if text is not None:
+        svc.text = text
+    if image is not None:
+        svc.image = image
+    return svc
+
+
+def test_text_pipeline_creates_draft(persona):
+    fake = FakeText()
+    svc = _service(text=fake)
+    ids = svc.generate(persona.slug, "caption", prompt="the 6 am market run", actor="user")
+    assert len(ids) == 1
+    with Session(get_engine()) as s:
+        item = s.get(ContentItem, ids[0])
+        assert item.kind == "caption"
+        assert item.status == "draft"
+        assert item.disclosure is True
+        assert "AI-generated" in item.caption
+        assert len(fake.calls) == 1
+
+
+def test_image_pipeline_labels_and_scores(persona):
+    fake = FakeImage()
+    svc = _service(text=FakeText(), image=fake)
+    ids = svc.generate(persona.slug, "image", prompt="at the stove", actor="user")
+    assert len(ids) == 1
+    with Session(get_engine()) as s:
+        item = s.get(ContentItem, ids[0])
+        assert item.kind == "image"
+        assert item.status == "draft"
+        assert item.consistency_score is not None
+        assert item.seed == fake.calls[0]["seed"]
+        assert item.payload_path
+        assert item.disclosure is True
+
+
+def test_image_pipeline_prefers_ip_adapter_when_available(persona, studio_env):
+    """With the node loaded and a rendered anchor, generation must be face-conditioned."""
+    from PIL import Image as _Img
+
+    ref = _P(studio_env) / "assets" / "personas" / persona.slug / "reference"
+    ref.mkdir(parents=True, exist_ok=True)
+    _Img.new("RGB", (32, 32), (180, 140, 100)).save(ref / "front.png")
+    with Session(get_engine()) as s:
+        kit = s.exec(select(IdentityKit).where(IdentityKit.persona_id == persona.id)).first()
+        kit.canonical_refs = {"views": [str(ref / "front.png")]}
+        s.add(kit)
+        s.commit()
+
+    fake = FakeImage(ip_adapter=True)
+    svc = _service(text=FakeText(), image=fake)
+    ids = svc.generate(persona.slug, "image", prompt="at the stove", actor="user")
+    assert len(ids) == 1
+    call = fake.calls[0]
+    assert call["identity_mode"] == "ip_adapter"
+    assert call["reference_path"].stem == "front"
+
+
+def test_image_retry_then_reject_below_threshold(persona):
+    """With a reference image present, a mismatching render must retry and then reject."""
+    with Session(get_engine()) as s:
+        kit = s.exec(select(IdentityKit).where(IdentityKit.persona_id == persona.id)).first()
+    # create a reference image that the fake output cannot match
+    import pathlib
+
+    from app.config import get_settings
+
+    refs = get_settings().assets_dir / "test_reference"
+    refs.mkdir(parents=True, exist_ok=True)
+    class NoisyImage:
+        checkpoint = "test-sdxl"
+        calls = []
+
+        def __init__(self, seed):
+            self.seed = seed
+
+        def ip_adapter_available(self):
+            return False
+
+        def generate(self, prompt, negative, **kwargs):
+            self.calls.append({"prompt": prompt, "negative": negative, **kwargs})
+            import numpy as np
+
+            rng = np.random.default_rng(self.seed)
+            arr = rng.integers(0, 256, (64, 64, 3), dtype=np.uint8)
+            buf = io.BytesIO()
+            Image.fromarray(arr).save(buf, format="PNG")
+            return buf.getvalue()
+
+    import numpy as np
+
+    rng = np.random.default_rng(1234)
+    Image.fromarray(rng.integers(0, 256, (64, 64, 3), dtype=np.uint8)).save(refs / "neutral.png")
+    with Session(get_engine()) as s:
+        kit = s.exec(select(IdentityKit).where(IdentityKit.persona_id == persona.id)).first()
+        kit.canonical_refs = {"views": [str(refs / "neutral.png")]}
+        s.add(kit)
+        s.commit()
+
+    fake = NoisyImage(999)
+    svc = _service(text=FakeText(), image=fake)
+    ids = svc.generate(persona.slug, "image", prompt="mismatch", actor="user")
+    with Session(get_engine()) as s:
+        item = s.get(ContentItem, ids[0])
+        # deterministic phash mismatch → below threshold → rejected after bounded retries
+        assert item.status == "rejected"
+        assert len(fake.calls) > 1  # it retried
+
+
+def test_video_disabled_by_default(persona):
+    svc = _service(text=FakeText(), image=FakeImage())
+    with pytest.raises(PipelineError, match="video module is disabled"):
+        svc.generate(persona.slug, "video")
+
+
+def test_kill_switch_halts(persona):
+    from app.config import get_settings
+
+    old = get_settings().global_kill_switch
+    get_settings().global_kill_switch = True
+    try:
+        svc = _service(text=FakeText(), image=FakeImage())
+        with pytest.raises(PipelineError):
+            svc.generate(persona.slug, "caption")
+    finally:
+        get_settings().global_kill_switch = old

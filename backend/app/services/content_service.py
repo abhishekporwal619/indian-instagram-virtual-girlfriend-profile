@@ -1,0 +1,290 @@
+"""Content pipeline — generate → score → dedupe → label → draft (docs/ARCHITECTURE.md §5).
+
+Everything here is synchronous on purpose: the worker runs it in a thread, and the same
+code is exercised directly by the tests. All model calls are loopback (netguard).
+"""
+
+from __future__ import annotations
+
+import json
+import random
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from jinja2 import Environment, FileSystemLoader
+from sqlmodel import Session, select
+
+from ..audit import append_audit
+from ..config import PROJECT_ROOT, get_settings
+from ..models import (APPROVAL_STATUS, CONTENT_STATUS, PERSONA_STATUS, ApprovalQueue,
+                      ContentItem, IdentityKit, Persona)
+from .consistency import get_embedder, phash_hamming, phash_of, score_against_reference
+from .image_client import ImageClient, ImageError
+from .labeling import burn_label
+from .text_client import TextClient, TextError
+
+
+class PipelineError(RuntimeError):
+    pass
+
+
+class KilledError(PipelineError):
+    pass
+
+
+class PromptRenderer:
+    def __init__(self, content_dir: Path | None = None):
+        s = get_settings()
+        self.env = Environment(
+            loader=FileSystemLoader(str(content_dir or (s.content_dir / "prompts"))),
+            autoescape=False,
+            trim_blocks=True,
+            lstrip_blocks=True,
+        )
+
+    def render(self, template_name: str, **vars) -> str:
+        return self.env.get_template(template_name).render(**vars)
+
+
+def _persona_by_slug(session: Session, slug: str) -> Persona:
+    p = session.exec(select(Persona).where(Persona.slug == slug)).first()
+    if not p:
+        raise PipelineError(f"unknown persona {slug!r}")
+    return p
+
+
+def _active_kit(session: Session, persona_id: str) -> IdentityKit:
+    kit = session.exec(
+        select(IdentityKit)
+        .where(IdentityKit.persona_id == persona_id, IdentityKit.status == "active")
+    ).first()
+    if not kit:
+        raise PipelineError(f"persona {persona_id} has no active IdentityKit")
+    return kit
+
+
+def _canonical_anchor(kit: IdentityKit) -> Path | None:
+    """Path to the persona's canonical front reference view, if it has been rendered.
+
+    The front view is the identity anchor: every other render is conditioned on it so the
+    set stays one face rather than a loosely-related family of them.
+    """
+    for rel in (kit.canonical_refs or {}).get("views", []):
+        path = PROJECT_ROOT / rel
+        if path.exists() and path.stem == "front":
+            return path
+    return None
+
+
+def _check_kills(session: Session, persona: Persona) -> None:
+    s = get_settings()
+    if s.global_kill_switch:
+        raise KilledError("global kill switch is ON")
+    if persona.status == "killed":
+        raise KilledError(f"persona {persona.slug!r} is killed")
+
+
+def image_prompt_from_kit(kit: IdentityKit, *, pose: str = "front-facing portrait",
+                          lighting: str = "soft even studio light", outfit: str | None = None,
+                          location: str | None = None, extra: str = "") -> str:
+    d = kit.locked_descriptors or {}
+    face = ", ".join(f"{k}: {v}" for k, v in d.items()) if d else "locked character face"
+    wardrobe = ", ".join(kit.wardrobe_tokens or [])
+    palette = ", ".join(kit.palette or [])
+    cam = kit.camera_defaults or {}
+    parts = [
+        f"portrait of the same fictional character ({face})",
+        f"pose: {pose}",
+        f"lighting: {lighting}",
+    ]
+    if outfit:
+        parts.append(f"outfit: {outfit}")
+    if wardrobe:
+        parts.append(f"wardrobe palette: {wardrobe}")
+    if palette:
+        parts.append(f"color palette: {palette}")
+    if location:
+        parts.append(f"location: {location}")
+    if cam:
+        parts.append(f"camera: {cam.get('lens', '85mm')} f/{cam.get('aperture', '1.8')}, "
+                     f"{cam.get('framing', 'medium close-up')}")
+    if extra:
+        parts.append(extra)
+    parts.append("photorealistic, sharp focus, natural skin texture, high detail")
+    return ", ".join(parts)
+
+
+def _seed_for(kit: IdentityKit, attempt: int) -> int:
+    pol = kit.seed_policy or {}
+    base = int(pol.get("base_seed", 1000))
+    jitter = int(pol.get("jitter", 1))
+    mode = pol.get("mode", "deterministic")
+    if mode == "random":
+        return random.randint(1, 2**31 - 1)
+    return base + attempt * jitter
+
+
+class ContentService:
+    def __init__(self):
+        s = get_settings()
+        self.s = s
+        self.text = TextClient()
+        self.image = ImageClient()
+        self.prompts = PromptRenderer()
+        self.embedder = None  # lazy
+
+    # ------------------------------------------------------------------ helpers
+    def _embedder(self):
+        if self.embedder is None:
+            self.embedder = get_embedder()
+        return self.embedder
+
+    def _caption_for(self, persona: Persona, kit: IdentityKit, kind: str, prompt: str | None) -> str:
+        system = self.prompts.render("system.jinja", persona=persona, kit=kit)
+        task = self.prompts.render(f"{kind}.jinja", persona=persona, kit=kit,
+                                   prompt=prompt or "", disclosure_line=persona.disclosure_line)
+        return self.text.generate(system, task, max_tokens=320, temperature=0.8).strip()
+
+    # ------------------------------------------------------------------ generate
+    def generate(self, persona_slug: str, kind: str, prompt: str | None = None,
+                 batch_size: int = 1, actor: str = "system:scheduler") -> list[str]:
+        if kind not in {"image", "caption", "story", "reply", "video"}:
+            raise PipelineError(f"unsupported kind {kind!r}")
+        if kind == "video" and not self.s.feature_video:
+            raise PipelineError("video module is disabled (FEATURE_VIDEO off; docs/LOCAL_STACK.md §5)")
+
+        ids: list[str] = []
+        with Session(_engine()) as session:
+            persona = _persona_by_slug(session, persona_slug)
+            _check_kills(session, persona)
+            kit = _active_kit(session, persona.id)
+
+            for i in range(batch_size):
+                if kind == "image":
+                    item = self._generate_image(session, persona, kit, prompt, actor)
+                else:
+                    item = self._generate_text(session, persona, kit, kind, prompt, actor)
+                ids.append(item.id)
+            session.commit()
+        return ids
+
+    def _generate_text(self, session, persona, kit, kind, prompt, actor) -> ContentItem:
+        caption = self._caption_for(persona, kit, kind, prompt)
+        item = ContentItem(
+            persona_id=persona.id, kind=kind, status="draft", caption=caption,
+            disclosure=True,  # text items carry the disclosure line in the caption
+            full_prompt=caption, model_hash=self.s.llm_model,
+        )
+        session.add(item)
+        session.flush()
+        append_audit(session, actor=actor, action="generate", subject_type="content_item",
+                     subject_id=item.id, payload={"kind": kind, "caption": caption})
+        self._enqueue(session, item, actor)
+        return item
+
+    def _generate_image(self, session, persona, kit, prompt, actor) -> ContentItem:
+        s = self.s
+        refs = [r for r in (kit.canonical_refs or {}).get("views", [])
+                if (PROJECT_ROOT / r).exists()]
+        attempt = 0
+        last_score = 0.0
+        payload_path = ""
+        seed = 0
+        model_hash = ""
+        raw = Path(".")
+        pos = ""
+
+        while attempt <= s.max_retries:
+            seed = _seed_for(kit, attempt)
+            pos = image_prompt_from_kit(kit, extra=prompt or "")
+            neg = ", ".join(kit.negative_prompt_list or [])
+            # Prefer reference-face conditioning when the node is loaded; fall back to the
+            # fixed-seed descriptor prompt otherwise (docs/LOCAL_STACK.md §4.1).
+            anchor = _canonical_anchor(kit)
+            mode = "ip_adapter" if (anchor and self.image.ip_adapter_available()) else "fixed_seed"
+            try:
+                img_bytes = self.image.generate(
+                    pos, neg, seed=seed, identity_mode=mode,
+                    reference_path=anchor if mode == "ip_adapter" else None)
+            except ImageError as exc:
+                append_audit(session, actor=actor, action="generate", subject_type="persona",
+                             subject_id=persona.id, payload={"error": str(exc), "seed": seed},
+                             detail={"error": str(exc)})
+                raise PipelineError(f"image generation failed: {exc}") from exc
+
+            raw = s.assets_dir / "personas" / persona.slug / "generated" / f"{persona.slug}_{seed}.png"
+            raw.parent.mkdir(parents=True, exist_ok=True)
+            raw.write_bytes(img_bytes)
+
+            # score against the canonical reference sheet
+            if refs:
+                last_score = score_against_reference(raw, refs, self._embedder())
+            else:
+                last_score = 1.0  # no reference yet — first-run anchor
+            model_hash = f"{self.image.checkpoint}:{seed}"
+
+            if last_score >= s.consistency_threshold:
+                break
+            append_audit(session, actor=actor, action="score", subject_type="content_item",
+                         subject_id="", payload={"seed": seed, "score": last_score,
+                                                 "threshold": s.consistency_threshold},
+                         detail={"retry": attempt, "verdict": "below-threshold"})
+            attempt += 1
+
+        passed = last_score >= s.consistency_threshold
+        out = s.assets_dir / "personas" / persona.slug / "generated" / f"{persona.slug}_{seed}_labeled.png"
+        burn_label(raw, out, persona=persona.slug, seed=seed, model_hash=model_hash)
+
+        item = ContentItem(
+            persona_id=persona.id, kind="image",
+            status="draft" if passed else "rejected",
+            payload_path=str(out.relative_to(s.assets_dir.parent)),
+            caption="", disclosure=True, disclosure_label_path=str(out.relative_to(s.assets_dir.parent)),
+            seed=seed, full_prompt=pos, model_hash=model_hash,
+            consistency_score=last_score, dedupe_phash=phash_of(out),
+        )
+        session.add(item)
+        session.flush()
+        append_audit(session, actor=actor, action="generate", subject_type="content_item",
+                     subject_id=item.id, payload={"seed": seed, "score": last_score,
+                                                 "prompt": pos, "model_hash": model_hash})
+        append_audit(session, actor=actor, action="label", subject_type="content_item",
+                     subject_id=item.id, payload={"label": "AI-GENERATED", "path": item.payload_path})
+        if not passed:
+            append_audit(session, actor=actor, action="reject", subject_type="content_item",
+                         subject_id=item.id, payload={"reason": "consistency_below_threshold",
+                                                     "score": last_score})
+            return item
+        if self._is_duplicate(session, persona.id, item.dedupe_phash):
+            item.status = "rejected"
+            append_audit(session, actor=actor, action="dedupe", subject_type="content_item",
+                         subject_id=item.id, payload={"reason": "near_duplicate",
+                                                     "phash": item.dedupe_phash})
+            return item
+        self._enqueue(session, item, actor)
+        return item
+
+    def _is_duplicate(self, session, persona_id: str, phash: str) -> bool:
+        if not phash:
+            return False
+        for other in session.exec(
+            select(ContentItem).where(ContentItem.persona_id == persona_id,
+                                      ContentItem.status == "published")
+        ).all():
+            if other.dedupe_phash and phash_hamming(phash, other.dedupe_phash) <= 5:
+                return True
+        return False
+
+    def _enqueue(self, session, item: ContentItem, actor: str) -> None:
+        expires = datetime.now(timezone.utc) + timedelta(days=7)
+        q = ApprovalQueue(content_item_id=item.id, status="pending", expires_at=expires)
+        session.add(q)
+        session.flush()
+        append_audit(session, actor=actor, action="queue", subject_type="approval_queue",
+                     subject_id=q.id, payload={"content_item_id": item.id, "expires": expires.isoformat()})
+
+
+def _engine():
+    from ..db import get_engine
+
+    return get_engine()

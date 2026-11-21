@@ -1,0 +1,76 @@
+"""Local Ken-Burns / slideshow video fallback (docs/LOCAL_STACK.md §5).
+
+No model weights, no VRAM: ffmpeg pans/zooms approved stills into an MP4 with the caption
+and the AI-GENERATED disclosure burned in. Used because GPU video generation is infeasible
+at 12 GB VRAM for this project.
+"""
+
+from __future__ import annotations
+
+import shutil
+import subprocess
+from pathlib import Path
+
+from ..config import get_settings
+
+FONT_CANDIDATES = [
+    "C:/Windows/Fonts/arial.ttf",
+    "C:/Windows/Fonts/segoeui.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+]
+
+
+def _font() -> str | None:
+    for f in FONT_CANDIDATES:
+        if Path(f).exists():
+            return f
+    return None
+
+
+def ken_burns(images: list[str | Path], out_path: str | Path, *,
+              caption: str = "", label: str = "AI-GENERATED", per_image_s: float = 3.0,
+              width: int = 1080, height: int = 1080) -> Path:
+    if not images:
+        raise ValueError("no images supplied")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found on PATH (required for the video fallback)")
+
+    out = Path(out_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    font = _font()
+
+    inputs: list[str] = []
+    filters: list[str] = []
+    for i, img in enumerate(images):
+        inputs += ["-loop", "1", "-t", str(per_image_s), "-i", str(img)]
+        z = f"zoom='min(zoom+0.0015,1.1)'"
+        filters.append(
+            f"[{i}:v]scale={width}:{height}:force_original_aspect_ratio=increase,"
+            f"crop={width}:{height},zoompan={z}:d=1:s={width}x{height}:fps=24,"
+            f"format=yuv420p[v{i}]"
+        )
+
+    concat_in = "".join(f"[v{i}]" for i in range(len(images)))
+    filters.append(f"{concat_in}concat=n={len(images)}:v=1:a=0[vcat]")
+
+    if font:
+        cap = caption.replace(":", "\\:").replace("'", "")
+        filters.append(
+            f"[vcat]drawtext=fontfile='{font}':text='{cap}':x=(w-text_w)/2:y=h-140:"
+            f"fontsize=34:fontcolor=white:box=1:boxcolor=black@0.55[vcap]"
+        )
+        filters.append(
+            f"[vcap]drawtext=fontfile='{font}':text='{label}':x=24:y=h-70:"
+            f"fontsize=30:fontcolor=white:box=1:boxcolor=black@0.6[vout]"
+        )
+        last = "[vout]"
+    else:
+        last = "[vcat]"
+
+    cmd = [ffmpeg, "-y", *inputs, "-filter_complex", ";".join(filters),
+           "-map", last, "-r", "24", "-movflags", "+faststart", str(out)]
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+    if r.returncode != 0:
+        raise RuntimeError(f"ffmpeg failed ({r.returncode}): {r.stderr[-800:]}")
+    return out

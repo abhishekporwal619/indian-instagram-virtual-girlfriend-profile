@@ -1,0 +1,80 @@
+{
+  "persona_slug": "zoya-khan",
+  "version": 1,
+  "canonical_refs": {
+    "views": [
+      "assets\\personas\\zoya-khan\\reference\\front.png",
+      "assets\\personas\\zoya-khan\\reference\\three_quarter.png",
+      "assets\\personas\\zoya-khan\\reference\\profile.png",
+      "assets\\personas\\zoya-khan\\reference\\neutral.png"
+    ]
+  },
+  "locked_descriptors": {
+    "age": "28",
+    "face_shape": "long oval, high cheekbones",
+    "skin_tone": "fair olive with warm undertone",
+    "hair": "black, centre-parted, loose to the shoulders, a few grey strands she keeps",
+    "eyes": "hazel-brown, calm, reading over glasses",
+    "brows": "arched and neat",
+    "nose": "straight with a defined bridge",
+    "lips": "full, muted rose",
+    "distinguishing": "thin reading glasses on a chain",
+    "height_build": "168 cm, upright posture",
+    "expression": "attentive, faintly amused"
+  },
+  "wardrobe_tokens": [
+    "ivory chikankari kurta",
+    "emerald dupatta",
+    "thin reading glasses",
+    "jute tote",
+    "no heavy jewellery"
+  ],
+  "palette": [
+    "#F7F3E8",
+    "#1F5C4D",
+    "#B48B3E",
+    "#6B3B2A",
+    "#2E2E2E"
+  ],
+  "negative_prompt_list": [
+    "real person",
+    "celebrity",
+    "likeness of a real person",
+    "photograph of a named individual",
+    "nsfw",
+    "nude",
+    "nudity",
+    "explicit",
+    "sexualized",
+    "revealing clothing",
+    "cleavage",
+    "minor",
+    "underage",
+    "child",
+    "watermark",
+    "signature",
+    "logo",
+    "text artifact",
+    "deformed hands",
+    "extra fingers",
+    "bad anatomy",
+    "low quality",
+    "blurry",
+    "lecture-hall glare",
+    "monotone"
+  ],
+  "seed_policy": {
+    "base_seed": 20261123,
+    "jitter": 13,
+    "mode": "deterministic"
+  },
+  "camera_defaults": {
+    "lens": "70mm",
+    "aperture": "2.2",
+    "framing": "medium close-up",
+    "lighting": "soft courtyard shade, warm bounce"
+  },
+  "face_embedding_ref": "assets\\personas\\zoya-khan\\reference\\neutral.png",
+  "model_hash": "",
+  "status": "active"
+}

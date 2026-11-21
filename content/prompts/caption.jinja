@@ -1,0 +1,11 @@
+Write ONE Instagram caption for {{ persona.display_name }} based on this brief:
+
+  {{ prompt or "(a small, honest moment from her day)" }}
+
+Voice and format
+- Follow the persona's voice: {{ persona.personality[0] }}, {{ persona.personality[1] }}.
+- 2-6 lines. Concrete detail over decoration. No CTA, no "follow for more", no countdown, no poll-bait.
+- Include the disclosure line verbatim at the end: {{ disclosure_line }}
+- Output the caption text only. No preamble, no quotation marks, no hashtags block.
+
+Return only the caption.

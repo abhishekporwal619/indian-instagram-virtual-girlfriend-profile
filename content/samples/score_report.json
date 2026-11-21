@@ -1,0 +1,24 @@
+{
+  "generated_at": "2026-11-20T20:54:48.542264+00:00",
+  "model": "studio-llm",
+  "personas": {
+    "ananya-iyer": {
+      "captions": 30,
+      "replies": 15,
+      "passed": 45,
+      "failed": []
+    },
+    "meera-sharma": {
+      "captions": 30,
+      "replies": 15,
+      "passed": 45,
+      "failed": []
+    },
+    "zoya-khan": {
+      "captions": 30,
+      "replies": 15,
+      "passed": 45,
+      "failed": []
+    }
+  }
+}

@@ -1,0 +1,134 @@
+"""Human approval gate (GUARDRAILS H4/S6; docs/ARCHITECTURE.md §4.3 invariant 1, 2).
+
+Only ``actor="user"`` may decide. Approving requires the disclosure flag to be set.
+There is deliberately **no auto-approve code path** anywhere in the codebase.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+from sqlmodel import Session, desc, select
+
+from ..audit import append_audit
+from ..models import APPROVAL_STATUS, CONTENT_STATUS, ApprovalQueue, ContentItem, Persona
+
+
+class ApprovalError(RuntimeError):
+    pass
+
+
+def pending_items(session: Session, persona_slug: str | None = None) -> list[dict]:
+    q = (
+        select(ContentItem, ApprovalQueue)
+        .join(ApprovalQueue, ApprovalQueue.content_item_id == ContentItem.id)
+        .where(ApprovalQueue.status == "pending")
+        .order_by(desc(ApprovalQueue.requested_at))
+    )
+    rows = session.exec(q).all()
+    out = []
+    for item, queue in rows:
+        if persona_slug:
+            persona = session.get(Persona, item.persona_id)
+            if not persona or persona.slug != persona_slug:
+                continue
+        out.append({
+            "content_item_id": item.id,
+            "queue_id": queue.id,
+            "persona_id": item.persona_id,
+            "kind": item.kind,
+            "status": item.status,
+            "caption": item.caption,
+            "consistency_score": item.consistency_score,
+            "disclosure": item.disclosure,
+            "payload_path": item.payload_path,
+            "requested_at": queue.requested_at.isoformat(),
+            "expires_at": queue.expires_at.isoformat() if queue.expires_at else None,
+        })
+    return out
+
+
+def _latest_pending(session: Session, content_item_id: str) -> ApprovalQueue | None:
+    return session.exec(
+        select(ApprovalQueue)
+        .where(ApprovalQueue.content_item_id == content_item_id,
+               ApprovalQueue.status == "pending")
+        .order_by(desc(ApprovalQueue.requested_at))
+    ).first()
+
+
+def decide(session: Session, content_item_id: str, decision: str, *,
+           note: str = "", actor: str = "user", batch_id: str | None = None) -> ContentItem:
+    if actor != "user":
+        raise ApprovalError("only the human user may approve or reject (H4)")
+    if decision not in {"approve", "reject"}:
+        raise ApprovalError(f"invalid decision {decision!r}")
+
+    item = session.get(ContentItem, content_item_id)
+    if not item:
+        raise ApprovalError(f"unknown content item {content_item_id!r}")
+    if item.status not in {"draft", "approved"}:
+        raise ApprovalError(f"content item is {item.status!r}; only draft/approved can be decided")
+    if decision == "approve" and not item.disclosure:
+        raise ApprovalError("cannot approve: AI disclosure is not set (H3)")
+
+    queue = _latest_pending(session, content_item_id)
+    if not queue:
+        raise ApprovalError("no pending approval row for this content item")
+
+    now = datetime.now(timezone.utc)
+    queue.status = "approved" if decision == "approve" else "rejected"
+    queue.decided_by = actor
+    queue.decided_at = now
+    queue.decision_note = note
+    if batch_id:
+        queue.batch_id = batch_id
+
+    item.status = "approved" if decision == "approve" else "rejected"
+    item.status_changed_at = now
+    session.add(item)
+    session.add(queue)
+    session.flush()
+
+    append_audit(session, actor=actor, action=decision, subject_type="content_item",
+                 subject_id=item.id,
+                 payload={"queue_id": queue.id, "kind": item.kind, "note": note},
+                 detail={"batch_id": batch_id, "disclosure": item.disclosure})
+    return item
+
+
+def batch_decide(session: Session, content_item_ids: list[str], decision: str, *,
+                 note: str = "", actor: str = "user") -> dict:
+    """Batch-approve/reject. This is the intended minimum-interference mode (H4)."""
+    batch_id = f"batch-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S')}"
+    results = {"batch_id": batch_id, "approved": [], "rejected": [], "errors": []}
+    for cid in content_item_ids:
+        try:
+            item = decide(session, cid, decision, note=note, actor=actor, batch_id=batch_id)
+            results["approved" if decision == "approve" else "rejected"].append(item.id)
+        except ApprovalError as exc:
+            results["errors"].append({"content_item_id": cid, "error": str(exc)})
+    append_audit(session, actor=actor, action=f"batch_{decision}", subject_type="approval_queue",
+                 subject_id=batch_id, payload={"count": len(content_item_ids), "note": note})
+    return results
+
+
+def assert_publishable(session: Session, content_item_id: str) -> tuple[ContentItem, ApprovalQueue]:
+    """The single choke point that enforces 'no published without approved'."""
+    item = session.get(ContentItem, content_item_id)
+    if not item:
+        raise ApprovalError(f"unknown content item {content_item_id!r}")
+    if item.status != "approved":
+        raise ApprovalError(f"content item status is {item.status!r}, not 'approved'")
+    if not item.disclosure:
+        raise ApprovalError("content item has no AI disclosure (H3)")
+    queue = session.exec(
+        select(ApprovalQueue)
+        .where(ApprovalQueue.content_item_id == item.id,
+               ApprovalQueue.status == "approved",
+               ApprovalQueue.decided_by == "user")
+        .order_by(desc(ApprovalQueue.decided_at))
+    ).first()
+    if not queue:
+        raise ApprovalError("no approved ApprovalQueue row decided by 'user' (H4)")
+    return item, queue

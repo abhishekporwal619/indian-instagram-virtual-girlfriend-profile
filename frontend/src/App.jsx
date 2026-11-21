@@ -1,0 +1,419 @@
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { api, assetUrl } from "./api.js";
+
+const TABS = ["Overview", "Personas", "Approval queue", "Content", "Inbox", "Audit log"];
+
+function Score({ value, threshold = 0.62 }) {
+  if (value == null) return <span className="muted small">—</span>;
+  const pass = value >= threshold;
+  return (
+    <span className={`score ${pass ? "pass" : "fail"}`}>
+      {value.toFixed(3)} {pass ? "✓" : "✗"}
+    </span>
+  );
+}
+
+function Toast({ message, onClose }) {
+  useEffect(() => {
+    if (!message) return;
+    const t = setTimeout(onClose, 4000);
+    return () => clearTimeout(t);
+  }, [message, onClose]);
+  if (!message) return null;
+  return <div className="toast">{message}</div>;
+}
+
+export default function App() {
+  const [tab, setTab] = useState("Overview");
+  const [health, setHealth] = useState(null);
+  const [personas, setPersonas] = useState([]);
+  const [queue, setQueue] = useState([]);
+  const [content, setContent] = useState([]);
+  const [metrics, setMetrics] = useState([]);
+  const [audit, setAudit] = useState([]);
+  const [auditVerify, setAuditVerify] = useState(null);
+  const [inbox, setInbox] = useState([]);
+  const [selected, setSelected] = useState(null);
+  const [toast, setToast] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const refresh = useCallback(async () => {
+    try {
+      const [h, p, q, c, m] = await Promise.all([
+        api.health(), api.personas(), api.queue(), api.content(), api.metrics(),
+      ]);
+      setHealth(h);
+      setPersonas(p);
+      setQueue(q);
+      setContent(c);
+      setMetrics(m);
+    } catch (e) {
+      setToast(`backend unreachable: ${e.message}`);
+    }
+  }, []);
+
+  useEffect(() => {
+    refresh();
+    const t = setInterval(refresh, 8000);
+    return () => clearInterval(t);
+  }, [refresh]);
+
+  const notify = (m) => setToast(m);
+
+  const generate = async (slug, kind, prompt) => {
+    setBusy(true);
+    try {
+      const { job_id } = await api.generate({ persona_slug: slug, kind, prompt });
+      const job = await api.job(job_id);
+      notify(`queued ${kind} for ${slug} → ${job.status}`);
+      await refresh();
+    } catch (e) {
+      notify(`generate failed: ${e.message}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const decide = async (id, decision) => {
+    try {
+      await api.decide({ content_item_id: id, decision });
+      notify(`${decision}d`);
+      await refresh();
+    } catch (e) {
+      notify(`${decision} failed: ${e.message}`);
+    }
+  };
+
+  const batch = async (ids, decision) => {
+    try {
+      const r = await api.batch({ content_item_ids: ids, decision });
+      notify(`batch ${decision}: ${r.approved?.length ?? 0} ok, ${r.errors?.length ?? 0} failed`);
+      await refresh();
+    } catch (e) {
+      notify(`batch failed: ${e.message}`);
+    }
+  };
+
+  const publish = async (id) => {
+    try {
+      const r = await api.publish(id);
+      notify(r.mode === "dry_run" ? "dry-run: payload logged, nothing sent" : "published (live)");
+      await refresh();
+    } catch (e) {
+      notify(`publish failed: ${e.message}`);
+    }
+  };
+
+  const kill = async (payload) => {
+    try {
+      await api.killSwitch(payload);
+      notify("kill switch updated");
+      await refresh();
+    } catch (e) {
+      notify(`kill switch failed: ${e.message}`);
+    }
+  };
+
+  const verifyAudit = async () => {
+    const r = await api.auditVerify();
+    setAuditVerify(r);
+    notify(r.ok ? `audit chain OK (${r.rows} rows)` : `AUDIT CHAIN BROKEN at row ${r.first_bad_id}`);
+  };
+
+  const loadAudit = async () => {
+    setAudit(await api.audit(300));
+    await verifyAudit();
+  };
+
+  const loadInbox = async () => {
+    setInbox(await api.inbox());
+  };
+
+  const pendingIds = useMemo(() => queue.map((q) => q.content_item_id), [queue]);
+
+  return (
+    <>
+      <header className="top">
+        <h1>AI Character Studio</h1>
+        <span className={`badge ${health?.dry_run ? "ok" : "warn"}`}>
+          {health?.dry_run ? "dry-run publishing" : "LIVE publishing"}
+        </span>
+        <span className={`badge ${health?.global_kill_switch ? "bad" : ""}`}>
+          {health?.global_kill_switch ? "global kill ON" : "global kill off"}
+        </span>
+        <span className="badge">{health?.llm_model}</span>
+        <div className="spacer" />
+        <span className="small muted">local-only · approval-gated · openly labeled</span>
+      </header>
+
+      <nav className="tabs">
+        {TABS.map((t) => (
+          <button key={t} className={tab === t ? "active" : ""} onClick={() => {
+            setTab(t);
+            if (t === "Audit log") loadAudit();
+            if (t === "Inbox") loadInbox();
+          }}>
+            {t}
+            {t === "Approval queue" && pendingIds.length > 0 && ` (${pendingIds.length})`}
+          </button>
+        ))}
+      </nav>
+
+      <main>
+        {tab === "Overview" && (
+          <>
+            <div className="grid cols-4" style={{ marginBottom: 16 }}>
+              {metrics.map((m) => (
+                <div className="card" key={m.metric}>
+                  <div className="sub">{m.metric}</div>
+                  <div style={{ fontSize: 22, fontWeight: 650 }}>
+                    {Number(m.value).toFixed(m.metric.includes("consistency") ? 3 : 0)}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="grid cols-2">
+              <div className="card">
+                <h3>Generate a draft</h3>
+                <GenerateForm personas={personas} busy={busy} onGenerate={generate} />
+              </div>
+              <div className="card">
+                <h3>Controls</h3>
+                <div className="row" style={{ flexWrap: "wrap" }}>
+                  <button className="btn secondary" onClick={() => kill({ global_kill: true })}>
+                    Global kill ON
+                  </button>
+                  <button className="btn ok" onClick={() => kill({ global_kill: false })}>
+                    Global kill OFF
+                  </button>
+                  <button className="btn secondary" onClick={refresh}>Refresh</button>
+                </div>
+                <p className="small muted">
+                  Kill switches halt generation, scheduling and publishing for their scope. Dry-run
+                  publishing is the default; live tokens are enabled per persona only.
+                </p>
+              </div>
+            </div>
+          </>
+        )}
+
+        {tab === "Personas" && (
+          <div className="grid cols-3">
+            {personas.map((p) => (
+              <div className="card" key={p.slug}>
+                <h3>{p.display_name}</h3>
+                <div className="sub">{p.account_handle}</div>
+                <p className="small">{p.bio}</p>
+                <div className="row" style={{ justifyContent: "space-between" }}>
+                  <span className={`tag ${p.status === "active" ? "green" : "red"}`}>{p.status}</span>
+                  <button
+                    className="btn sm danger"
+                    onClick={() => kill({ persona_slug: p.slug, kill: p.status !== "killed" })}
+                  >
+                    {p.status === "killed" ? "Revive" : "Kill"}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {tab === "Approval queue" && (
+          <div className="card">
+            <div className="row" style={{ justifyContent: "space-between", marginBottom: 10 }}>
+              <h3 style={{ margin: 0 }}>Pending review ({queue.length})</h3>
+              <div className="row">
+                <button className="btn sm ok" disabled={!pendingIds.length}
+                        onClick={() => batch(pendingIds, "approve")}>Batch approve</button>
+                <button className="btn sm danger" disabled={!pendingIds.length}
+                        onClick={() => batch(pendingIds, "reject")}>Batch reject</button>
+              </div>
+            </div>
+            {queue.length === 0 && <div className="empty">Nothing awaiting review.</div>}
+            <table>
+              <thead>
+                <tr><th></th><th>kind</th><th>preview</th><th>consistency</th><th>disclosure</th><th></th></tr>
+              </thead>
+              <tbody>
+                {queue.map((q) => (
+                  <tr key={q.queue_id}>
+                    <td>
+                      {q.payload_path && q.kind === "image" ? (
+                        <img className="thumb" style={{ width: 64 }} src={assetUrl(q.payload_path)} alt="" />
+                      ) : null}
+                    </td>
+                    <td><span className="tag blue">{q.kind}</span></td>
+                    <td className="small">{q.caption || <span className="muted">(image draft)</span>}</td>
+                    <td><Score value={q.consistency_score} /></td>
+                    <td>{q.disclosure ? <span className="tag green">AI label</span> : <span className="tag red">missing</span>}</td>
+                    <td>
+                      <div className="row">
+                        <button className="btn sm ok" onClick={() => decide(q.content_item_id, "approve")}>Approve</button>
+                        <button className="btn sm danger" onClick={() => decide(q.content_item_id, "reject")}>Reject</button>
+                        <button className="btn sm secondary" onClick={() => setSelected(q)}>Compare</button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {tab === "Content" && (
+          <div className="card">
+            <h3>All content ({content.length})</h3>
+            <table>
+              <thead>
+                <tr><th>kind</th><th>status</th><th>preview</th><th>consistency</th><th>published as</th></tr>
+              </thead>
+              <tbody>
+                {content.map((c) => (
+                  <tr key={c.id}>
+                    <td><span className="tag">{c.kind}</span></td>
+                    <td><span className={`tag ${c.status === "published" ? "green" : c.status === "rejected" ? "red" : ""}`}>{c.status}</span></td>
+                    <td className="small">{c.caption || <span className="muted">(image)</span>}</td>
+                    <td><Score value={c.consistency_score} /></td>
+                    <td className="mono">{c.published_as || "—"}</td>
+                    <td>
+                      {c.status === "approved" && (
+                        <button className="btn sm" onClick={() => publish(c.id)}>Publish</button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {tab === "Inbox" && (
+          <div className="grid cols-2">
+            {inbox.map((group) => (
+              <div className="card" key={group.persona}>
+                <h3>{group.persona}</h3>
+                <p className="small muted">
+                  Read-only moderation intake. Nothing is sent automatically; suggested replies are
+                  drafts that need approval. {group.items.length ? "" : "No live token — fetch disabled in dry-run."}
+                </p>
+                <SuggestReply personas={personas} slug={group.persona} onDone={loadInbox} />
+              </div>
+            ))}
+          </div>
+        )}
+
+        {tab === "Audit log" && (
+          <div className="card">
+            <div className="row" style={{ justifyContent: "space-between", marginBottom: 10 }}>
+              <h3 style={{ margin: 0 }}>Append-only audit log</h3>
+              <div className="row">
+                {auditVerify && (
+                  <span className={`badge ${auditVerify.ok ? "ok" : "bad"}`}>
+                    chain {auditVerify.ok ? "valid" : `BROKEN at ${auditVerify.first_bad_id}`} · {auditVerify.rows} rows
+                  </span>
+                )}
+                <button className="btn sm secondary" onClick={verifyAudit}>Verify chain</button>
+              </div>
+            </div>
+            <table>
+              <thead>
+                <tr><th>#</th><th>time</th><th>actor</th><th>action</th><th>subject</th><th>payload hash</th></tr>
+              </thead>
+              <tbody>
+                {audit.map((a) => (
+                  <tr key={a.id}>
+                    <td className="mono">{a.id}</td>
+                    <td className="mono">{new Date(a.ts).toLocaleString()}</td>
+                    <td>{a.actor}</td>
+                    <td><span className="tag blue">{a.action}</span></td>
+                    <td className="mono">{a.subject_type}:{a.subject_id.slice(0, 8)}</td>
+                    <td className="mono">{a.payload_hash.slice(0, 12)}…</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </main>
+
+      {selected && (
+        <div className="modal-backdrop" onClick={() => setSelected(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <h3>Reference comparison</h3>
+            <div className="compare">
+              <div>
+                <div className="sub">Canonical reference</div>
+                <img src={assetUrl(`personas/${personas.find((p) => p.id === selected.persona_id)?.slug || ""}/reference/neutral.png`)}
+                     alt="reference" onError={(e) => (e.currentTarget.style.display = "none")} />
+              </div>
+              <div>
+                <div className="sub">Candidate</div>
+                <img src={assetUrl(selected.payload_path)} alt="candidate" />
+                <p><Score value={selected.consistency_score} /></p>
+              </div>
+            </div>
+            <div className="row" style={{ justifyContent: "flex-end", marginTop: 12 }}>
+              <button className="btn secondary" onClick={() => setSelected(null)}>Close</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <Toast message={toast} onClose={() => setToast("")} />
+    </>
+  );
+}
+
+function GenerateForm({ personas, busy, onGenerate }) {
+  const [slug, setSlug] = useState(personas[0]?.slug || "");
+  const [kind, setKind] = useState("image");
+  const [prompt, setPrompt] = useState("");
+  return (
+    <div>
+      <label>Persona</label>
+      <select value={slug} onChange={(e) => setSlug(e.target.value)}>
+        {personas.map((p) => <option key={p.slug} value={p.slug}>{p.display_name}</option>)}
+      </select>
+      <label>Kind</label>
+      <select value={kind} onChange={(e) => setKind(e.target.value)}>
+        <option value="image">image</option>
+        <option value="caption">caption</option>
+        <option value="story">story</option>
+        <option value="reply">reply (draft)</option>
+      </select>
+      <label>Brief (optional)</label>
+      <textarea rows={3} value={prompt} onChange={(e) => setPrompt(e.target.value)}
+                placeholder="e.g. the 6 am market run, a rejected sketch, a quiet monologue" />
+      <div style={{ marginTop: 12 }}>
+        <button className="btn" disabled={busy || !slug} onClick={() => onGenerate(slug, kind, prompt)}>
+          {busy ? "Queuing…" : "Generate draft"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function SuggestReply({ slug, onDone }) {
+  const [text, setText] = useState("");
+  const [msg, setMsg] = useState("");
+  const submit = async () => {
+    try {
+      const r = await api.suggestReply(slug, text);
+      setMsg(`draft created: ${r.draft.slice(0, 80)}…`);
+      setText("");
+      onDone?.();
+    } catch (e) {
+      setMsg(`failed: ${e.message}`);
+    }
+  };
+  return (
+    <div>
+      <label>Paste an inbound comment (untrusted data)</label>
+      <textarea rows={2} value={text} onChange={(e) => setText(e.target.value)} />
+      <div style={{ marginTop: 8 }}>
+        <button className="btn sm" onClick={submit} disabled={!text}>Draft a reply</button>
+      </div>
+      {msg && <p className="small muted">{msg}</p>}
+    </div>
+  );
+}

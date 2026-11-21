@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+data/
+models/                 # downloaded weights (InsightFace buffalo_l, ~600 MB) — see bootstrap_models.sh
+node_modules/
+dist/
+.env
+*.log
+backend/.env
+.DS_Store

@@ -1,0 +1,41 @@
+"""S8 / ARCHITECTURE §4.3 invariant 4: append-only hash chain, tamper-evident."""
+
+from __future__ import annotations
+
+from sqlmodel import Session, select
+
+from app.audit import append_audit, payload_hash, verify_chain
+from app.db import get_engine
+
+
+def test_chain_is_valid(db_init):
+    with Session(get_engine()) as s:
+        append_audit(s, actor="user", action="test", payload={"a": 1})
+        append_audit(s, actor="system:x", action="test2", payload={"b": 2})
+        s.commit()
+        ok, n, bad = verify_chain(s)
+        assert ok and n == 2 and bad is None
+
+
+def test_tampering_breaks_chain(db_init):
+    with Session(get_engine()) as s:
+        row = append_audit(s, actor="user", action="approve", payload={"x": 1})
+        s.commit()
+        row_id = row.id
+    with Session(get_engine()) as s:
+        from app.models import AuditLog
+
+        victim = s.get(AuditLog, row_id)
+        victim.detail = {"x": 999}  # simulate an in-place edit
+        s.add(victim)
+        s.commit()
+    with Session(get_engine()) as s:
+        ok, n, bad = verify_chain(s)
+        assert not ok
+        assert bad == row_id
+
+
+def test_payload_hash_is_stable():
+    assert payload_hash({"a": 1, "b": 2}) == payload_hash({"b": 2, "a": 1})
+    assert payload_hash("hello") == payload_hash("hello")
+    assert payload_hash({"a": 1}) != payload_hash({"a": 2})
