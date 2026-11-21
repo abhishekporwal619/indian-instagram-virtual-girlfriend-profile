@@ -93,8 +93,8 @@ t_cf36de1e (voices/copy) ──┘
 | `t_a2ada28c` | M1 | **done** | stack audit + `check_env.sh` + egress-block proof; committed |
 | `t_54c4d672` | M1 | **acceptance met** | 3 kits, offline reference sheets, 12-shot matrix **12/12 PASS ×3**, brand kit, rubric. Evidence: comment on the task + `assets/personas/<slug>/matrix/scores.json`. Task still shows `blocked` on the board from earlier LLM infra failures — the deliverable itself is complete and verified. |
 | `t_cf36de1e` | M1 | **done** | voices, prompts, DISCLOSURE.md, REPLY_POLICY.md, 30 captions + 15 replies per persona (45/45 checklist pass), anti-bait review, calendars |
-| `t_4b94b9ae` | M2 | **acceptance met** | backend + dashboard built and verified at runtime; 39 tests pass; see M2 re-check below |
-| `t_504f1e46` | M3 | todo | needs M2 |
+| `t_4b94b9ae` | M2 | **acceptance met** | backend + dashboard built and verified at runtime; 45 tests pass; see M2 re-check below |
+| `t_504f1e46` | M3 | **acceptance met** | scheduler drafts-only, approval-gated publisher, kill switches, tamper-evident audit, RUNBOOK; dry-run verified 3/3; see M3 re-check below |
 
 ### M2 acceptance re-check (verified 2026-11-21)
 
@@ -116,11 +116,50 @@ t_cf36de1e (voices/copy) ──┘
    (`user`/`approve` row 242, `user`/`reject` row 243). Audit view reports `chain valid · 243 rows`.
 4. **Egress-blocked generation test + unit tests pass** — `scripts/egress_block_test.py`
    → `RESULT: PASS — generation is local-only` (full text→draft generation, zero non-loopback
-   attempts); `pytest` → **39 passed**.
+   attempts); `pytest` → **45 passed**.
 5. **Publish blocked without approval** — `test_publish_blocked_without_approval` (service) and
    `test_publish_unapproved_returns_client_error_not_server_error` (HTTP: asserts 4xx, not 500).
 6. **No approval without disclosure** — `test_approval_requires_disclosure`.
 7. **Sign-off checklists** — tracked on the kanban board per contributing task.
+
+### M3 acceptance re-check (verified 2026-11-21)
+
+1. **End-to-end dry run for all 3 personas** — `scripts/dry_run_all.py` approves the best pending
+   draft per persona as `user`, then runs the real `publisher.publish()`:
+   ```
+   ananya-iyer    approved c0cb5ce6…  mode=dry_run  sent=False  disclosure=True
+   meera-sharma   approved baac77e7…  mode=dry_run  sent=False  disclosure=True
+   zoya-khan      approved 5d173ad5…  mode=dry_run  sent=False  disclosure=True
+   RESULT: PASS — payloads logged, nothing sent     (report: content/samples/dry_run_all.json)
+   ```
+2. **Publish blocked without approval** — service test plus an HTTP test asserting a 4xx (not 500).
+3. **Rate-limit, backoff, kill-switch tests** — `tests/test_publisher_limits.py`: token-bucket
+   spacing to `min_interval`, `note_429` with and without `Retry-After`, live 429 →
+   `PublishError` while the item stays `approved` (never marked published), non-429 Graph errors
+   surfaced with their status code, and the happy path. Kill-switch coverage in
+   `test_state_machine.py` and `test_scheduler.py`. The network is stubbed throughout.
+4. **Audit log complete and tamper-evident** — UI reports `chain valid · N rows`; tests
+   `test_chain_is_valid` / `test_tampering_breaks_chain` pin the hash chain.
+5. **RUNBOOK** — §6 Instagram platform-policy compliance checklist, §7 prompt-injection threat
+   note, §8 incident response, §9 metrics scope.
+6. **No auto-DMs, no third-party-comment paths** — `grep` over `backend/app/` finds no
+   `direct_message`/`auto_dm`/`third_party`/`comment_id` send path; inbound is read-only and
+   reply suggestions are created as drafts (`test_suggest_reply_creates_draft_not_sent`).
+7. **Sign-off checklists** — tracked on the kanban board per contributing task.
+
+### Infra fixed during this session
+
+The studio's dedicated LLM server on `127.0.0.1:18435` was not running, so caption/reply
+generation failed with `ConnectError 10061`. Started it with a GGUF that actually exists
+(`Qwen3.5-9B-Q4_K_M`, aliased to `studio-llm`, `-ngl 0` so text stays on CPU) and verified a real
+caption end-to-end through `/generate`:
+
+> "The 6 am market is already quiet; I bought the last bunch of coriander and a few red chilies
+> for a simple dal tadka. … I'm an AI-generated character — fictional, openly labeled."
+
+`check_env.sh` went from `20 PASS / 1 FAIL / 1 WARN` to **`21 PASS / 1 FAIL / 0 WARN`**; the lone
+remaining FAIL is free VRAM (environmental — desktop GPU apps holding memory), not a project
+defect. Exact startup command now in `docs/RUNBOOK.md` §2.
 
 ### Known data caveat
 
