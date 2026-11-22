@@ -13,7 +13,7 @@ from sqlmodel import Session, select
 
 from .audit import verify_chain
 from .config import get_settings, reload_settings
-from .db import init_db
+from .db import init_db, persist_kill_switch, read_kill_switch
 from .models import (CONTENT_STATUS, AccountCredential, ApprovalQueue, AuditLog, ContentItem,
                      IdentityKit, Persona)
 from .schemas import (ApprovalDecision, BatchApproval, BatchApprovalConfirmation, BatchWarning, ContentOut, GenerateRequest, KillSwitch,
@@ -95,7 +95,7 @@ def health():
     return {
         "status": "ok",
         "dry_run": get_settings().dry_run,
-        "global_kill_switch": get_settings().global_kill_switch,
+        "global_kill_switch": read_kill_switch(),
         "feature_video": get_settings().feature_video,
         "consistency_threshold": get_settings().consistency_threshold,
         "llm_model": get_settings().llm_model,
@@ -134,8 +134,10 @@ def set_kill_switch(body: KillSwitch):
     """Global and/or per-persona kill switch. Halts generation, scheduling, publishing."""
     with Session(_engine()) as session:
         if body.global_kill is not None:
-            s = get_settings()
-            s.global_kill_switch = body.global_kill
+            # Persist first (GUARDRAILS H5), then sync the in-process cache so all four
+            # read sites (content_service/inbound/publisher/scheduler) see it immediately.
+            persist_kill_switch(body.global_kill)
+            get_settings().global_kill_switch = body.global_kill
             from .audit import append_audit
 
             append_audit(session, actor="user", action="kill_switch", subject_type="system",
@@ -150,7 +152,7 @@ def set_kill_switch(body: KillSwitch):
             append_audit(session, actor="user", action="kill_switch", subject_type="persona",
                          subject_id=p.id, payload={"status": p.status})
         session.commit()
-    return {"global_kill_switch": get_settings().global_kill_switch}
+    return {"global_kill_switch": read_kill_switch()}
 
 
 # ----------------------------------------------------------------------------- generate

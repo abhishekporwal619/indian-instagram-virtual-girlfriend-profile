@@ -74,3 +74,29 @@ def session_scope() -> Iterator[Session]:
         raise
     finally:
         session.close()
+
+
+def persist_kill_switch(value: bool) -> None:
+    """Persist the global kill switch to SQLite.
+
+    GUARDRAILS H5: a kill must not silently clear on restart or reload_settings().
+    """
+    from .models import SystemState  # local import: models and db initialise together
+
+    with Session(get_engine()) as session:
+        row = session.get(SystemState, "global_kill_switch")
+        if row is None:
+            row = SystemState(key="global_kill_switch", value="")
+        row.value = "true" if value else "false"
+        session.add(row)
+        session.commit()
+
+
+def read_kill_switch() -> bool:
+    """Read the persisted kill switch directly from SQLite, bypassing the settings cache."""
+    from .models import SystemState
+
+    with Session(get_engine()) as session:
+        row = session.get(SystemState, "global_kill_switch")
+        return bool(row is not None and str(row.value).lower() == "true")
+
