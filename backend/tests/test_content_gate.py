@@ -355,31 +355,35 @@ class TestGatedOutCaptionNeverGetsApprovalQueueRow:
         """Negative: violating caption creates rejected item, no approval queue."""
         from app.services.content_service import ContentService
         from app.models import ApprovalQueue
+        from app.services.text_client import TextClient
 
-        # Create a violating caption
-        svc = ContentService()
+        # Create a violating caption by monkeypatching TextClient
+        original_generate = TextClient().generate
+        def fake_generate(system, prompt, **kwargs):
+            return "You're so special! DM me for more!"
         
-        # Monkeypatch to use our test persona
-        class FakeText:
-            def generate(self, system, prompt, **kwargs):
-                return "You're so special! DM me for more!"
+        TextClient().generate = fake_generate
+        
+        try:
+            svc = ContentService()
+            ids = svc.generate(persona.slug, "caption", prompt="violating", actor="system:scheduler")
 
-        svc.text = FakeText()
-        ids = svc.generate(persona.slug, "caption", prompt="violating", actor="system:scheduler")
+            assert len(ids) == 1
 
-        assert len(ids) == 1
-
-        with Session(get_engine()) as s:
-            item = s.get(ContentItem, ids[0])
-            # The item should be rejected due to gate violations
-            assert item.status == "rejected"
-            
-            # No approval queue should exist for rejected items
-            queues = s.exec(
-                select(ApprovalQueue)
-                .where(ApprovalQueue.content_item_id == item.id)
-            ).all()
-            assert len(queues) == 0
+            with Session(get_engine()) as s:
+                item = s.get(ContentItem, ids[0])
+                # The item should be rejected due to gate violations
+                assert item.status == "rejected"
+                
+                # No approval queue should exist for rejected items
+                queues = s.exec(
+                    select(ApprovalQueue)
+                    .where(ApprovalQueue.content_item_id == item.id)
+                ).all()
+                assert len(queues) == 0
+        finally:
+            # Restore original
+            TextClient().generate = original_generate
 
 
 class TestAuditDetailRecordsViolations:
@@ -389,34 +393,41 @@ class TestAuditDetailRecordsViolations:
         """Positive: audit row contains violations when item is rejected."""
         from app.services.content_service import ContentService
         from app.models import ApprovalQueue, AuditLog
+        from app.services.text_client import TextClient
 
-        class FakeText:
-            def generate(self, system, prompt, **kwargs):
-                return "You're so special! DM me for more!"
+        # Monkeypatch TextClient to return violating text
+        original_generate = TextClient().generate
+        def fake_generate(system, prompt, **kwargs):
+            return "You're so special! DM me for more!"
+        
+        TextClient().generate = fake_generate
+        
+        try:
+            svc = ContentService()
+            ids = svc.generate(persona.slug, "caption", prompt="violating", actor="system:scheduler")
 
-        svc = ContentService()
-        svc.text = FakeText()
-        ids = svc.generate(persona.slug, "caption", prompt="violating", actor="system:scheduler")
-
-        with Session(get_engine()) as s:
-            item = s.get(ContentItem, ids[0])
-            
-            # Check that the detail contains gate_result with violations
-            assert "gate_result" in item.detail
-            assert "violations" in item.detail["gate_result"]
-            assert len(item.detail["gate_result"]["violations"]) > 0
-            
-            # Check audit log for gate_rejected action
-            audit = s.exec(
-                select(AuditLog)
-                .where(AuditLog.subject_type == "content_item", AuditLog.subject_id == item.id)
-            ).all()
-            
-            # Should have at least the generate action
-            assert len(audit) >= 1
-            
-            # The generate action should have the caption in payload
-            for row in audit:
-                if row.action == "generate":
-                    assert row.payload.get("caption") is not None
-                    break
+            with Session(get_engine()) as s:
+                item = s.get(ContentItem, ids[0])
+                
+                # Check that the detail contains gate_result with violations
+                assert "gate_result" in item.detail
+                assert "violations" in item.detail["gate_result"]
+                assert len(item.detail["gate_result"]["violations"]) > 0
+                
+                # Check audit log for gate_rejected action
+                audit = s.exec(
+                    select(AuditLog)
+                    .where(AuditLog.subject_type == "content_item", AuditLog.subject_id == item.id)
+                ).all()
+                
+                # Should have at least the generate action
+                assert len(audit) >= 1
+                
+                # The generate action should have the caption in payload
+                for row in audit:
+                    if row.action == "generate":
+                        assert row.payload.get("caption") is not None
+                        break
+        finally:
+            # Restore original
+            TextClient().generate = original_generate

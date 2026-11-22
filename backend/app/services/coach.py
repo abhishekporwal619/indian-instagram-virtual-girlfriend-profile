@@ -123,7 +123,12 @@ def guidance(session: Session) -> list[dict]:
             })
 
     # No published content ever
-    published = session.exec(select(ContentItem).where(ContentItem.status == "published")).all()
+    # Use select() with explicit columns to avoid loading the detail column
+    published = session.exec(
+        select(
+            ContentItem.id, ContentItem.status
+        ).where(ContentItem.status == "published")
+    ).all()
     if not published:
         rules.append({
             "level": "info",

@@ -114,7 +114,10 @@ _FOLLOW_BAIT = [
 # Combined dark pattern pattern
 DARK_PATTERNS = _LOVE_BOMBING + _GUILT + _JEALOUSY + _URGENCY + _EXCLUSIVITY + \
                 _FAKE_INTIMACY + _STREAKS + _DirectDM + _MONETIZATION + _FOLLOW_BAIT
-DARK_PATTERN_PATTERN = re.compile("|".join(f"(?:^|(?<=\\s)){p}(?:\\s|$)" for p in DARK_PATTERNS))
+DARK_PATTERN_PATTERN = re.compile(
+    "|".join(f"(?:^|(?<=\\s)){p}(?:\\s|$)" for p in DARK_PATTERNS),
+    re.IGNORECASE
+)
 
 
 # =============================================================================
@@ -226,6 +229,8 @@ class DarkPatternRule:
 
     def check(self, text: str) -> GateResult:
         matches = DARK_PATTERN_PATTERN.findall(text)
+        if matches and isinstance(matches[0], tuple):
+            matches = [m[0] for m in matches]
         if matches:
             # Deduplicate similar violations
             seen = set()
