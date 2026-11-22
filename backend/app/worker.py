@@ -2,6 +2,11 @@
 
 Deliberately dependency-free (stdlib only) so the studio has no external broker to operate.
 Each job records status/result/error for the dashboard's job view.
+
+**NOTE: JOB STORE IS EPHEMERAL.** The ``_jobs`` dict lives in a single daemon thread and is
+not persisted anywhere. Every job is lost on restart. The /jobs and /jobs/{id} endpoints reflect
+only the current process state. This is by design — the studio does not require durable job
+tracking; the audit log (append_audit) is the source of truth for generation events.
 """
 
 from __future__ import annotations

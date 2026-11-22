@@ -31,8 +31,6 @@ def persona_detail(slug: str):
     """Full persona detail with kit, credential summary, and stats."""
     with Session(_engine()) as session:
         # Fix: Persona.primary_key is 'id' (uuid), not 'slug'. Query by slug field.
-        persona = session.get(Persona, slug)  # This still uses slug as the key, which is wrong!
-        # Actually, get() uses the primary key. We need to query by slug field.
         persona = session.exec(select(Persona).where(Persona.slug == slug)).first()
         if not persona:
             raise HTTPException(404, "persona not found")

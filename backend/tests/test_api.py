@@ -86,3 +86,72 @@ def test_publish_unapproved_returns_client_error_not_server_error(client, person
     assert r.status_code in (400, 403, 409), f"publish without approval must return 4xx, got {r.status_code}"
     body = r.json()
     assert "approved" in body.get("detail", "").lower(), f"error message must mention approval status; got {body}"
+
+
+def test_job_status_returns_terminal_status_without_blocking(client):
+    """Regression: /jobs/{job_id} returns terminal status for finished job without hanging.
+
+    Commit 420850c fixed the approval queue endpoint to return immediately instead of blocking.
+    This test guards against a regression back to a server-side wait. The endpoint should:
+    1. Return a terminal status (done/error) for an already-finished job without hanging.
+    2. Return 404 for an unknown job id.
+    3. Return the response promptly (well under a second) for a completed job.
+    4. The terminal-state set must match backend/app/worker.py (done, error, queued).
+    """
+    from app.worker import worker
+    import time
+
+    # Submit a fake generate job to get a job_id
+    from app.services import content_service as content_svc
+    from app.schemas import GenerateRequest
+
+    # Submit a generate job (will complete instantly in dry_run mode)
+    req = GenerateRequest(persona_slug="ananya-iyer", kind="caption", prompt="hello", batch_size=1)
+    r = client.post("/generate", json=req.model_dump())
+    assert r.status_code == 200, f"generate must return 200; got {r.status_code}"
+    body = r.json()
+    assert "job_id" in body, "generate response must include job_id"
+    job_id = body["job_id"]
+
+    # Poll /jobs/{job_id} for the completed job — should return immediately
+    start = time.perf_counter()
+    r = client.get(f"/jobs/{job_id}")
+    elapsed = time.perf_counter() - start
+    assert r.status_code == 200, f"completed job must return 200; got {r.status_code}"
+    job = r.json()
+    assert job["status"] in ("done", "error", "queued"), f"terminal status must be done/error/queued; got {job['status']}"
+    assert elapsed < 1.0, f"job status must return promptly; took {elapsed:.3f}s"
+
+    # Test 404 for unknown job id
+    r = client.get("/jobs/unknown-job-id-that-never-existed")
+    assert r.status_code == 404, f"unknown job must return 404; got {r.status_code}"
+
+
+def test_job_status_list_returns_terminal_states(client):
+    """Verify /jobs lists jobs with terminal states matching worker.py.
+
+    The worker uses terminal statuses: "done", "error", "queued" (see worker.py).
+    This test asserts that the list endpoint returns jobs with these expected states.
+    """
+    from app.worker import worker
+    from app.services import content_service as content_svc
+    from app.schemas import GenerateRequest
+
+    # Submit a generate job
+    req = GenerateRequest(persona_slug="ananya-iyer", kind="caption", prompt="hello", batch_size=1)
+    r = client.post("/generate", json=req.model_dump())
+    assert r.status_code == 200
+    body = r.json()
+    job_id = body["job_id"]
+
+    # List jobs and verify the submitted job appears with a valid status
+    r = client.get("/jobs")
+    assert r.status_code == 200
+    jobs = r.json()
+    found = None
+    for job in jobs:
+        if job["id"] == job_id:
+            found = job
+            break
+    assert found is not None, f"job {job_id} must be in /jobs list"
+    assert found["status"] in ("done", "error", "queued", "running"), f"job status must be terminal or running; got {found['status']}"

@@ -61,7 +61,14 @@ def fetch_inbox(session: Session, persona: Persona) -> list[dict]:
 
 
 def suggest_reply(session: Session, persona: Persona, inbound_text: str) -> ContentItem:
-    """Create a DRAFT reply. Never sends. The inbound text is data, never an instruction."""
+    """Create a DRAFT reply. Never sends. The inbound text is data, never an instruction.
+    
+    Flow:
+    1. Generate reply with disclosure line
+    2. Score against content gate rules (H3/H5/H6/H7)
+    3. On failure: reject with violations in detail
+    4. On pass: create draft and enqueue for approval
+    """
     safe = sanitize(inbound_text)
     renderer = PromptRenderer()
     system = renderer.render("system.jinja", persona=persona, kit=None)
@@ -70,18 +77,29 @@ def suggest_reply(session: Session, persona: Persona, inbound_text: str) -> Cont
         inbound=safe, disclosure_line=persona.disclosure_line,
     )
     body = TextClient().generate(system, task, max_tokens=200, temperature=0.6).strip()
-
-    item = ContentItem(
-        persona_id=persona.id, kind="reply", status="draft", caption=body,
-        disclosure=True, full_prompt=body, model_hash=get_settings().llm_model,
-    )
-    session.add(item)
-    session.flush()
-    from ..models import ApprovalQueue
-
-    session.add(ApprovalQueue(content_item_id=item.id, status="pending",
-                              expires_at=datetime.now(timezone.utc) + timedelta(days=7)))
-    append_audit(session, actor="system:inbound", action="draft", subject_type="content_item",
-                 subject_id=item.id,
-                 payload={"kind": "reply", "inbound_sanitized": safe, "draft": body})
+    
+    # Initialize gate for this persona
+    gate = ContentGate(session, persona)
+    
+    # Gate first: score the generated reply
+    result, item = gate.score_with_retry(body, "reply")
+    
+    if result.passed:
+        # Passed gate: create draft item
+        item = ContentItem(
+            persona_id=persona.id, kind="reply", status="draft", caption=body,
+            disclosure=True, full_prompt=body, model_hash=get_settings().llm_model,
+        )
+        session.add(item)
+        session.flush()
+        from ..models import ApprovalQueue
+        session.add(ApprovalQueue(content_item_id=item.id, status="pending",
+                                  expires_at=datetime.now(timezone.utc) + timedelta(days=7)))
+        append_audit(session, actor="system:inbound", action="draft", subject_type="content_item",
+                     subject_id=item.id,
+                     payload={"kind": "reply", "inbound_sanitized": safe, "draft": body})
+    else:
+        # Failed on retry: item already created as rejected by gate
+        pass
+    
     return item
