@@ -201,6 +201,17 @@ with this DB: 24 score + 0 safety + 7 reject = 31, with the 24 empties all on sc
 
 ## Changes made
 
-**None.** This was a read-only review. Fixes above are proposals only and require owner sign-off
+**None at review time.** This was a read-only review. Fixes above are proposals only and require owner sign-off
 on scope before implementation. The originating task's findings 3 and 4 are re-scoped from
 `AuditLog` to `ContentItem`; all other findings are confirmed as stated.
+
+## Resolution log
+
+- **#1 — fixed** (commit `e0ffbe4`, task `t_a2469ea7`). `append_audit()` now resolves
+  `prev_row_hash` inside the `INSERT` as a scalar subquery instead of a separate `SELECT`,
+  so the read and write are one atomic statement and SQLite's single-writer rule serialises
+  concurrent appends. `verify_chain()` is unchanged. Regression test:
+  `backend/tests/test_audit.py::test_concurrent_appends_keep_chain_valid` — fails on the old
+  code (chain breaks at row 8 of 120, no exception raised), passes after. Live
+  `data/studio.db` re-verified: `(True, 264, None)`.
+- **#2–#7 — open.** Awaiting owner sign-off; tracked as follow-up tasks.
