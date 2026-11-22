@@ -18,7 +18,10 @@ class _StubLLM(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length", 0))
         self.rfile.read(n)
         body = json.dumps({
-            "choices": [{"message": {"content": "A quiet caption.\n\nAI-generated fictional character."}}]
+            "choices": [{"message": {"content": (
+                "A quiet caption.\n\n"
+                "I'm an AI-generated character — fictional, openly labeled."
+            )}}]
         }).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
