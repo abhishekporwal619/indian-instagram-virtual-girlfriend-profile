@@ -14,6 +14,7 @@ import random
 import time
 from datetime import datetime, timezone
 
+import httpx
 from sqlmodel import Session, select
 
 from ..audit import append_audit
@@ -80,7 +81,8 @@ def build_graph_payload(item: ContentItem, persona: Persona) -> dict:
     # Local asset path; never file:// as Graph API requires publicly reachable URLs.
     # Under current architecture this remains http:// for local inspection.
     asset_path = item.payload_path.lstrip("/")  # ensure relative path
-    image_url = f"http://localhost:8765/assets/{asset_path}"  # local dev server
+    # Use the app's own assets server (127.0.0.1:8000), NOT the portfolio project's 8765.
+    image_url = f"http://127.0.0.1:8000/assets/{asset_path}"
     return {
         "image_url": image_url,
         "caption": caption,
@@ -146,7 +148,7 @@ def publish(session: Session, content_item_id: str, *, actor: str = "user") -> d
     return {"mode": "live", "sent": True, "response": {"media_id": media_id, "publish_response": publish_response.json()}}
 
 
-def _graph_post(cred: AccountCredential, payload: dict, token: str) -> dict:
+def _graph_post(cred: AccountCredential, payload: dict, token: str) -> httpx.Response:
     s = get_settings()
     host = "graph.instagram.com"
     _rate_limiter.wait(host)
@@ -162,12 +164,12 @@ def _graph_post(cred: AccountCredential, payload: dict, token: str) -> dict:
         raise PublishError("Graph API rate limit hit; backed off (retry later)")
     if r.status_code not in (200, 201):
         raise PublishError(f"Graph API returned {r.status_code}: {r.text[:300]}")
-    return r.json()
+    return r
 
 
-def _graph_publish(media_id: str, cred: AccountCredential, token: str) -> dict:
+def _graph_publish(media_id: str, cred: AccountCredential, token: str) -> httpx.Response:
     """Publish a media container to make it live.
-    
+
     Required for live publishing. Per the Instagram Graph API, after creating a media
     container with POST /{ig_user_id}/media, you must call POST /{ig_user_id}/media_publish
     with the media id to publish it.
@@ -186,4 +188,4 @@ def _graph_publish(media_id: str, cred: AccountCredential, token: str) -> dict:
         raise PublishError("Graph API publish rate limit hit; backed off (retry later)")
     if r.status_code not in (200, 201):
         raise PublishError(f"Graph API publish returned {r.status_code}: {r.text[:300]}")
-    return r.json()
+    return r

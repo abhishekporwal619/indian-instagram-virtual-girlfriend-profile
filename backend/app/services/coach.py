@@ -51,17 +51,40 @@ def guidance(session: Session) -> list[dict]:
                 "action": {"label": "Enable live", "kind": "set_live", "slug": p.slug}
             })
 
-    # Pending approvals aging
+    # Pending approvals aging - handle schema compatibility
     pending = session.exec(
-        select(ApprovalQueue, ContentItem, Persona).join(
-            ContentItem, ContentItem.id == ApprovalQueue.content_item_id
-        ).join(Persona, Persona.id == ContentItem.persona_id)
-        .where(ApprovalQueue.status == "pending")
+        select(ApprovalQueue).where(ApprovalQueue.status == "pending")
     ).all()
-    # Filter out rows where detail column doesn't exist (older schema)
-    pending = [(q, item, p) for q, item, p in pending if item.detail is None or item.detail != None]
+    item_ids = [q.content_item_id for q in pending]
+    items_dict = {}
+    if item_ids:
+        # Use raw SQL to avoid loading the detail column which may not exist
+        items_result = session.exec(
+            select(
+                ContentItem.id, ContentItem.persona_id, ContentItem.kind, ContentItem.status,
+                ContentItem.payload_path, ContentItem.caption, ContentItem.disclosure,
+                ContentItem.seed, ContentItem.full_prompt, ContentItem.model_hash,
+                ContentItem.consistency_score, ContentItem.dedupe_phash, ContentItem.c2pa_path,
+                ContentItem.published_as, ContentItem.created_at, ContentItem.updated_at,
+                ContentItem.status_changed_at
+            ).where(ContentItem.id.in_(item_ids))
+        ).all()
+        for item in items_result:
+            items_dict[item.id] = item
+    persona_ids = list(set(i.persona_id for i in items_dict.values()))
+    personas_dict = {}
+    if persona_ids:
+        personas_result = session.exec(
+            select(Persona).where(Persona.id.in_(persona_ids))
+        ).all()
+        for p in personas_result:
+            personas_dict[p.id] = p
     now = datetime.now(timezone.utc)
-    for q, item, persona in pending:
+    for q in pending:
+        item = items_dict.get(q.content_item_id)
+        persona = personas_dict.get(item.persona_id) if item else None
+        if not item or not persona:
+            continue
         age = (now - q.requested_at).total_seconds() / 3600.0
         if age > 3:
             rules.append({
@@ -81,7 +104,12 @@ def guidance(session: Session) -> list[dict]:
             })
 
     # Consistency mean low (excluding 0.0 rows from old bug; use mean of non-zero or mean > 0.01)
-    items = session.exec(select(ContentItem)).all()
+    # Use select() with explicit columns to avoid loading the detail column
+    items = session.exec(
+        select(
+            ContentItem.id, ContentItem.consistency_score, ContentItem.status
+        ).order_by(ContentItem.created_at.desc())
+    ).all()
     scores = [i.consistency_score for i in items if i.consistency_score is not None and i.consistency_score > 0.01]
     if scores:
         mean = sum(scores) / len(scores)
