@@ -55,13 +55,13 @@ def test_concurrent_appends_keep_chain_valid(db_init):
     from app.db import get_engine
 
     engine = get_engine()
-    iterations = 40
+    iterations = 100  # Increased to reliably trigger race with many concurrent appends
 
     def writer(thread_id: int):
         for i in range(iterations):
             with Session(engine) as s:
                 append_audit(s, actor=f"thread_{thread_id}", action="concurrent",
-                             detail={"i": i})
+                             detail={"i": i, "thread": thread_id})
                 s.commit()
 
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -70,4 +70,5 @@ def test_concurrent_appends_keep_chain_valid(db_init):
     with Session(engine) as s:
         ok, n, bad = verify_chain(s)
     assert ok, f"hash chain broke at row {bad}"
-    assert n == 2 * iterations
+    assert n == 2 * iterations, f"expected {2 * iterations} rows, got {n}"
+    print(f"Concurrent append test passed: {n} rows verified, chain intact")
