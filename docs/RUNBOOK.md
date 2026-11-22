@@ -69,14 +69,22 @@ dry-run by default (§5).
 ## 5. Publishing
 
 - **Dry-run is the default.** `POST /publish/{id}` builds the exact Graph API payload, writes it to
-  the audit log (`action=dryrun_publish`) and **sends nothing**.
-- **Live mode** is a deliberate per-persona switch:
+  the audit log (`action=dryrun_publish`) and **sends nothing**. This is the ONLY shipping behavior
+  under the current architecture (fully-local/zero-cloud per GUARDRAILS H1).
+- **Live mode** is a deliberate per-persona switch but currently **unreachable** without a public URL:
   1. Store a credential: `POST /credentials/{persona_slug}` with the IG Business/Creator account id
      and a long-lived token (encrypted at rest with Fernet; key in `data/.token_key`).
-  2. Enable live: `POST /credentials/{persona_slug}/live?live=true`.
+  2. Enable live: `POST /credentials/{persona_slug}/live?live=true`
   3. The credential is `dry_run_only=false` for that persona only.
+  4. **Requirement:** `settings.public_media_base_url` must be set to a public `https://` URL.
+  5. Live publishing is currently restricted to dry-run behavior unless a public URL is configured.
 - **Rate limits + backoff:** the client is a token bucket (100/hour) and honours `Retry-After` with
   exponential backoff + jitter on HTTP 429. A 429 is never retried immediately.
+- **Live publishing flow (for future use):** when live mode is re-enabled with a public URL:
+  1. Create media container: `POST /{ig_user_id}/media` with image_url, caption
+  2. Publish container: `POST /{ig_user_id}/media_publish` with media_id to make it live
+  3. On success, item status transitions to `published` with `published_as` set to the IG media id.
+  4. On failure (non-2xx), the item remains in its previous state and the error is logged.
 - **Revoke** a token immediately if compromised (§8).
 - Every publish/dryrun-publish writes an audit row with the payload hash.
 

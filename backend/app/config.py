@@ -49,6 +49,7 @@ class Settings(BaseSettings):
     # --- graph api ---
     graph_base_url: str = "https://graph.instagram.com"
     graph_api_version: str = "v21.0"
+    public_media_base_url: str | None = None
 
     # --- crypto ---
     token_key_path: Path = PROJECT_ROOT / "data" / ".token_key"
@@ -80,6 +81,19 @@ def get_settings() -> Settings:
             )
     s.db_path.parent.mkdir(parents=True, exist_ok=True)
     s.assets_dir.mkdir(parents=True, exist_ok=True)
+
+    # Load persisted kill switch from DB
+    try:
+        from .models import SystemState
+        from sqlmodel import Session, select, create_engine
+        engine = create_engine(f"sqlite:///{s.db_path}")
+        with Session(engine) as session:
+            result = session.exec(select(SystemState.value).where(SystemState.key == "global_kill_switch")).first()
+            if result is not None:
+                s.global_kill_switch = result.lower() == "true"
+    except Exception:
+        pass
+
     return s
 
 

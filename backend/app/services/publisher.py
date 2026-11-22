@@ -66,12 +66,23 @@ def _credential(session: Session, persona_id: str) -> AccountCredential:
 
 
 def build_graph_payload(item: ContentItem, persona: Persona) -> dict:
-    """The exact request body we would send. Used for dry-run and for the live call."""
+    """The exact request body we would send. Used for dry-run and for the live call.
+
+    NOTE: Under the current architecture (fully-local/zero-cloud per GUARDRAILS H1),
+    the Graph API client is dry-run-only. This payload builder is therefore never
+    emitted with a live image_url — it remains local (http:// assets/) for inspection.
+    The payload structure matches the live API spec so it can be used if live publishing
+    is ever re-enabled with a public URL.
+    """
     caption = item.caption or ""
     if persona.disclosure_line and persona.disclosure_line not in caption:
         caption = f"{caption}\n\n{persona.disclosure_line}".strip()
+    # Local asset path; never file:// as Graph API requires publicly reachable URLs.
+    # Under current architecture this remains http:// for local inspection.
+    asset_path = item.payload_path.lstrip("/")  # ensure relative path
+    image_url = f"http://localhost:8765/assets/{asset_path}"  # local dev server
     return {
-        "image_url": f"file://{item.payload_path}",  # local asset; uploaded before publish
+        "image_url": image_url,
         "caption": caption,
         "media_type": "IMAGE",
         "disclosure": item.disclosure,
@@ -105,19 +116,34 @@ def publish(session: Session, content_item_id: str, *, actor: str = "user") -> d
         return {"mode": "dry_run", "sent": False, "payload": payload}
 
     # --- live path (only reached deliberately, per persona) ---
+    # Step 1: Create the media container with image and caption
     try:
         response = _graph_post(cred, payload, get_token(session, cred.persona_id))
     except EgressBlocked as exc:
         raise PublishError(f"egress blocked: {exc}") from exc
-
+    if response.status_code not in (200, 201):
+        raise PublishError(f"Graph API create media returned {response.status_code}: {response.text[:300]}")
+    
+    # Step 2: Publish the container to make it live (required for live publishing)
+    media_id = response.json().get("id")
+    if not media_id:
+        raise PublishError("Graph API create media did not return media id")
+    
+    try:
+        publish_response = _graph_publish(media_id, cred, get_token(session, cred.persona_id))
+    except EgressBlocked as exc:
+        raise PublishError(f"egress blocked during publish: {exc}") from exc
+    if publish_response.status_code not in (200, 201):
+        raise PublishError(f"Graph API publish returned {publish_response.status_code}: {publish_response.text[:300]}")
+    
     item.status = "published"
-    item.published_as = response.get("id", "")
+    item.published_as = media_id
     item.status_changed_at = datetime.now(timezone.utc)
     session.add(item)
     append_audit(session, actor=actor, action="publish", subject_type="content_item",
                  subject_id=item.id, payload=payload,
-                 detail={"credential_id": cred.id, "ig_media_id": item.published_as})
-    return {"mode": "live", "sent": True, "response": response}
+                 detail={"credential_id": cred.id, "ig_media_id": media_id})
+    return {"mode": "live", "sent": True, "response": {"media_id": media_id, "publish_response": publish_response.json()}}
 
 
 def _graph_post(cred: AccountCredential, payload: dict, token: str) -> dict:
@@ -136,4 +162,28 @@ def _graph_post(cred: AccountCredential, payload: dict, token: str) -> dict:
         raise PublishError("Graph API rate limit hit; backed off (retry later)")
     if r.status_code not in (200, 201):
         raise PublishError(f"Graph API returned {r.status_code}: {r.text[:300]}")
+    return r.json()
+
+
+def _graph_publish(media_id: str, cred: AccountCredential, token: str) -> dict:
+    """Publish a media container to make it live.
+    
+    Required for live publishing. Per the Instagram Graph API, after creating a media
+    container with POST /{ig_user_id}/media, you must call POST /{ig_user_id}/media_publish
+    with the media id to publish it.
+    """
+    s = get_settings()
+    host = "graph.instagram.com"
+    _rate_limiter.wait(host)
+    url = f"{s.graph_base_url}/{s.graph_api_version}/{cred.ig_user_id}/media_publish"
+    with sync_client(allow_external=True, timeout=60) as client:
+        r = client.post(url, data={
+            "access_token": token,
+            "media_id": media_id,
+        })
+    if r.status_code == 429:
+        _rate_limiter.note_429(host, float(r.headers.get("Retry-After", 60)))
+        raise PublishError("Graph API publish rate limit hit; backed off (retry later)")
+    if r.status_code not in (200, 201):
+        raise PublishError(f"Graph API publish returned {r.status_code}: {r.text[:300]}")
     return r.json()

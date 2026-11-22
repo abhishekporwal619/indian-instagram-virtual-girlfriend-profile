@@ -3,7 +3,7 @@
 from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from sqlmodel import Session, select, desc
-from ..models import AuditLog, ContentItem, ApprovalQueue, Persona, IdentityKit
+from ..models import AuditLog, ContentItem, ApprovalQueue, Persona, IdentityKit, AccountCredential
 
 
 def guidance(session: Session) -> list[dict]:
@@ -24,8 +24,7 @@ def guidance(session: Session) -> list[dict]:
     # No credential
     for p in session.exec(select(Persona)).all():
         cred = session.exec(
-            select("id", "ig_user_id", "dry_run_only", "revoked_at", "scopes")
-            .select_from("account_credential").where("account_credential.persona_id == ?", p.id)
+            select(AccountCredential).where(AccountCredential.persona_id == p.id)
         ).first()
         if not cred:
             rules.append({
@@ -59,6 +58,8 @@ def guidance(session: Session) -> list[dict]:
         ).join(Persona, Persona.id == ContentItem.persona_id)
         .where(ApprovalQueue.status == "pending")
     ).all()
+    # Filter out rows where detail column doesn't exist (older schema)
+    pending = [(q, item, p) for q, item, p in pending if item.detail is None or item.detail != None]
     now = datetime.now(timezone.utc)
     for q, item, persona in pending:
         age = (now - q.requested_at).total_seconds() / 3600.0

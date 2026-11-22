@@ -200,7 +200,7 @@ AuditLog: append-only, hash-chained, references entities via (subject_type, subj
 5. **Draft** — `ContentItem(draft)` → `ApprovalQueue(pending)`.
 6. **Human review** — approve (single or batch) or reject with note. Only `"user"` decides. Batch-approve is the intended minimum-interference mode; auto-approve is **not implemented at all**.
 7. **Schedule** — approved items on the persona's cadence; the scheduler generates **drafts only**, never publishes.
-8. **Publish** — Graph API client; dry-run default; documented rate limits + backoff; kill switches; audit row per action.
+|8. **Publish** — Graph API client; dry-run default; documented rate limits + backoff; kill switches; audit row per action. When live mode is enabled with a public URL, the flow is: create media container (POST /media) then publish container (POST /media_publish) to make it live. Failed publishes leave the item in a recoverable state.
 9. **Inbound** — fetch comments/DMs read-only into the moderation inbox. Treated as **untrusted data** (see §8). Suggested replies are drafts → step 6. No auto-DMs, ever.
 
 ## 6. Multi-persona isolation

@@ -27,6 +27,7 @@ from .photo_realism import negatives as photorealism_negatives
 from .photo_realism import positives as photorealism_positives
 from .safety import SafetyVerdict, check as safety_check
 from .text_client import TextClient, TextError
+from .content_gate import ContentGate
 
 
 class PipelineError(RuntimeError):
@@ -188,17 +189,38 @@ class ContentService:
         return ids
 
     def _generate_text(self, session, persona, kit, kind, prompt, actor) -> ContentItem:
+        """Generate text with content gate enforcement.
+        
+        Flow:
+        1. Generate caption with disclosure line
+        2. Score against content gate rules (H3/H5/H6/H7)
+        3. On failure: retry once with violations named in prompt
+        4. On second failure: create as rejected with content_gate audit row
+        5. On pass: create as draft and enqueue for approval
+        """
         caption = self._caption_for(persona, kit, kind, prompt)
-        item = ContentItem(
-            persona_id=persona.id, kind=kind, status="draft", caption=caption,
-            disclosure=True,  # text items carry the disclosure line in the caption
-            full_prompt=caption, model_hash=self.s.llm_model,
-        )
-        session.add(item)
-        session.flush()
-        append_audit(session, actor=actor, action="generate", subject_type="content_item",
-                     subject_id=item.id, payload={"kind": kind, "caption": caption})
-        self._enqueue(session, item, actor)
+        
+        # Initialize gate for this persona
+        gate = ContentGate(session, persona)
+        
+        # Gate first: score the generated caption
+        result, item = gate.score_with_retry(caption, kind)
+        
+        if result.passed:
+            # Passed gate: create draft item
+            item = ContentItem(
+                persona_id=persona.id, kind=kind, status="draft", caption=caption,
+                disclosure=True, full_prompt=caption, model_hash=self.s.llm_model,
+            )
+            session.add(item)
+            session.flush()
+            append_audit(session, actor=actor, action="generate", subject_type="content_item",
+                         subject_id=item.id, payload={"kind": kind, "caption": caption})
+            self._enqueue(session, item, actor)
+        else:
+            # Failed on retry: item already created as rejected by gate
+            pass
+        
         return item
 
     def _generate_image(self, session, persona, kit, prompt, actor) -> ContentItem:

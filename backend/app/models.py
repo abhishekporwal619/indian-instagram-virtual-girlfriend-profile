@@ -84,6 +84,7 @@ class ContentItem(SQLModel, table=True):
     created_at: datetime = Field(default_factory=_now)
     updated_at: datetime = Field(default_factory=_now)
     status_changed_at: datetime = Field(default_factory=_now)
+    detail: dict = Field(default_factory=dict, sa_column=Column(JSON))
 
 
 class ApprovalQueue(SQLModel, table=True):
@@ -110,6 +111,7 @@ class AccountCredential(SQLModel, table=True):
     revoked_at: datetime | None = None
 
 
+
 class AuditLog(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     ts: datetime = Field(default_factory=_now)
@@ -121,3 +123,8 @@ class AuditLog(SQLModel, table=True):
     prev_row_hash: str = ""
     detail: dict = Field(default_factory=dict, sa_column=Column(JSON))
     row_hash: str = ""
+
+
+class SystemState(SQLModel, table=True):
+    key: str = Field(primary_key=True)
+    value: str = Field(default="")

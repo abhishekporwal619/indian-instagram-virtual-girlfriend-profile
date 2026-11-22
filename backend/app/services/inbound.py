@@ -16,6 +16,7 @@ from ..audit import append_audit
 from ..config import get_settings
 from ..models import ContentItem, Persona
 from .content_service import PromptRenderer
+from .content_gate import ContentGate
 from .credentials import CredentialError, get_token
 from .text_client import TextClient
 

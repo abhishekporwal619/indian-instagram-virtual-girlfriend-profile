@@ -24,7 +24,10 @@ from .services import inbound as inbound_svc
 from .services import publisher as publisher_svc
 from .services.content_service import ContentService, PipelineError, _engine
 from .services.scheduler import SchedulerService
+from .services import activity as activity_svc
+from .services import coach as coach_svc
 from .worker import worker
+from .api.routes import router as api_router
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 # GUARDRAILS H1: no telemetry. FastAPI 0.165 ships an optional OpenTelemetry middleware;
@@ -61,6 +64,10 @@ app.add_middleware(
 
 s = get_settings()
 app.mount("/assets", StaticFiles(directory=str(s.assets_dir)), name="assets")
+
+# Mount the management API router (routes.py) with /api prefix
+app.include_router(api_router)
+
 
 
 # ----------------------------------------------------------------------------- seed
