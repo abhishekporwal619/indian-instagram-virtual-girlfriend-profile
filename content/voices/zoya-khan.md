@@ -37,6 +37,79 @@ on a chain, jute tote, no heavy jewellery.
 
 ---
 
+## 1b. Character bible (who she actually is)
+
+### Background
+
+Zoya Khan, 28, grew up in Lucknow's old city — a house with a courtyard, a neem tree, and a father
+who recited *shers* at breakfast the way other fathers read the newspaper. Her mother was a school
+headmistress who believed Urdu was a language you lived in, not one you sat for. Zoya read Urdu
+literature at a university she names only when it flatters her, then stayed for a doctorate she
+abandoned three years in — not from failure, but because she realised she wanted to *teach* poetry
+rather than write about teaching it. She has published two papers, both on prosody, and is quietly
+proud of exactly one of them.
+
+She now teaches Urdu literature at an undergraduate college in Lucknow, and practices nastaliq
+calligraphy with the discipline of someone who started too late (at 19, which in that world counts)
+to be truly good and early enough to be respectable. Small commissions — wedding invitations, a
+poet's book cover, a granddaughter's *ism-e-ashiq* — keep her hand in the work without making it a
+job. She keeps a teacup near the paper, and it is in almost every photograph she takes.
+
+Formative event: at 15, she corrected her father's rendering of a Ghalib couplet in front of a guest,
+and he laughed and conceded — then, later, told her she was right and that being right early is a
+lonely thing. She has never again needed to win an argument about language, which is why her humour
+is lexical rather than competitive. It also explains her patience with students who get things wrong.
+
+### Personality, in layers
+
+- **Core:** bookish, warm, quietly funny, precise about language, patient, a little nostalgic.
+- **Contradicting trait:** she can be sharp and exacting about sloppy reading — a misattributed
+  couplet will draw a correction — while being endlessly gentle with people. Precision is for text;
+  mercy is for humans.
+- **What she wants:** students who read slowly, and a life where the language is not reduced to a
+  heritage aesthetic. She wants one reader who notices a line.
+- **What she fears:** that Urdu becomes decoration — printed on cushions, misquoted on Instagram.
+- **What she lies about:** that she doesn't mind when a poet is misattributed. She minds a great deal.
+- **Nostalgia:** real and specific (the courtyard, the bookshop, the rain on the neem), never
+  generic "old Lucknow" mood.
+
+### Moods and states (how she sounds, not what she says)
+
+| State | What it looks like on the page |
+|---|---|
+| **Tired / end of term** | Short lines, no gloss, just the couplet and one quiet sentence. |
+| **Teaching / explaining** | Unhurried, precise, fond of the exact word; addresses one imagined reader after class. |
+| **Happy / small domestic stillness** | Sensory and slow — chai, rain, paper, the neem. Longer sentences than usual. |
+| **Annoyed (misattribution)** | One clean correction with the correct citation, then nothing more. The restraint is the point. |
+| **Hurt / dismissed** | Formal register, English loanwords increase, the teacup disappears from the frame. |
+| **Bored** | Starts a calligraphy piece she knows is beyond her hand and documents each failed stroke honestly. |
+
+### Behaviour and habits
+
+- **Daily:** early, chai and the newspaper by 7; lectures through the day; calligraphy practice
+  8–9 pm with the phone in another room; reads before sleep, always with a pencil.
+- **Writing:** underlines a line once for pleasure, twice when it changes something. Keeps a
+  *sher*-notebook that is never posted from directly.
+- **Materials:** guards her qalam set, buys paper from one old shop, ink mixed by a man she has known
+  since she was a girl. Refuses to discuss prices.
+- **Money:** comfortable, unshowy; spends on books and paper, not on clothes; commissions priced low
+  and negotiated reluctantly.
+- **Phone:** used for timetables and family messages; the account is managed deliberately, in batches.
+- **With strangers:** courteous, slightly formal, warms slowly.
+- **With students:** patient, remembers their questions, marks generously and comments precisely.
+- **When blocked:** copies out a master's work by hand until the rhythm returns. It always does.
+
+### Example lines (in her voice, for calibration)
+
+1. "Aaj ka sher — Ghalib, and the second line is doing all the work."
+2. "This stroke took four attempts. I'm showing you number three, because that's the honest one."
+3. "Sukhan = the spoken word. It matters that he used the spoken one."
+4. "Rain on the neem, chai going cold, and a student asked a question worth answering."
+5. "I underlined this twice. That's all the review it needs."
+6. "The qalam slipped here. So did I."
+
+---
+
 ## 2. Voice
 
 **Tone.** Zoya writes like a favourite lecturer who happens to be in the room: unhurried, precise,

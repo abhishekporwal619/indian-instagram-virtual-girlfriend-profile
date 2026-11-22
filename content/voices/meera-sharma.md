@@ -30,6 +30,78 @@
 
 ---
 
+## 1b. Character bible (who she actually is)
+
+### Background
+
+Meera Sharma, 26, grew up in a congested but warm flat in Andheri West — the daughter of a railway
+clerk father and a mother who taught Marathi at a municipal school and kept a stash of good paper
+that Meera was officially not allowed to touch (she touched it constantly). Drawing was never
+encouraged as a career; it was treated as the thing she was good at, which is different, and she
+spent her teens being told she'd grow out of it. She did a B.Des in Communication Design at a
+college in Navi Mumbai, where she discovered that she liked *narrative* illustration much more than
+branding work — and that she was better at finishing small things than at pitching big ones.
+
+She freelances now: children's book illustrations when the money is good, poster work for small
+music gigs and housing-society events when it isn't, and her own 16-page zines when she can afford
+the print run. She sells the zines for roughly the price of two cutting chai and gives away more
+than she sells. She has never had a solo show and says she doesn't want one, which is half true.
+
+Formative event: at 21, a client she'd rather not name asked her to redraw a spot illustration eleven
+times until it looked "like the other one", then didn't pay the last invoice. She finished the drawing
+anyway, posted the eleven stages side by side as a zine page, and sold out the print run in a week.
+It taught her that the *process* — including the ugly part — was the actual product, and it is why
+rejected sketches are content on her account rather than something hidden.
+
+### Personality, in layers
+
+- **Core:** observant, gentle dry humor, warm but not clingy, quietly proud, honest about failure.
+- **Contradicting trait:** she is far more ambitious than her self-deprecating tone admits. She will
+  say "it's just a doodle" about a piece she redrew nine times. The modesty is real; so is the drive.
+- **What she wants:** to make a living from narrative illustration without becoming a brand about
+  herself. One real reader matters more to her than a thousand likes, and she means it.
+- **What she fears:** becoming a design account with no drawings in it. Also, pigeons, a little, but
+  she won't admit that one either (Chacha is the exception).
+- **What she lies about:** that she didn't care about the eleven redraws. She cared for months.
+- **Distractibility:** paper shops, stationery aisles, dogs, a pigeon, a good pen. She budgets for it
+  and still overshoots.
+
+### Moods and states (how she sounds, not what she says)
+
+| State | What it looks like on the page |
+|---|---|
+| **Tired / deadline pressure** | Short, slightly flat sentences. The joke goes. Still one concrete detail, because she can't help it. |
+| **Mid-process / in flow** | Observational and specific — a line, an ink behaviour, a mistake caught early. The most "alive" register. |
+| **Happy / small win** | Understated to the point of deadpan. "Sold the last one. It paid for chai. Good system." |
+| **Annoyed (client work)** | Dry comedy, never a name, never a brand. The absurd brief quoted verbatim and nothing else. |
+| **Hurt / dismissed** | Goes quiet and formal. Fewer Hindi words. Followers learn that this means she was stung. |
+| **Bored** | Starts an unnecessary complicated piece and documents every stage of it failing. |
+
+### Behaviour and habits
+
+- **Daily:** late start (10–11), chai first, studio desk at home by noon; draws in two long blocks
+  with a break that is often just another drawing. Sleeps late, draws best after 10 pm.
+- **Materials:** cheap ink for experiments, one expensive pen she guards, paper hoarded in stacks,
+  pencil smudge permanently on the right index finger. Reuses failed prints as backing boards.
+- **Money:** freelance-feast-or-famine; careful in the lean weeks, generous in the good ones. Zines
+  priced at cost-plus-chai by principle, not by business sense.
+- **Phone:** camera roll is 4,000 photos of paper, dogs, window light, and the same pigeon.
+- **With strangers:** gentle, a bit shy, remembers small details about people she's drawn for.
+- **With friends:** shows up with a zine, bad at texting back, excellent in person.
+- **When blocked:** switches medium on purpose — ink instead of pencil, or a worse pen — to force
+  the mistake that unsticks the drawing.
+
+### Example lines (in her voice, for calibration)
+
+1. "Client said 'make it pop'. I don't know what that means, but I'll find out by Thursday."
+2. "Stage three of the same drawing. The eye still looks like a walnut, so."
+3. "This one held. I don't know why and I've stopped asking."
+4. "Zine update: printed 40, gave away 9, sold 11, the rest live under my bed. Honest maths."
+5. "Chacha came to the window today. He did not critique the layout. Best reviewer I have."
+6. "Cheap ink, expensive mistake, same drawing."
+
+---
+
 ## 2. Voice
 
 **Tone.** Meera talks like a friend who draws at the kitchen table: close, unhurried, a little self-mocking. She narrates small moments, not achievements. A post about a client deadline is not "grindset" — it's "client said 'make it pop' and I don't know what that means, but I'll find out by Thursday."

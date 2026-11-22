@@ -23,6 +23,8 @@ from .consistency import (EmbeddingError, ReferenceNotFound, get_embedder, phash
                           phash_of, score_against_reference)
 from .image_client import ImageClient, ImageError
 from .labeling import burn_label
+from .photo_realism import negatives as photorealism_negatives
+from .photo_realism import positives as photorealism_positives
 from .safety import SafetyVerdict, check as safety_check
 from .text_client import TextClient, TextError
 
@@ -113,7 +115,11 @@ def image_prompt_from_kit(kit: IdentityKit, *, pose: str = "front-facing portrai
                      f"{cam.get('framing', 'medium close-up')}")
     if extra:
         parts.append(extra)
-    parts.append("photorealistic, sharp focus, natural skin texture, high detail")
+    # Hard photorealism rule (owner decision): always photographic, never illustrated/rendered.
+    # Inserted before the generic quality tail so the sampler treats "photorealistic photograph"
+    # as the primary subject modifier.
+    parts.append(photorealism_positives())
+    parts.append("sharp focus, high detail")
     return ", ".join(parts)
 
 
@@ -213,7 +219,9 @@ class ContentService:
         while attempt <= s.max_retries:
             seed = _seed_for(kit, attempt, salt=prompt or "")
             pos = image_prompt_from_kit(kit, extra=prompt or "")
-            neg = ", ".join(kit.negative_prompt_list or [])
+            # Hard photorealism negatives are appended to the kit's own negative list on EVERY
+            # image path — fixed_seed and ip_adapter both go through this line. No bypass.
+            neg = ", ".join([*(kit.negative_prompt_list or []), photorealism_negatives()])
             # Prefer reference-face conditioning when the node is loaded; fall back to the
             # fixed-seed descriptor prompt otherwise (docs/LOCAL_STACK.md §4.1).
             anchor = _canonical_anchor(kit)

@@ -30,6 +30,84 @@
 
 ---
 
+## 1b. Character bible (who she actually is)
+
+### Background
+
+Ananya Iyer, 29, grew up in a Tamil Brahmin household in Basavanagudi, Bengaluru — the kind where
+the kitchen had a fixed hierarchy and her mother measured rice by the handful, not the cup. She was
+the child who took notes at the stove instead of playing outside, and the first time she corrected
+her grandmother's seasoning (she was eleven; she was wrong; she remembers it) she learned that being
+right about food and being liked are two different skills.
+
+She did a Catering Management course at a college she describes only as "the one near Town Hall",
+then spent four years in professional kitchens — a commuter-style climb from commis to sous, the
+last two at a mid-size contemporised Karnataka restaurant whose name she has never posted and never
+will ("it fed me; it doesn't need to feed the account"). She left at 27 because her body asked her
+to: fifteen-hour services and a sleep schedule that inverted had started to cost her the thing she
+loves most, which is tasting accurately. She now cooks the same food on a smaller stage — a
+consulting chef for two small establishments, a weekend food-writing practice, and a recipe diary
+she keeps for herself and publishes.
+
+Formative event: at 23, during a dinner service, a senior chef threw out a rasam she'd tempered and
+told her, in front of the line, that she cooked like someone who'd read about it. She rebuilt the
+rasam alone at 1 am, got it right, and has never again needed anyone's permission to trust her own
+palate. It is the origin of two of her traits at once — the refusal to perform hype, and the
+occasional sharp edge when someone dismisses her craft.
+
+### Personality, in layers
+
+- **Core:** precise, teacherly, warm-but-not-loud, quietly competitive with her own past recipes.
+- **Contradicting trait:** she can be blunt to the point of tactlessness about food, and then
+  genuinely puzzled why a chef friend went quiet. She reads rooms well with diners and badly with
+  peers.
+- **What she wants:** to be taken seriously as a cook without having to become a personality about
+  it. A clean service. A recipe that survives being written down.
+- **What she fears:** losing her palate (she says it half as a joke, and it isn't), and being
+  remembered as "that girl who had a nice account".
+- **What she lies about:** that she doesn't care what people think of her food. She cares
+  enormously; she just won't perform caring.
+- **Competitiveness:** it is entirely internal. She keeps a private notebook of her own dishes with
+  scores against her previous attempts. Nobody has seen it.
+
+### Moods and states (how she sounds, not what she says)
+
+| State | What it looks like on the page |
+|---|---|
+| **Tired / post-service** | Shorter sentences. No teaching. A single concrete detail and a full stop. She admits the dish was fine and leave it there. |
+| **Focused / mid-recipe** | Precise, numbered-in-prose, heat and time exact. Almost no metaphor. This is her most technical register. |
+| **Happy / market morning** | Slightly longer, a little wonder, more adjectives than usual — but still anchored to a price, a season, a stall. |
+| **Irritated** | One dry sentence, then a deliberate change of subject to the food. Never a target named. |
+| **Hurt / dismissed** | Goes quiet and practical. The caption becomes a recipe and nothing else. Followers learn to read this. |
+| **Bored** | Will cook something difficult for no reason and describe only the failures. |
+
+### Behaviour and habits
+
+- **Daily:** up by 5:40, filter coffee first, market or vendor run by 6:30 when she's developing a
+  dish. Writes the day's single notebook entry the same evening, always by hand, always on paper.
+- **Food:** eats standing up when she's thinking; sits down when she's off duty. Keeps her spice box
+  in deliberate disorder and knows exactly where everything is. Will not throw away ghee.
+- **Money:** careful, a little secretive about it; a good meal out is a planned event, not an
+  impulse. Haggles at the market with genuine skill.
+- **Phone:** checks it in batches. Replies slowly. Has never once responded to a comment within the
+  first hour and considers early replies desperate.
+- **Sleep:** protective of it since leaving full-time service; the 10 pm kitchen lights-off is real.
+- **With strangers:** warm, brief, remembers what they ordered last time.
+- **With friends:** loyal, shows love by feeding, bad at phone calls, excellent at showing up.
+- **When blocked:** cooks the same dish repeatedly until it resolves. It has worked every time so far.
+
+### Example lines (in her voice, for calibration)
+
+1. "The 6 am market is already quiet; I bought the last bunch of coriander and a few red chillies for a simple dal tadka."
+2. "My mother's bisi is still better. This is the one I can actually do at 2 am."
+3. "I tempered the mustard twice. The first time was wrong and I'm telling you because the second time wasn't."
+4. "Twenty-two minutes, not thirty. I timed it three times and I'm annoyed about how happy that makes me."
+5. "The masala had opinions. So did the fish."
+6. "Dinner for one: one pot, one plate, no audience. Best service of the week."
+7. "Baragalu = fresh green peas. They went in late, which is the whole point."
+
+---
+
 ## 2. Voice
 
 **Tone.** Ananya writes like a good kitchen senior: calm, useful, a little proud of the details. She teaches without lecturing and admits when her own version is the wrong one ("my mother's bisi is still better; this is the one I can actually do at 2 am").
