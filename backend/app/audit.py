@@ -12,7 +12,8 @@ import json
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlmodel import Session, desc, select
+from sqlalchemy import desc, func, insert
+from sqlmodel import Session, select
 
 from .models import AuditLog
 
@@ -64,22 +65,39 @@ def append_audit(
     payload: dict | str | None = None,
     detail: dict | None = None,
 ) -> AuditLog:
-    """Append one audit row and return it. Commits are the caller's responsibility."""
-    prev = session.exec(select(AuditLog).order_by(desc(AuditLog.id))).first()
-    prev_hash = prev.row_hash if prev else "GENESIS"
+    """Append one audit row and return it. Commits are the caller's responsibility.
 
-    row = AuditLog(
-        ts=datetime.now(timezone.utc),
-        actor=actor,
-        action=action,
-        subject_type=subject_type,
-        subject_id=subject_id,
-        payload_hash=payload_hash(payload),
-        prev_row_hash=prev_hash,
-        detail=detail or {},
+    The previous row's hash is resolved *inside* the INSERT (a scalar subquery), not by a
+    separate SELECT. SQLite permits one writer at a time, so a standalone read-then-insert
+    lets a second writer read the same ``prev_row_hash`` before the first commits and insert
+    afterwards — two consecutive ids sharing a prev hash, which ``verify_chain()`` rejects.
+    Folding the read into the INSERT makes the append atomic across threads and processes
+    (docs/AUDIT_CHAIN_REVIEW.md finding #1).
+    """
+    prev_hash = (
+        select(AuditLog.row_hash).order_by(desc(AuditLog.id)).limit(1).scalar_subquery()
     )
-    session.add(row)
-    session.flush()  # assign autoincrement id
+    stmt = (
+        insert(AuditLog)
+        .values(
+            ts=datetime.now(timezone.utc),
+            actor=actor,
+            action=action,
+            subject_type=subject_type,
+            subject_id=subject_id,
+            payload_hash=payload_hash(payload),
+            prev_row_hash=func.coalesce(prev_hash, "GENESIS"),
+            detail=detail or {},
+            row_hash="",
+        )
+        .returning(AuditLog.id)
+    )
+    new_id = session.scalar(stmt)
+
+    # row_hash covers the assigned id, so it can only be computed after the insert. It is
+    # written in the same transaction, before any other writer can append (SQLite serialises
+    # writers), so the chain stays intact.
+    row = session.get(AuditLog, new_id)
     row.row_hash = _hash(_canonical(row))
     session.add(row)
     return row

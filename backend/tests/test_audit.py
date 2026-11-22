@@ -39,3 +39,35 @@ def test_payload_hash_is_stable():
     assert payload_hash({"a": 1, "b": 2}) == payload_hash({"b": 2, "a": 1})
     assert payload_hash("hello") == payload_hash("hello")
     assert payload_hash({"a": 1}) != payload_hash({"a": 2})
+
+
+def test_concurrent_appends_keep_chain_valid(db_init):
+    """Two writer threads must not produce two rows sharing a prev_row_hash.
+
+    Regression test for docs/AUDIT_CHAIN_REVIEW.md finding #1: the worker thread
+    (app/worker.py) and the APScheduler thread (app/services/scheduler.py) both call
+    ``ContentService.generate`` -> ``append_audit`` on separate sessions. A read-then-insert
+    append lets the second writer read the same prev hash before the first commits, which
+    ``verify_chain`` rejects.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+
+    from app.db import get_engine
+
+    engine = get_engine()
+    iterations = 40
+
+    def writer(thread_id: int):
+        for i in range(iterations):
+            with Session(engine) as s:
+                append_audit(s, actor=f"thread_{thread_id}", action="concurrent",
+                             detail={"i": i})
+                s.commit()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(writer, range(2)))
+
+    with Session(engine) as s:
+        ok, n, bad = verify_chain(s)
+    assert ok, f"hash chain broke at row {bad}"
+    assert n == 2 * iterations
