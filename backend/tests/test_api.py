@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+import time
 import pytest
 from fastapi.testclient import TestClient
 
@@ -17,6 +19,29 @@ def client(monkeypatch, db_init):
     app_main.seed_personas()
     with TestClient(app_main.app) as c:
         yield c
+
+
+def _get_with_timeout(client, url, timeout=2.0):
+    """Wrapper to enforce bounded wait on TestClient (which ignores timeout=).
+
+    Starlette's TestClient uses ASGITransport, which does not respect httpx's timeout=
+    kwarg (see deprecation warning). Wrap in a thread + join(timeout) to guarantee
+    bounded failure when an endpoint blocks or hangs.
+    """
+    res = {}
+    def run():
+        try:
+            res['r'] = client.get(url)
+        except Exception as e:
+            res['e'] = e
+    t = threading.Thread(target=run)
+    t.start()
+    t.join(timeout)
+    if t.is_alive():
+        raise TimeoutError(f'GET {url} did not return within {timeout}s')
+    if 'e' in res:
+        raise res['e']
+    return res['r']
 
 
 def test_health(client):
@@ -115,7 +140,7 @@ def test_job_status_returns_terminal_status_without_blocking(client):
 
     # Poll /jobs/{job_id} for the completed job — should return immediately
     start = time.perf_counter()
-    r = client.get(f"/jobs/{job_id}")
+    r = _get_with_timeout(client, f"/jobs/{job_id}")
     elapsed = time.perf_counter() - start
     assert r.status_code == 200, f"completed job must return 200; got {r.status_code}"
     job = r.json()
@@ -123,7 +148,9 @@ def test_job_status_returns_terminal_status_without_blocking(client):
     assert elapsed < 1.0, f"job status must return promptly; took {elapsed:.3f}s"
 
     # Test 404 for unknown job id
-    r = client.get("/jobs/unknown-job-id-that-never-existed")
+    start = time.perf_counter()
+    r = _get_with_timeout(client, "/jobs/unknown-job-id-that-never-existed")
+    elapsed = time.perf_counter() - start
     assert r.status_code == 404, f"unknown job must return 404; got {r.status_code}"
 
 
@@ -145,7 +172,9 @@ def test_job_status_list_returns_terminal_states(client):
     job_id = body["job_id"]
 
     # List jobs and verify the submitted job appears with a valid status
-    r = client.get("/jobs")
+    start = time.perf_counter()
+    r = _get_with_timeout(client, "/jobs")
+    elapsed = time.perf_counter() - start
     assert r.status_code == 200
     jobs = r.json()
     found = None
