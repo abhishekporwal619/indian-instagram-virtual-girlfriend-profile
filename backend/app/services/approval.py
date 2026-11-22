@@ -19,6 +19,8 @@ class ApprovalError(RuntimeError):
 
 
 def pending_items(session: Session, persona_slug: str | None = None) -> list[dict]:
+    from datetime import datetime, timezone
+
     q = (
         select(ContentItem, ApprovalQueue)
         .join(ApprovalQueue, ApprovalQueue.content_item_id == ContentItem.id)
@@ -27,15 +29,21 @@ def pending_items(session: Session, persona_slug: str | None = None) -> list[dic
     )
     rows = session.exec(q).all()
     out = []
+    now = datetime.now(timezone.utc)
     for item, queue in rows:
         if persona_slug:
             persona = session.get(Persona, item.persona_id)
             if not persona or persona.slug != persona_slug:
                 continue
+        # Compute expiry info
+        expires_at = queue.expires_at
+        expired = expires_at is not None and now > expires_at
+        remaining_seconds = max(0, int((expires_at - now).total_seconds())) if expires_at else None
         out.append({
             "content_item_id": item.id,
             "queue_id": queue.id,
             "persona_id": item.persona_id,
+            "persona_slug": persona.slug if persona else None,
             "kind": item.kind,
             "status": item.status,
             "caption": item.caption,
@@ -43,7 +51,9 @@ def pending_items(session: Session, persona_slug: str | None = None) -> list[dic
             "disclosure": item.disclosure,
             "payload_path": item.payload_path,
             "requested_at": queue.requested_at.isoformat(),
-            "expires_at": queue.expires_at.isoformat() if queue.expires_at else None,
+            "expires_at": expires_at.isoformat() if expires_at else None,
+            "expired": expired,
+            "remaining_seconds": remaining_seconds,
         })
     return out
 

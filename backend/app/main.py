@@ -16,8 +16,8 @@ from .config import get_settings, reload_settings
 from .db import init_db
 from .models import (CONTENT_STATUS, AccountCredential, ApprovalQueue, AuditLog, ContentItem,
                      IdentityKit, Persona)
-from .schemas import (ApprovalDecision, BatchApproval, ContentOut, GenerateRequest, KillSwitch,
-                      MetricRow, PersonaCreate, PersonaOut)
+from .schemas import (ApprovalDecision, BatchApproval, BatchApprovalConfirmation, BatchWarning, ContentOut, GenerateRequest, KillSwitch,
+                     MetricRow, PersonaCreate, PersonaOut)
 from .services import approval as approval_svc
 from .services import credentials as cred_svc
 from .services import inbound as inbound_svc
@@ -158,7 +158,16 @@ def generate(body: GenerateRequest):
 
 @app.get("/jobs/{job_id}")
 def job_status(job_id: str):
-    return worker.get(job_id) or HTTPException(404, "unknown job")
+    """Return the job's current state without blocking.
+
+    ``Worker`` uses the terminal statuses ``"done"`` and ``"error"`` (see worker.py); the client is
+    expected to poll. A server-side wait here would hold a request thread for the whole generation
+    and, if written against the wrong status names, spin forever.
+    """
+    job = worker.get(job_id)
+    if not job:
+        raise HTTPException(404, "unknown job")
+    return job
 
 
 @app.get("/jobs")
@@ -226,6 +235,37 @@ def batch_approve(body: BatchApproval):
                                            note=body.note, actor="user")
         session.commit()
         return result
+
+
+@app.post("/batch-approve/confirm")
+def confirm_batch_approval(body: BatchApprovalConfirmation):
+    """
+    Final confirmation endpoint for batch approval/reject.
+    This is called after the user reviews the batch preview and confirms.
+    """
+    with Session(_engine()) as session:
+        result = approval_svc.batch_decide(session, body.content_item_ids, body.decision,
+                                           note=body.note, actor="user")
+        session.commit()
+        return result
+
+
+@app.post("/batch-approve/warn")
+def warn_batch_approval(body: BatchWarning):
+    """
+    Warning endpoint for large batch operations (>10 items).
+    Returns a warning with the count and requires a separate confirm call.
+    """
+    batch_size = len(body.content_item_ids)
+    if batch_size > 10:
+        return {
+            "warning": f"Large batch operation: {batch_size} items selected. "
+                       f"Please review carefully before proceeding. "
+                       f"Use /batch-approve/confirm to proceed.",
+            "batch_size": batch_size,
+            "decision": body.decision,
+        }
+    return {"warning": None, "proceed": True}
 
 
 # ----------------------------------------------------------------------------- publish

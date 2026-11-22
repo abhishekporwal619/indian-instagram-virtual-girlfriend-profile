@@ -28,6 +28,7 @@ export default function App() {
   const [health, setHealth] = useState(null);
   const [personas, setPersonas] = useState([]);
   const [queue, setQueue] = useState([]);
+  const [filteredQueue, setFilteredQueue] = useState([]);
   const [content, setContent] = useState([]);
   const [metrics, setMetrics] = useState([]);
   const [audit, setAudit] = useState([]);
@@ -36,6 +37,12 @@ export default function App() {
   const [selected, setSelected] = useState(null);
   const [toast, setToast] = useState("");
   const [busy, setBusy] = useState(false);
+  const [batchMode, setBatchMode] = useState(false);
+  const [batchPreview, setBatchPreview] = useState(null);
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [personaFilter, setPersonaFilter] = useState("all");
+  const [showConfirmDialog, setShowConfirmDialog] = useState(false);
+  const [confirmPreview, setConfirmPreview] = useState(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -47,10 +54,22 @@ export default function App() {
       setQueue(q);
       setContent(c);
       setMetrics(m);
+      // Apply persona filter and remove expired items from actionable list
+      if (personaFilter === "all") {
+        setFilteredQueue(q);
+      } else {
+        const filtered = q.filter(item => {
+          // Show expired items only if filter matches
+          if (item.expired) return true;
+          if (personaFilter === "all") return true;
+          return item.persona_slug === personaFilter;
+        });
+        setFilteredQueue(filtered);
+      }
     } catch (e) {
       setToast(`backend unreachable: ${e.message}`);
     }
-  }, []);
+  }, [personaFilter]);
 
   useEffect(() => {
     refresh();
@@ -59,6 +78,87 @@ export default function App() {
   }, [refresh]);
 
   const notify = (m) => setToast(m);
+
+  // Handle checkbox selection
+  const handleSelect = (id, checked) => {
+    if (checked) {
+      setSelectedIds([...selectedIds, id]);
+    } else {
+      setSelectedIds(selectedIds.filter((_, i) => selectedIds[i] !== id));
+    }
+  };
+
+  const handleSelectAll = () => {
+    const nonExpiredIds = filteredQueue.filter(q => !q.expired).map(q => q.content_item_id);
+    setSelectedIds(nonExpiredIds);
+  };
+
+  const handleSelectNone = () => {
+    setSelectedIds([]);
+  };
+
+  // Batch approve/reject with confirmation
+  const handleBatchDecide = async (decision) => {
+    // Check for large batch warning
+    const nonExpiredCount = selectedIds.filter(id => {
+      const item = queue.find(q => q.content_item_id === id);
+      return item && !item.expired;
+    }).length;
+
+    if (nonExpiredCount > 10) {
+      setConfirmPreview({
+        count: nonExpiredCount,
+        decision,
+        items: selectedIds.map(id => {
+          const item = queue.find(q => q.content_item_id === id);
+          return item;
+        }).filter(item => item && !item.expired)
+      });
+      setShowConfirmDialog(true);
+      return;
+    }
+
+    // Small batches proceed directly
+    await batch(selectedIds, decision);
+    setBatchMode(false);
+    setSelectedIds([]);
+    setConfirmPreview(null);
+    setShowConfirmDialog(false);
+  };
+
+  // Job polling until terminal state
+  const pollJob = async (jobId) => {
+    try {
+      const interval = setInterval(async () => {
+        try {
+          const job = await api.job(jobId);
+          // Worker terminal states are "done" and "error" (see backend/app/worker.py).
+          if (job.status === "done") {
+            clearInterval(interval);
+            notify(`job done: ${Array.isArray(job.result) ? `${job.result.length} item(s)` : "ok"}`);
+          } else if (job.status === "error") {
+            clearInterval(interval);
+            notify(`job failed: ${job.error || "unknown error"}`);
+          }
+        } catch (e) {
+          clearInterval(interval);
+          notify(`job polling failed: ${e.message}`);
+        }
+      }, 1000);
+    } catch (e) {
+      notify(`job polling failed: ${e.message}`);
+    }
+  };
+
+  const decide = async (id, decision) => {
+    try {
+      await api.decide({ content_item_id: id, decision });
+      notify(`${decision}d`);
+      await refresh();
+    } catch (e) {
+      notify(`${decision} failed: ${e.message}`);
+    }
+  };
 
   const generate = async (slug, kind, prompt) => {
     setBusy(true);
@@ -71,16 +171,6 @@ export default function App() {
       notify(`generate failed: ${e.message}`);
     } finally {
       setBusy(false);
-    }
-  };
-
-  const decide = async (id, decision) => {
-    try {
-      await api.decide({ content_item_id: id, decision });
-      notify(`${decision}d`);
-      await refresh();
-    } catch (e) {
-      notify(`${decision} failed: ${e.message}`);
     }
   };
 

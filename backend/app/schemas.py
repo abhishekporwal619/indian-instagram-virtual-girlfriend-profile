@@ -59,6 +59,20 @@ class BatchApproval(BaseModel):
     batch_id: str | None = None
 
 
+class BatchApprovalConfirmation(BaseModel):
+    content_item_ids: list[str]
+    decision: str  # approve | reject
+    note: str = ""
+    batch_id: str | None = None
+
+
+class BatchWarning(BaseModel):
+    content_item_ids: list[str]
+    decision: str
+    note: str = ""
+    batch_id: str | None = None
+
+
 class ContentOut(BaseModel):
     id: str
     persona_id: str
