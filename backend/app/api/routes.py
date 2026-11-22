@@ -163,6 +163,46 @@ def list_accounts():
         return out
 
 
+@router.post("/credentials", response_model=dict, summary="Store an encrypted credential")
+def store_credential(slug: str, body: dict):
+    """Store a per-persona Instagram credential, encrypted at rest (dry-run by default)."""
+    token = body.get("token")
+    ig_user_id = body.get("ig_user_id")
+    if not token or not ig_user_id:
+        raise HTTPException(400, "token and ig_user_id are required")
+    with Session(_engine()) as session:
+        persona = session.exec(select(Persona).where(Persona.slug == slug)).first()
+        if not persona:
+            raise HTTPException(404, "persona not found")
+        try:
+            cred = cred_svc.store(
+                session, persona.id, str(ig_user_id), str(token),
+                scopes=body.get("scopes") or None,
+                dry_run_only=bool(body.get("dry_run_only", True)),
+                actor="user",
+            )
+            session.commit()
+        except cred_svc.CredentialError as exc:
+            raise HTTPException(400, str(exc))
+        return {"stored": True, "id": cred.id, "ig_user_id": cred.ig_user_id,
+                "dry_run_only": cred.dry_run_only}
+
+
+@router.post("/credentials/{slug}/live", response_model=dict, summary="Enable/disable live publishing for a persona")
+def set_credential_live(slug: str, body: dict):
+    """Opt a persona into live publishing. Dry-run stays the default until this is called."""
+    with Session(_engine()) as session:
+        persona = session.exec(select(Persona).where(Persona.slug == slug)).first()
+        if not persona:
+            raise HTTPException(404, "persona not found")
+        try:
+            cred = cred_svc.set_live(session, persona.id, bool(body.get("live", False)), actor="user")
+            session.commit()
+        except cred_svc.CredentialError as exc:
+            raise HTTPException(400, str(exc))
+        return {"live": not cred.dry_run_only, "dry_run_only": cred.dry_run_only}
+
+
 @router.post("/credentials/{slug}/verify", response_model=dict, summary="Verify credential via Graph API")
 def verify_credential(slug: str, dry_run: bool = True):
     """Verify a credential via Graph API debug_token (opt-in, audited)."""

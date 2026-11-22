@@ -17,12 +17,14 @@ def test_api_router_mounted():
     """The /api/* routes are registered on the app."""
     from app.api import routes
     assert routes.router.prefix == "/api"
-    assert len(routes.router.routes) == 8
+    assert len(routes.router.routes) == 10
     paths = [r.path for r in routes.router.routes]
     expected = [
         "/api/personas/{slug}/detail",
         "/api/personas/{slug}",
         "/api/accounts",
+        "/api/credentials",
+        "/api/credentials/{slug}/live",
         "/api/credentials/{slug}/verify",
         "/api/credentials/{slug}/revoke",
         "/api/activity",
@@ -78,6 +80,12 @@ def test_activity_resolves_real_persona():
     assert len(out) == 1
     assert out[0]["persona"] == "meera"
     assert out[0]["persona_name"] == "Meera"
+
+    # A persona filter must exclude non-matching rows, not relabel them as None.
+    audit_q = MagicMock()
+    audit_q.all.return_value = [audit]
+    mock_session.exec.side_effect = [audit_q, mock_exec_content, mock_exec_persona]
+    assert get_activity(mock_session, 50, "someone-else") == []
     assert out[0]["persona_handle"] == "meera"
 
 

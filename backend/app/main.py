@@ -97,6 +97,7 @@ def health():
         "dry_run": get_settings().dry_run,
         "global_kill_switch": get_settings().global_kill_switch,
         "feature_video": get_settings().feature_video,
+        "consistency_threshold": get_settings().consistency_threshold,
         "llm_model": get_settings().llm_model,
         "llm_base_url": get_settings().llm_base_url,
         "comfy_base_url": get_settings().comfy_base_url,

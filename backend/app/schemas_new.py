@@ -18,7 +18,7 @@ class PersonaDetailOut(BaseModel):
     locale: str
     languages: dict
     occupation: str
-    personality: dict
+    personality: dict | list
     aesthetic: str
     cadence: dict
     created_at: str
@@ -53,7 +53,7 @@ class PersonaUpdate(BaseModel):
     locale: str | None = None
     languages: dict | None = None
     occupation: str | None = None
-    personality: dict | None = None
+    personality: dict | list | None = None
     aesthetic: str | None = None
     cadence: dict | None = None
     status: str | None = None

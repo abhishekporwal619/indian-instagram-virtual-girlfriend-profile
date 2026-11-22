@@ -32,10 +32,11 @@ def activity(session: Session, limit: int = 50, persona_slug: str | None = None)
                 if item:
                     persona = session.exec(select(Persona).where(Persona.id == item.persona_id)).first()
 
-        # Apply slug filter if requested
-        if persona and persona_slug and persona.slug != persona_slug:
-            persona = None
-            
+        # Apply slug filter: rows for other personas must be excluded, not
+        # merely relabelled with persona=None.
+        if persona_slug and (not persona or persona.slug != persona_slug):
+            continue
+
         if persona:
             out.append({
                 "id": row.id,

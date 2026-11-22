@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { api, assetUrl } from "./api.js";
+import Management from "./Management.jsx";
 
-const TABS = ["Overview", "Personas", "Approval queue", "Content", "Inbox", "Audit log"];
+const TABS = ["Overview", "Personas", "Approval queue", "Content", "Inbox", "Audit log",
+  "Persona detail", "Accounts", "Activity", "Guidance", "Playbook"];
 
-function Score({ value, threshold = 0.62 }) {
+function Score({ value, threshold }) {
   if (value == null) return <span className="muted small">—</span>;
   const pass = value >= threshold;
   return (
@@ -69,6 +71,7 @@ export default function App() {
   }, [refresh]);
 
   const notify = (m) => setToast(m);
+  const scoreThreshold = health?.consistency_threshold ?? 0.62;
 
   // Handle checkbox selection
   const handleSelect = (id, checked) => {
@@ -239,6 +242,9 @@ export default function App() {
       </nav>
 
       <main>
+        {(["Persona detail", "Accounts", "Activity", "Guidance", "Playbook"].includes(tab)) && (
+          <Management surface={tab} personas={personas} notify={notify} onNavigate={setTab} />
+        )}
         {tab === "Overview" && (
           <>
             <div className="grid cols-4" style={{ marginBottom: 16 }}>
@@ -340,7 +346,7 @@ export default function App() {
                     <td className="small">{q.persona_slug || "—"}</td>
                     <td><span className="tag blue">{q.kind}</span></td>
                     <td className="small">{q.caption || <span className="muted">(image draft)</span>}</td>
-                    <td><Score value={q.consistency_score} /></td>
+                    <td><Score value={q.consistency_score} threshold={scoreThreshold} /></td>
                     <td>{q.disclosure ? <span className="tag green">AI label</span> : <span className="tag red">missing</span>}</td>
                     <td className="small">{q.expired
                       ? <span className="tag red">expired — cannot decide</span>
@@ -372,7 +378,7 @@ export default function App() {
                     <td><span className="tag">{c.kind}</span></td>
                     <td><span className={`tag ${c.status === "published" ? "green" : c.status === "rejected" ? "red" : ""}`}>{c.status}</span></td>
                     <td className="small">{c.caption || <span className="muted">(image)</span>}</td>
-                    <td><Score value={c.consistency_score} /></td>
+                    <td><Score value={c.consistency_score} threshold={scoreThreshold} /></td>
                     <td className="mono">{c.published_as || "—"}</td>
                     <td>
                       {c.status === "approved" && (
@@ -448,7 +454,7 @@ export default function App() {
               <div>
                 <div className="sub">Candidate</div>
                 <img src={assetUrl(selected.payload_path)} alt="candidate" />
-                <p><Score value={selected.consistency_score} /></p>
+                <p><Score value={selected.consistency_score} threshold={scoreThreshold} /></p>
               </div>
             </div>
             <div className="row" style={{ justifyContent: "flex-end", marginTop: 12 }}>
