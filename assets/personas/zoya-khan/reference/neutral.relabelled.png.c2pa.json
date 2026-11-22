@@ -1,0 +1,27 @@
+{
+  "spec": "C2PA-style sidecar (unsigned)",
+  "assertions": [
+    {
+      "label": "c2pa.ai_generated",
+      "value": true
+    },
+    {
+      "label": "c2pa.synthetic_origin",
+      "value": true
+    },
+    {
+      "label": "c2pa.label",
+      "value": "AI-GENERATED \u2022 fictional character"
+    }
+  ],
+  "provenance": {
+    "ai_generated": true,
+    "synthetic_origin": true,
+    "label": "AI-GENERATED \u2022 fictional character",
+    "persona": "",
+    "seed": null,
+    "model_hash": "",
+    "created_utc": "2026-11-22T10:50:04.730716+00:00"
+  },
+  "note": "Sidecar manifest for synthetic-origin discovery. Not a signed C2PA credential; a production deployment should sign with a real C2PA signer."
+}

@@ -1,11 +1,16 @@
 """Provenance & labelling (GUARDRAILS H3/S3; docs/ARCHITECTURE.md §5 step 4, §7).
 
 Every generated image gets:
-  1. a burned-in, crop-surviving ``AI-GENERATED`` label (fixed bottom-left placement);
+  1. a burned-in ``AI-GENERATED`` label anchored to the bottom-left corner;
   2. embedded PNG text metadata (synthetic origin + provenance);
   3. a sidecar ``.c2pa.json`` manifest (C2PA-style assertions; not a signed credential).
 
 The label is never stripped by the pipeline; the disclosure gate refuses approval without it.
+
+**Owner decision (kanban t_e6eeb3ee):** keep the disclosure VISIBLE, but make it smaller and
+lower-profile than the previous 165-alpha bar, while keeping it anchored to the bottom-left corner
+so Instagram's top/right crops cannot remove it. Removing or concealing synthetic-origin disclosure
+violates GUARDRAILS H3 and §2 — that option was explicitly rejected by the owner.
 """
 
 from __future__ import annotations
@@ -17,6 +22,20 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 LABEL_TEXT = "AI-GENERATED • fictional character"
+
+# --- single tunable spec -------------------------------------------------------------
+# Everything about the mark's appearance lives here so it can be tuned without touching call
+# sites. Values chosen to stay legible at feed size (~1080px wide) while roughly halving the
+# footprint of the previous 165-alpha bar.
+LABEL_SPEC = {
+    "font_scale": 0.015,      # font size as a fraction of image height (was 0.028)
+    "min_font_px": 11,        # floor so small images stay readable
+    "bar_alpha": 110,         # black plate opacity, 0-255 (was 165)
+    "pad_x_ratio": 0.022,     # inner padding, fraction of width
+    "pad_y_ratio": 0.014,     # inner padding, fraction of height
+    "margin_x_ratio": 0.018,  # distance from left edge, fraction of width
+    "margin_y_ratio": 0.018,  # distance from bottom edge, fraction of height
+}
 
 
 def _font(size: int):
@@ -32,28 +51,44 @@ def _font(size: int):
     return ImageFont.load_default()
 
 
+def label_geometry(width: int, height: int, spec: dict | None = None) -> dict:
+    """Pure geometry for the burned-in mark. Exported so tests can assert placement."""
+    s = {**LABEL_SPEC, **(spec or {})}
+    font = _font(max(s["min_font_px"], int(height * s["font_scale"])))
+    pad_x = max(2, int(width * s["pad_x_ratio"]))
+    pad_y = max(1, int(height * s["pad_y_ratio"]))
+    margin_x = int(width * s["margin_x_ratio"])
+    margin_y = int(height * s["margin_y_ratio"])
+
+    probe = ImageDraw.Draw(Image.new("RGB", (8, 8)))
+    try:
+        bbox = probe.textbbox((0, 0), LABEL_TEXT, font=font)
+        tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
+    except Exception:
+        tw, th = int(width * 0.28), int(height * 0.02)
+
+    bar_w, bar_h = tw + 2 * pad_x, th + 2 * pad_y
+    x0 = margin_x
+    y0 = height - margin_y - bar_h          # anchored to the bottom-left corner
+    return {
+        "font": font, "x0": x0, "y0": y0, "x1": x0 + bar_w, "y1": y0 + bar_h,
+        "pad_x": pad_x, "pad_y": pad_y, "width": bar_w, "height": bar_h,
+        "alpha": s["bar_alpha"],
+    }
+
+
 def burn_label(image_path: str | Path, out_path: str | Path, *,
-               persona: str = "", seed: int | None = None, model_hash: str = "") -> Path:
+               persona: str = "", seed: int | None = None, model_hash: str = "",
+               spec: dict | None = None) -> Path:
     """Burn the label in and write provenance metadata. Returns out_path."""
     src = Image.open(image_path).convert("RGB")
     w, h = src.size
     draw = ImageDraw.Draw(src, "RGBA")
 
-    font = _font(max(14, int(h * 0.028)))
-    pad_x = int(w * 0.03)
-    pad_y = int(h * 0.02)
-    # measure
-    try:
-        bbox = draw.textbbox((0, 0), LABEL_TEXT, font=font)
-        tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
-    except Exception:
-        tw, th = int(w * 0.35), int(h * 0.03)
-    bar_h = th + 2 * pad_y
-    bar_w = tw + 2 * pad_x
-    # fixed bottom-left placement, anchored to the corner so cropping from the top/right keeps it
-    x0, y0 = int(w * 0.02), h - bar_h - int(h * 0.02)
-    draw.rectangle([x0, y0, x0 + bar_w, y0 + bar_h], fill=(0, 0, 0, 165))
-    draw.text((x0 + pad_x, y0 + pad_y), LABEL_TEXT, font=font, fill=(255, 255, 255, 255))
+    g = label_geometry(w, h, spec)
+    draw.rectangle([g["x0"], g["y0"], g["x1"], g["y1"]], fill=(0, 0, 0, g["alpha"]))
+    draw.text((g["x0"] + g["pad_x"], g["y0"] + g["pad_y"]), LABEL_TEXT,
+              font=g["font"], fill=(255, 255, 255, 255))
 
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)
