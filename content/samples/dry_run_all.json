@@ -1,31 +1,31 @@
 {
   "personas": {
     "ananya-iyer": {
-      "content_item_id": "c0cb5ce6-17bc-48a7-8bbf-5e255b974080",
+      "content_item_id": "9f12ad7e-c319-41b4-a167-09126c1ed4f1",
       "mode": "dry_run",
       "sent": false,
       "disclosure": true,
       "caption": "I'm an AI-generated character \u2014 fictional, openly labeled.",
       "media_type": "IMAGE",
-      "image_url": "file://assets\\personas\\ananya-iyer\\generated\\ananya-iyer_20267737_labeled.png"
+      "image_url": "file://assets\\personas\\ananya-iyer\\generated\\ananya-iyer_20263141_labeled.png"
     },
     "meera-sharma": {
-      "content_item_id": "baac77e7-7f5e-4d1c-8bca-ea17d9464661",
+      "content_item_id": "c77be496-17a9-4adf-aaf4-3931928f8f4d",
       "mode": "dry_run",
       "sent": false,
       "disclosure": true,
       "caption": "I'm an AI-generated character \u2014 fictional, openly labeled.",
       "media_type": "IMAGE",
-      "image_url": "file://assets\\personas\\meera-sharma\\generated\\meera-sharma_20268306_labeled.png"
+      "image_url": "file://assets\\personas\\meera-sharma\\generated\\meera-sharma_20267925_labeled.png"
     },
     "zoya-khan": {
-      "content_item_id": "5d173ad5-4e79-4522-9952-ec074648ea67",
+      "content_item_id": "98537a15-1cbc-44a6-8d51-ecd37ea5108d",
       "mode": "dry_run",
       "sent": false,
       "disclosure": true,
       "caption": "I'm an AI-generated character \u2014 fictional, openly labeled.",
       "media_type": "IMAGE",
-      "image_url": "file://assets\\personas\\zoya-khan\\generated\\zoya-khan_20264453_labeled.png"
+      "image_url": "file://assets\\personas\\zoya-khan\\generated\\zoya-khan_20267789_labeled.png"
     }
   },
   "failures": []
