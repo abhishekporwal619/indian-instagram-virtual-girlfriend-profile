@@ -1,0 +1,1 @@
+/usr/bin/bash: line 10: data/studio.db: cannot execute binary file: Exec format error

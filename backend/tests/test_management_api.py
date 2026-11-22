@@ -65,8 +65,10 @@ def test_02_persona_detail_by_slug():
     mock_exec = MagicMock()
     mock_exec.first.return_value = meera
     mock_session.exec.return_value = mock_exec
-    
-    with patch("app.api.routes._engine", MagicMock(connect=MagicMock().__enter__=MagicMock(return_value=mock_session))):
+
+    with patch("app.api.routes._engine", return_value=MagicMock(connect=MagicMock())) as mock_engine:
+        mock_engine.__enter__ = MagicMock(return_value=mock_session)
+        mock_engine.__exit__ = MagicMock(return_value=False)
         with TestClient(app) as client:
             r = client.get("/api/personas/meera/detail")
             assert r.status_code == 200, f"Expected 200, got {r.status_code}: {r.text}"
@@ -96,8 +98,10 @@ def test_03_update_persona_by_slug():
     mock_exec = MagicMock()
     mock_exec.first.return_value = meera
     mock_session.exec.return_value = mock_exec
-    
-    with patch("app.api.routes._engine", MagicMock(connect=MagicMock().__enter__=MagicMock(return_value=mock_session))):
+
+    with patch("app.api.routes._engine", return_value=MagicMock(connect=MagicMock())) as mock_engine:
+        mock_engine.__enter__ = MagicMock(return_value=mock_session)
+        mock_engine.__exit__ = MagicMock(return_value=False)
         with TestClient(app) as client:
             r = client.patch(
                 "/api/personas/meera",
@@ -250,8 +254,10 @@ def test_06_revoke_credential_endpoint():
     mock_cred.id = "cred-uid"
     mock_cred.revoked_at = None
     mock_session.exec.return_value.first.return_value = mock_cred
-    
-    with patch("app.api.routes._engine", MagicMock(connect=MagicMock().__enter__=MagicMock(return_value=mock_session))):
+
+    with patch("app.api.routes._engine", return_value=MagicMock(connect=MagicMock())) as mock_engine:
+        mock_engine.__enter__ = MagicMock(return_value=mock_session)
+        mock_engine.__exit__ = MagicMock(return_value=False)
         with TestClient(app) as client:
             r = client.post(f"/api/credentials/{persona.slug}/revoke")
             assert r.status_code == 200, f"Expected 200, got {r.status_code}: {r.text}"
