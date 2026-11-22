@@ -65,6 +65,10 @@ class Worker:
             return dict(self._jobs.get(job_id, {})) or None
 
     def list_jobs(self, limit: int = 50) -> list[dict]:
+        """Return the last N jobs from the in-memory store.
+
+        NOTE: These jobs are ephemeral and will be lost on restart. See module docstring.
+        """
         with self._lock:
             items = list(self._jobs.values())
         return items[-limit:]

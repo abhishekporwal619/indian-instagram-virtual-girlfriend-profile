@@ -170,9 +170,13 @@ def generate(body: GenerateRequest):
 def job_status(job_id: str):
     """Return the job's current state without blocking.
 
-    ``Worker`` uses the terminal statuses ``"done"`` and ``"error"`` (see worker.py); the client is
+    The ``Worker`` uses the terminal statuses ``"done"`` and ``"error"`` (see worker.py); the client is
     expected to poll. A server-side wait here would hold a request thread for the whole generation
     and, if written against the wrong status names, spin forever.
+
+    NOTE: This job store is ephemeral (see worker.py). The job state reflects only the current
+    process. After a restart, historical jobs will no longer be visible. Use the audit log for
+    durable event history.
     """
     job = worker.get(job_id)
     if not job:
@@ -182,6 +186,11 @@ def job_status(job_id: str):
 
 @app.get("/jobs")
 def jobs(limit: int = 50):
+    """List the last N jobs from the in-memory store.
+
+    NOTE: These jobs are ephemeral and will be lost on restart. See worker.py for details.
+    For durable event history, use the audit log.
+    """
     return worker.list_jobs(limit)
 
 

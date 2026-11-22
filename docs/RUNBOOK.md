@@ -68,23 +68,22 @@ dry-run by default (§5).
 
 ## 5. Publishing
 
-- **Dry-run is the default.** `POST /publish/{id}` builds the exact Graph API payload, writes it to
-  the audit log (`action=dryrun_publish`) and **sends nothing**. This is the ONLY shipping behavior
-  under the current architecture (fully-local/zero-cloud per GUARDRAILS H1).
-- **Live publishing** requires: an approved ApprovalQueue row decided by "user", a disclosure
-  flag, a per-persona credential with `dry_run_only=false`, and no kill switch. The publish flow:
-  1. **Create media container:** `POST /{ig_user_id}/media` with image_url, caption (via
-     `_graph_post`). Response body returned directly (not JSON-parsed) for type safety.
-  2. **Publish container:** `POST /{ig_user_id}/media_publish` with the media id (via
-     `_graph_publish`). The Graph API requires this second call to make the container live.
-  3. On success, item status transitions to `published` with `published_as` set to the IG media id.
-  4. On any non-2xx (or EgressBlocked), the item remains in its previous state, the error is
-     logged in the audit row, and `published_as` is NOT set — the item is recoverable.
+- **Dry-run is the DEFAULT and the ONLY shipping behaviour.** `POST /publish/{id}` builds the exact
+  Graph API payload, writes it to the audit log (`action=dryrun_publish`), and **sends nothing**.
+  This is mandated by GUARDRAILS H1 (local inference only) and the fully-local/zero-cloud
+  architecture: the Graph API requires a publicly reachable URL, but we generate assets locally.
+  Live publishing would require a public URL or network tunnel, which contradicts H1. Unless the
+  owner explicitly grants (B) self-hosted public URL with an owner waiver recorded in GUARDRAILS §4,
+  dry-run-only is the documented and enforced behaviour.
+- **The live publishing path exists in code but is unreachable in practice.** The code supports it
+  (requires `dry_run_only=false` credential, approved row, no kill switch, then `/media` then
+  `/media_publish`), but no path exists to enable it without contradicting H1. Six real
+  `dryrun_publish` audit rows exist with `sent:false` proving this.
 - **Rate limits + backoff:** the client is a token bucket (100/hour) and honours `Retry-After` with
-  exponential backoff + jitter on HTTP 429. A 429 is never retried immediately.
-- **No `file://` URLs:** image_url is always a public http(s) URL. `file://` URIs are rejected by
-  the Graph API and never emitted.
-- **Live tokens:** only if you deliberately enable them (§5). Default is dry-run.
+  exponential backoff + jitter on HTTP 429. A 429 is never retried immediately. The same rate
+  limiter and backoff logic applies to the live path if it is ever enabled.
+- **No `file://` URLs ever emitted.** The payload builder uses `http://127.0.0.1:8000/assets/<path>`
+  for local inspection. `file://` URIs are rejected by the Graph API and never emitted.
 
 ---
 
@@ -143,8 +142,15 @@ or any addiction metric (H6). The dashboard enforces this by construction.
 
 - **Model update:** record the new `model_hash` on the kit, re-run the 12-shot matrix
   (`scripts/render_matrix.py`), and only then mark the kit active.
-- **Backup:** `data/studio.db` + `assets/` + the audit log. The audit chain is verifiable with
-  `GET /audit/verify`.
+- **Backup:** `data/studio.db` + `data/.token_key` + `assets/` + the audit log. The audit chain is verifiable with `GET /audit/verify`. The token key must always be backed up alongside the database — a restore without the key leaves every `AccountCredential` ciphertext undecryptable.
+
+- **Restore procedure:** Copy both `data/studio.db` and `data/.token_key` to the target location before restoring. After copying, verify by decrypting one credential from the credentials table and confirming it matches the expected plaintext. The restore command must handle both files atomically or document that they must be copied together.
+
+- **Windows protection:** On Windows, `os.chmod(path, 0o600)` is a no-op. Instead, restrict access to the `data/` directory:
+  ```powershell
+  icacls "C:\path\to\data\" /inheritance:r /grant:r "Abhishek Porwal:(OI)(CI)Rcda"
+  ```
+  This grants read-only access to the owner and removes inheritance. Alternatively, set `data/` permissions to `OWNER_READ` only via file explorer or use an environment variable to specify a separate location for the token key outside `data/`.
 - **Reference sheets:** re-render with `scripts/render_reference.py` if the checkpoint changes.
 - **Content samples:** regenerate with `scripts/generate_samples.py` (local model).
 
