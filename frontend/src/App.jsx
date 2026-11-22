@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { api, assetUrl } from "./api.js";
 
 const TABS = ["Overview", "Personas", "Approval queue", "Content", "Inbox", "Audit log"];
@@ -54,18 +54,9 @@ export default function App() {
       setQueue(q);
       setContent(c);
       setMetrics(m);
-      // Apply persona filter and remove expired items from actionable list
-      if (personaFilter === "all") {
-        setFilteredQueue(q);
-      } else {
-        const filtered = q.filter(item => {
-          // Show expired items only if filter matches
-          if (item.expired) return true;
-          if (personaFilter === "all") return true;
-          return item.persona_slug === personaFilter;
-        });
-        setFilteredQueue(filtered);
-      }
+      // Keep expired rows visible but non-actionable; apply the persona filter
+      // uniformly to both fresh and expired rows.
+      setFilteredQueue(personaFilter === "all" ? q : q.filter((item) => item.persona_slug === personaFilter));
     } catch (e) {
       setToast(`backend unreachable: ${e.message}`);
     }
@@ -164,8 +155,8 @@ export default function App() {
     setBusy(true);
     try {
       const { job_id } = await api.generate({ persona_slug: slug, kind, prompt });
-      const job = await api.job(job_id);
-      notify(`queued ${kind} for ${slug} → ${job.status}`);
+      notify(`queued ${kind} for ${slug} → job ${job_id}`);
+      pollJob(job_id);
       await refresh();
     } catch (e) {
       notify(`generate failed: ${e.message}`);
@@ -219,8 +210,6 @@ export default function App() {
     setInbox(await api.inbox());
   };
 
-  const pendingIds = useMemo(() => queue.map((q) => q.content_item_id), [queue]);
-
   return (
     <>
       <header className="top">
@@ -244,7 +233,7 @@ export default function App() {
             if (t === "Inbox") loadInbox();
           }}>
             {t}
-            {t === "Approval queue" && pendingIds.length > 0 && ` (${pendingIds.length})`}
+            {t === "Approval queue" && queue.filter((q) => !q.expired).length > 0 && ` (${queue.filter((q) => !q.expired).length})`}
           </button>
         ))}
       </nav>
@@ -310,36 +299,56 @@ export default function App() {
 
         {tab === "Approval queue" && (
           <div className="card">
-            <div className="row" style={{ justifyContent: "space-between", marginBottom: 10 }}>
-              <h3 style={{ margin: 0 }}>Pending review ({queue.length})</h3>
-              <div className="row">
-                <button className="btn sm ok" disabled={!pendingIds.length}
-                        onClick={() => batch(pendingIds, "approve")}>Batch approve</button>
-                <button className="btn sm danger" disabled={!pendingIds.length}
-                        onClick={() => batch(pendingIds, "reject")}>Batch reject</button>
+            <div className="row" style={{ justifyContent: "space-between", marginBottom: 10, flexWrap: "wrap" }}>
+              <h3 style={{ margin: 0 }}>Pending review ({filteredQueue.length})</h3>
+              <div className="row" style={{ flexWrap: "wrap" }}>
+                <label className="small muted">Persona</label>
+                <select value={personaFilter} onChange={(e) => setPersonaFilter(e.target.value)}>
+                  <option value="all">all</option>
+                  {personas.map((p) => <option key={p.slug} value={p.slug}>{p.display_name}</option>)}
+                </select>
+                <button className="btn sm secondary" onClick={handleSelectAll}>Select all</button>
+                <button className="btn sm secondary" onClick={handleSelectNone}>Select none</button>
+                <button className="btn sm ok" disabled={!selectedIds.length}
+                        onClick={() => handleBatchDecide("approve")}>Batch approve</button>
+                <button className="btn sm danger" disabled={!selectedIds.length}
+                        onClick={() => handleBatchDecide("reject")}>Batch reject</button>
               </div>
             </div>
-            {queue.length === 0 && <div className="empty">Nothing awaiting review.</div>}
+            <p className="small muted">{selectedIds.length} selected · expired rows stay visible but cannot be decided.</p>
+            {filteredQueue.length === 0 && <div className="empty">Nothing awaiting review.</div>}
             <table>
               <thead>
-                <tr><th></th><th>kind</th><th>preview</th><th>consistency</th><th>disclosure</th><th></th></tr>
+                <tr>
+                  <th><input type="checkbox" aria-label="select all nonexpired"
+                        checked={filteredQueue.length > 0 && filteredQueue.filter((q) => !q.expired).every((q) => selectedIds.includes(q.content_item_id))}
+                        onChange={(e) => (e.target.checked ? handleSelectAll() : handleSelectNone())} /></th>
+                  <th></th><th>persona</th><th>kind</th><th>preview</th><th>consistency</th><th>disclosure</th><th>expiry</th><th></th>
+                </tr>
               </thead>
               <tbody>
-                {queue.map((q) => (
+                {filteredQueue.map((q) => (
                   <tr key={q.queue_id}>
+                    <td><input type="checkbox" aria-label={`select ${q.content_item_id}`} disabled={q.expired}
+                          checked={selectedIds.includes(q.content_item_id)}
+                          onChange={(e) => handleSelect(q.content_item_id, e.target.checked)} /></td>
                     <td>
                       {q.payload_path && q.kind === "image" ? (
                         <img className="thumb" style={{ width: 64 }} src={assetUrl(q.payload_path)} alt="" />
                       ) : null}
                     </td>
+                    <td className="small">{q.persona_slug || "—"}</td>
                     <td><span className="tag blue">{q.kind}</span></td>
                     <td className="small">{q.caption || <span className="muted">(image draft)</span>}</td>
                     <td><Score value={q.consistency_score} /></td>
                     <td>{q.disclosure ? <span className="tag green">AI label</span> : <span className="tag red">missing</span>}</td>
+                    <td className="small">{q.expired
+                      ? <span className="tag red">expired — cannot decide</span>
+                      : (q.remaining_seconds != null ? `expires in ${Math.ceil(q.remaining_seconds / 86400)}d` : "—")}</td>
                     <td>
                       <div className="row">
-                        <button className="btn sm ok" onClick={() => decide(q.content_item_id, "approve")}>Approve</button>
-                        <button className="btn sm danger" onClick={() => decide(q.content_item_id, "reject")}>Reject</button>
+                        <button className="btn sm ok" disabled={q.expired} onClick={() => decide(q.content_item_id, "approve")}>Approve</button>
+                        <button className="btn sm danger" disabled={q.expired} onClick={() => decide(q.content_item_id, "reject")}>Reject</button>
                         <button className="btn sm secondary" onClick={() => setSelected(q)}>Compare</button>
                       </div>
                     </td>
@@ -444,6 +453,28 @@ export default function App() {
             </div>
             <div className="row" style={{ justifyContent: "flex-end", marginTop: 12 }}>
               <button className="btn secondary" onClick={() => setSelected(null)}>Close</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showConfirmDialog && confirmPreview && (
+        <div className="modal-backdrop" onClick={() => setShowConfirmDialog(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <h3>Confirm batch {confirmPreview.decision}</h3>
+            <p>
+              About to {confirmPreview.decision} {confirmPreview.count} draft(s) for:{" "}
+              {[...new Set(confirmPreview.items.map((i) => i.persona_slug))].join(", ")}.
+            </p>
+            <div className="row" style={{ justifyContent: "flex-end", marginTop: 12 }}>
+              <button className="btn secondary" onClick={() => setShowConfirmDialog(false)}>Cancel</button>
+              <button className="btn ok" onClick={() => {
+                const decision = confirmPreview.decision;
+                setShowConfirmDialog(false);
+                setConfirmPreview(null);
+                batch(selectedIds, decision);
+                setSelectedIds([]);
+              }}>Confirm {confirmPreview.decision}</button>
             </div>
           </div>
         </div>

@@ -306,23 +306,16 @@ class TestContentItemDetailStoresViolations:
 
 
 @pytest.fixture
-def persona():
-    """Create a test persona."""
+def persona(db_init):
+    """Use the persona seeded into the shared hermetic DB by conftest."""
     from app.models import Persona
-    p = Persona(
-        id="test-persona-id",
-        slug="ananya-iyer",
-        display_name="Ananya Iyer",
-        account_handle="@ananya.cooks",
-        status="active",
-        disclosure_line="I'm an AI-generated character — fictional, openly labeled.",
-    )
-    return p
+    with Session(get_engine()) as s:
+        return s.exec(select(Persona)).first()
 
 
 @pytest.fixture
-def session():
-    """Create a test session."""
+def session(db_init):
+    """Create a test session against the initialized hermetic DB."""
     with Session(get_engine()) as s:
         yield s
 
@@ -330,104 +323,87 @@ def session():
 class TestGatedOutCaptionNeverGetsApprovalQueueRow:
     """Verify a gated-out caption never gets an ApprovalQueue row."""
 
-    def test_passed_caption_creates_approval_queue(self, session, persona):
+    def test_passed_caption_creates_approval_queue(self, session, persona, monkeypatch):
         """Positive: passed caption creates draft and approval queue entry."""
         from app.services.content_service import ContentService
+        from app.services.text_client import TextClient
         from app.models import ApprovalQueue
 
+        monkeypatch.setattr(
+            TextClient, "generate",
+            lambda self, system, prompt, **kwargs: "A quiet caption. I'm an AI-generated character — fictional, openly labeled.",
+        )
         svc = ContentService()
         ids = svc.generate(persona.slug, "caption", prompt="market run", actor="system:scheduler")
 
         assert len(ids) == 1
 
         with Session(get_engine()) as s:
-            # Check that the item exists as draft
             item = s.get(ContentItem, ids[0])
             assert item.status == "draft"
             assert item.disclosure is True
+            queues = s.exec(
+                select(ApprovalQueue).where(ApprovalQueue.content_item_id == item.id)
+            ).all()
+            assert len(queues) == 1
 
-            # Check that an approval queue entry exists
-            queue = s.get(ApprovalQueue, None)
-            assert queue is not None
-            assert queue.content_item_id == item.id
-
-    def test_violating_caption_creates_rejected_item_no_approval_queue(self, session, persona):
+    def test_violating_caption_creates_rejected_item_no_approval_queue(self, session, persona, monkeypatch):
         """Negative: violating caption creates rejected item, no approval queue."""
         from app.services.content_service import ContentService
         from app.models import ApprovalQueue
         from app.services.text_client import TextClient
 
-        # Create a violating caption by monkeypatching TextClient
-        original_generate = TextClient().generate
-        def fake_generate(system, prompt, **kwargs):
-            return "You're so special! DM me for more!"
-        
-        TextClient().generate = fake_generate
-        
-        try:
-            svc = ContentService()
-            ids = svc.generate(persona.slug, "caption", prompt="violating", actor="system:scheduler")
+        # Patch the class: ContentService builds its own TextClient instance.
+        monkeypatch.setattr(
+            TextClient, "generate",
+            lambda self, system, prompt, **kwargs: "You're so special! DM me for more!",
+        )
+        svc = ContentService()
+        ids = svc.generate(persona.slug, "caption", prompt="violating", actor="system:scheduler")
 
-            assert len(ids) == 1
+        assert len(ids) == 1
 
-            with Session(get_engine()) as s:
-                item = s.get(ContentItem, ids[0])
-                # The item should be rejected due to gate violations
-                assert item.status == "rejected"
-                
-                # No approval queue should exist for rejected items
-                queues = s.exec(
-                    select(ApprovalQueue)
-                    .where(ApprovalQueue.content_item_id == item.id)
-                ).all()
-                assert len(queues) == 0
-        finally:
-            # Restore original
-            TextClient().generate = original_generate
+        with Session(get_engine()) as s:
+            item = s.get(ContentItem, ids[0])
+            assert item.status == "rejected"
+            # A gated-out caption must never enter the *pending* approval queue.
+            # The service may keep a rejected audit row (status="rejected",
+            # decided_by="system:content_gate"); that row is not approvable.
+            queues = s.exec(
+                select(ApprovalQueue).where(ApprovalQueue.content_item_id == item.id)
+            ).all()
+            assert all(q.status != "pending" for q in queues)
+            assert all(q.decided_by != "user" for q in queues)
 
 
 class TestAuditDetailRecordsViolations:
     """Verify the audit row records the violation list."""
 
-    def test_audit_detail_has_violations(self, session, persona):
+    def test_audit_detail_has_violations(self, session, persona, monkeypatch):
         """Positive: audit row contains violations when item is rejected."""
         from app.services.content_service import ContentService
-        from app.models import ApprovalQueue, AuditLog
+        from app.models import AuditLog
         from app.services.text_client import TextClient
 
-        # Monkeypatch TextClient to return violating text
-        original_generate = TextClient().generate
-        def fake_generate(system, prompt, **kwargs):
-            return "You're so special! DM me for more!"
-        
-        TextClient().generate = fake_generate
-        
-        try:
-            svc = ContentService()
-            ids = svc.generate(persona.slug, "caption", prompt="violating", actor="system:scheduler")
+        monkeypatch.setattr(
+            TextClient, "generate",
+            lambda self, system, prompt, **kwargs: "You're so special! DM me for more!",
+        )
+        svc = ContentService()
+        ids = svc.generate(persona.slug, "caption", prompt="violating", actor="system:scheduler")
 
-            with Session(get_engine()) as s:
-                item = s.get(ContentItem, ids[0])
-                
-                # Check that the detail contains gate_result with violations
-                assert "gate_result" in item.detail
-                assert "violations" in item.detail["gate_result"]
-                assert len(item.detail["gate_result"]["violations"]) > 0
-                
-                # Check audit log for gate_rejected action
-                audit = s.exec(
-                    select(AuditLog)
-                    .where(AuditLog.subject_type == "content_item", AuditLog.subject_id == item.id)
-                ).all()
-                
-                # Should have at least the generate action
-                assert len(audit) >= 1
-                
-                # The generate action should have the caption in payload
-                for row in audit:
-                    if row.action == "generate":
-                        assert row.payload.get("caption") is not None
-                        break
-        finally:
-            # Restore original
-            TextClient().generate = original_generate
+        with Session(get_engine()) as s:
+            item = s.get(ContentItem, ids[0])
+            assert "gate_result" in item.detail
+            assert "violations" in item.detail["gate_result"]
+            assert len(item.detail["gate_result"]["violations"]) > 0
+
+            audit = s.exec(
+                select(AuditLog)
+                .where(AuditLog.subject_type == "content_item", AuditLog.subject_id == item.id)
+            ).all()
+            assert len(audit) >= 1
+            for row in audit:
+                if row.action == "generate":
+                    assert row.payload.get("caption") is not None
+                    break

@@ -31,10 +31,12 @@ def pending_items(session: Session, persona_slug: str | None = None) -> list[dic
     out = []
     now = datetime.now(timezone.utc)
     for item, queue in rows:
-        if persona_slug:
-            persona = session.get(Persona, item.persona_id)
-            if not persona or persona.slug != persona_slug:
-                continue
+        # Always resolve the persona: the payload exposes persona_slug even when no
+        # filter was requested. Resolving it only inside the filter branch left
+        # `persona` unbound for the common /approval-queue (no filter) call.
+        persona = session.get(Persona, item.persona_id)
+        if persona_slug and (not persona or persona.slug != persona_slug):
+            continue
         # Compute expiry info
         expires_at = queue.expires_at
         expired = expires_at is not None and now > expires_at

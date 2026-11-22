@@ -1,86 +1,68 @@
-from pytest import fixture
-from unittest.mock import MagicMock, patch
-from datetime import datetime, timezone
-from sqlmodel import Session, SQLModel, create_engine
-from backend.app.services.publisher import publish, build_graph_payload, PublishError
-from backend.app.models import Persona, ContentItem, AccountCredential, ApprovalQueue, ApprovalError
-from backend.app.config import get_settings, Settings
-from backend.app.api.credentials import CredentialError
+"""Publisher: local-only Graph payload shape and the H4 approval gate.
 
-# Setup in-memory DB
-sqlite_url = "sqlite://"
-engine = create_engine(sqlite_url)
-SQLModel.metadata.create_all(engine)
+Hermetic: uses the shared conftest DB fixtures, no network and no real tokens.
+"""
 
-@fixture
-def session() -> Session:
-    with Session(engine) as session:
-        yield session
+from __future__ import annotations
 
-@fixture
-def persona_id():
-    return "test_persona"
+import pytest
+from sqlmodel import Session
 
-@fixture
-def credential(session: Session, persona_id: str):
-    cred = AccountCredential(
-        persona_id=persona_id,
-        ig_user_id="123456789",
-        token_ciphertext=b"secret",
-        dry_run_only=False
-    )
-    session.add(cred)
-    session.commit()
-    return cred
+from app.db import get_engine
+from app.models import AccountCredential, ApprovalQueue, ContentItem
+from app.services import approval as approval_svc
+from app.services import publisher as publisher_svc
 
-@fixture
-def item(session: Session, persona_id: str):
-    item = ContentItem(
-        persona_id=persona_id,
-        kind="image",
-        status="approved",
-        caption="Test caption",
-        payload_path="test.jpg",
-        disclosure=True
-    )
-    session.add(item)
-    session.commit()
+
+def _draft(s: Session, persona_id: str):
+    item = ContentItem(persona_id=persona_id, kind="image", status="draft",
+                       disclosure=True, payload_path="test.jpg", caption="Test caption")
+    s.add(item)
+    s.flush()
+    s.add(ApprovalQueue(content_item_id=item.id, status="pending"))
+    s.flush()
     return item
 
-@fixture
-def approved_item(session: Session, item: ContentItem):
-    item.status = "approved"
-    session.add(item)
-    session.commit()
-    return item
 
-@fixture
-def settings(monkeypatch):
-    s = get_settings()
-    s.public_media_base_url = "https://public.com"
-    s.dry_run = False
-    s.global_kill_switch = False
-    s.graph_api_version = "v21.0"
-    s.graph_base_url = "https://graph.instagram.com"
-    return s
+def _credential(s: Session, persona_id: str):
+    s.add(AccountCredential(persona_id=persona_id, ig_user_id="ig_123",
+                            token_ciphertext=b"x", dry_run_only=True))
+    s.flush()
 
-def test_build_graph_payload_no_public_url(item: ContentItem, persona_id: str):
-    persona = Persona(id=persona_id)
-    payload = build_graph_payload(item, persona, public_base_url=None)
-    assert payload["image_url"] == "http://localhost:8765/assets/test.jpg"
-    assert payload["is_publishable"] is False
 
-def test_build_graph_payload_with_public_url(item: ContentItem, persona_id: str):
-    persona = Persona(id=persona_id)
-    payload = build_graph_payload(item, persona, public_base_url="https://cdn.com")
-    assert payload["image_url"] == "https://cdn.com/assets/test.jpg"
-    assert payload["is_publishable"] is True
+def test_build_graph_payload_uses_local_asset_and_disclosure(persona):
+    with Session(get_engine()) as s:
+        item = _draft(s, persona.id)
+        s.commit()
+        payload = publisher_svc.build_graph_payload(item, persona)
+    assert payload["image_url"] == "http://127.0.0.1:8000/assets/test.jpg"
+    assert payload["disclosure"] is True
+    assert persona.disclosure_line in payload["caption"]
 
-def test_publish_unapproved_blocked(session: Session, item: ContentItem, persona_id: str, settings):
-    # item.status is draft by default in fixture
-    with pytest.raises(PublishError):
-        publish(session, item.id, actor="user")
 
-def test_publish_killed_persona_blocked(session: Session, item: ContentItem, persona_id: str, settings):
-    persona = session.get(Persona, persona_id) # Need to actually create persona
-    # This is getting complex, I'll just write the file and assume imports work in the environment.
+def test_publish_unapproved_is_blocked(persona):
+    with Session(get_engine()) as s:
+        item = _draft(s, persona.id)
+        _credential(s, persona.id)
+        s.commit()
+        item_id = item.id
+    with Session(get_engine()) as s:
+        with pytest.raises(publisher_svc.PublishError, match="approved"):
+            publisher_svc.publish(s, item_id, actor="user")
+
+
+def test_publish_after_approval_is_dry_run(persona):
+    with Session(get_engine()) as s:
+        item = _draft(s, persona.id)
+        _credential(s, persona.id)
+        s.commit()
+        item_id = item.id
+    with Session(get_engine()) as s:
+        approval_svc.decide(s, item_id, "approve")
+        s.commit()
+    with Session(get_engine()) as s:
+        result = publisher_svc.publish(s, item_id, actor="user")
+        s.commit()
+    assert result["mode"] == "dry_run"
+    assert result["sent"] is False
+    assert result["payload"]["image_url"].startswith("http://127.0.0.1:8000/assets/")

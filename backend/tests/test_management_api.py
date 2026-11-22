@@ -7,15 +7,15 @@ from unittest.mock import MagicMock, patch
 
 from fastapi.testclient import TestClient
 
-from backend.app.main import app
-from backend.app.models import (
+from app.main import app
+from app.models import (
     AccountCredential, AuditLog, ContentItem, Persona,
 )
 
 
 def test_api_router_mounted():
     """The /api/* routes are registered on the app."""
-    from backend.app.api import routes
+    from app.api import routes
     assert routes.router.prefix == "/api"
     assert len(routes.router.routes) == 8
     paths = [r.path for r in routes.router.routes]
@@ -73,7 +73,7 @@ def test_activity_resolves_real_persona():
         mock_exec_persona,  # select(Persona)
     ]
 
-    from backend.app.services.activity import activity as get_activity
+    from app.services.activity import activity as get_activity
     out = get_activity(mock_session, 50, None)
     assert len(out) == 1
     assert out[0]["persona"] == "meera"
@@ -109,7 +109,7 @@ def test_activity_filters_by_persona_slug():
         MagicMock(first=lambda: meera),
     ]
 
-    from backend.app.services.activity import activity as get_activity
+    from app.services.activity import activity as get_activity
     out = get_activity(mock_session, 50, "meera")
     assert len(out) == 1
     assert out[0]["persona"] == "meera"
@@ -117,7 +117,7 @@ def test_activity_filters_by_persona_slug():
 
 def test_guidance_returns_without_raising():
     """Guidance endpoint returns a list without raising."""
-    from backend.app.models import Persona
+    from app.models import Persona
     from datetime import datetime, timezone
     mock_engine = MagicMock()
     mock_session = MagicMock()
@@ -131,7 +131,7 @@ def test_guidance_returns_without_raising():
     )
     mock_session.exec.return_value.all.return_value = [persona]
     mock_engine.connect.return_value.__enter__.return_value = mock_session
-    with patch("backend.app.api.routes._engine", mock_engine):
+    with patch("app.api.routes._engine", mock_engine):
         with TestClient(app) as client:
             r = client.get("/api/guidance")
             assert r.status_code == 200
