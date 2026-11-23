@@ -8,5 +8,7 @@ node_modules/
 dist/
 .env
 *.log
+# runtime PIDs + service logs from scripts/start_studio.sh
+logs/
 backend/.env
 .DS_Store

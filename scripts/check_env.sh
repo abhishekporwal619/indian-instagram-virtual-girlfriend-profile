@@ -180,6 +180,13 @@ if ls -d "$HOME"/AppData/Local/Comfy-Desktop >/dev/null 2>&1 || ls -d "$HOME"/Co
 else
   wr "No ComfyUI install found (image generation unavailable)"
 fi
+COMFY_ROOT="${COMFY_UI_ROOT:-$HOME/AppData/Local/Comfy-Desktop/ComfyUI-Installs/ComfyUI}"
+COMFY_PY="$COMFY_ROOT/standalone-env/python.exe"
+if [[ -x "$COMFY_PY" ]] && "$COMFY_PY" -c "import torch, torchvision" >/dev/null 2>&1; then
+  ok "ComfyUI python has torch + torchvision ($("$COMFY_PY" -c 'import torch; print(torch.__version__)'))"
+else
+  ko "ComfyUI python missing torch/torchvision - image generation cannot start"
+fi
 COMFY_MODELS="${COMFY_UI_ROOT:-$HOME/AppData/Local/Comfy-Desktop/ComfyUI-Installs/ComfyUI}/ComfyUI/models"
 if [[ -d "$COMFY_MODELS" ]]; then
   _want_ckpt=6938078334

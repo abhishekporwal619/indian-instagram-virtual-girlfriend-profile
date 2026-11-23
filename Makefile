@@ -1,4 +1,16 @@
-.PHONY: check-env install backend-dev frontend-dev test
+.PHONY: check-env install backend-dev frontend-dev test start stop status restart
+
+start:
+	bash scripts/start_studio.sh
+
+stop:
+	bash scripts/start_studio.sh stop
+
+status:
+	bash scripts/start_studio.sh status
+
+restart:
+	bash scripts/start_studio.sh restart
 
 check-env:
 	bash scripts/check_env.sh

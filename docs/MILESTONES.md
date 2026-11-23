@@ -100,7 +100,8 @@ t_cf36de1e (voices/copy) ──┘
 
 1. **`make dev` starts offline** — Makefile targets present (`check-env`, `install`, `backend-dev`,
    `frontend-dev`, `test`); backend `uvicorn app.main:app` + Vite dev server both come up on
-   loopback only. Verified live: API on 127.0.0.1:8000, UI on 127.0.0.1:3000, ComfyUI on 127.0.0.1:8188.
+   loopback only. Verified live at the time: API on 127.0.0.1:8000, UI on 127.0.0.1:3000 (that
+   port is dead now — current dashboard is `http://127.0.0.1:5173`), ComfyUI on 127.0.0.1:8188.
 2. **20 images/persona at ≥ threshold** — `scripts/generate_production.py` ran the real
    `ContentService` end-to-end for all three personas:
    ```

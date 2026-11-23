@@ -5,11 +5,23 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import contextmanager
 
+from sqlalchemy import event
 from sqlmodel import Session, SQLModel, create_engine
 
 from .config import get_settings
 
 _engine = None
+
+
+def _sqlite_pragmas(dbapi_conn, _record) -> None:
+    """Local studio DB: WAL lets readers run while a writer is active, and a
+    30s busy timeout absorbs brief contention (approval while a render runs)."""
+    cur = dbapi_conn.cursor()
+    try:
+        cur.execute("PRAGMA journal_mode=WAL")
+        cur.execute("PRAGMA busy_timeout=30000")
+    finally:
+        cur.close()
 
 
 def get_engine():
@@ -19,8 +31,9 @@ def get_engine():
         _engine = create_engine(
             f"sqlite:///{s.db_path}",
             echo=False,
-            connect_args={"check_same_thread": False},
+            connect_args={"check_same_thread": False, "timeout": 30},
         )
+        event.listen(_engine, "connect", _sqlite_pragmas)
     return _engine
 
 

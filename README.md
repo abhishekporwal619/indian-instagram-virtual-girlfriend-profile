@@ -36,8 +36,31 @@ explicit human approval.
 
 ## Quick start
 
+**One command** (idempotent; starts only what is down, in RUNBOOK order, and prints per-service
+HTTP health):
+
 ```bash
-# 0. environment gate
+make start                      # http://127.0.0.1:5173
+make status                     # ports + HTTP + recorded PIDs
+make stop                       # stop only services this launcher started
+```
+
+Equivalent script: `bash scripts/start_studio.sh`. It runs `scripts/check_env.sh` first, then
+starts the local LLM (`:18435`) → ComfyUI (`:8188`) → backend (`:8000`) → dashboard (`:5173`).
+Logs and PIDs live in `logs/`. ComfyUI runs with `--lowvram` on this machine (RTX 4070 Super,
+~3.6 GB free VRAM); if the CUDA torch install is replaced with a CPU-only build, pass `--cpu`
+in `scripts/studio_ctl.py`. The ComfyUI standalone env needed
+`torch==2.12.1+cu130`, `torchvision==0.27.1+cu130`, `torchsde` and the helper packages at the
+versions reported by `/system_stats` — `scripts/check_env.sh` now fails hard if torch is missing.
+
+**Restart persistence:** Windows scheduled task `HermesStudio_KeepAlive` runs the same idempotent
+launcher every 5 minutes, so the stack comes back after a reboot/Hermes restart. Trade-off: this
+also auto-starts the CPU LLM and GPU ComfyUI at logon. To stop that behaviour,
+`schtasks /Change /TN HermesStudio_KeepAlive /DISABLE` (re-enable with `/ENABLE`).
+
+### Manual startup (same order)
+
+```bash
 bash scripts/check_env.sh
 
 # 1. local model services

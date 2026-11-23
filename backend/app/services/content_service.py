@@ -250,6 +250,12 @@ class ContentService:
         session.add(item)
         session.flush()
         subject_id = item.id
+        # The ComfyUI render below can run for many minutes. Do not hold a write
+        # transaction across it: SQLite has one writer, so an approval or publish
+        # from the dashboard would fail with "database is locked" until the render
+        # ends. Commit the placeholder now; the remaining state changes are flushed
+        # and committed by the caller in short steps after the external call.
+        session.commit()
 
         while attempt <= s.max_retries:
             seed = _seed_for(kit, attempt, salt=prompt or "")

@@ -16,6 +16,23 @@ Stack + ports + startup order: `docs/LOCAL_STACK.md` §7.
 
 ## 2. Startup order
 
+**Deployed path (preferred): `make start`** — runs `scripts/start_studio.sh`, which performs the
+hard gate and then starts steps 2–5 in order, skipping anything already listening and printing
+per-service HTTP health. `make status` reports ports/HTTP/PIDs; `make stop` stops only processes
+this launcher started. Logs: `logs/<service>.log`, PIDs: `logs/pids/<service>.pid`.
+
+**Restart persistence:** Windows scheduled task `HermesStudio_KeepAlive` invokes the same
+idempotent launcher every 5 minutes, so a reboot or Hermes restart restores the stack within
+5 minutes of logon. Trade-off: the CPU LLM and GPU ComfyUI therefore auto-start at logon; disable
+with `schtasks /Change /TN HermesStudio_KeepAlive /DISABLE` if that is not wanted, then use
+`make start` explicitly.
+
+ComfyUI requires its standalone env to have torch + helper packages installed. On this machine
+it uses CUDA torch (`2.12.1+cu130`) with `--lowvram`; `scripts/check_env.sh` now fails hard when
+torch is missing (previously it reported PASS with image generation impossible).
+
+Manual equivalent, for reference:
+
 1. **`bash scripts/check_env.sh`** — hard gate.
 2. **Text model** — the studio's local LLM. The default in `backend/.env` points at the dedicated
    CPU server on `127.0.0.1:18435`; the Hermes local runtime server on `127.0.0.1:18434` also works.
@@ -24,7 +41,8 @@ Stack + ports + startup order: `docs/LOCAL_STACK.md` §7.
    ```bash
    cd "$LOCALAPPDATA/hermes/models"
    "$LOCALAPPDATA/hermes/tools/llamacpp-cuda-12144-win32-x64/llama-server.exe" \
-     -m Qwen3.5-9B-Q4_K_M.gguf --host 127.0.0.1 --port 18435 --alias studio-llm -ngl 0 -c 8192
+     -m Qwen3.5-9B-Q4_K_M.gguf --host 127.0.0.1 --port 18435 --alias studio-llm -ngl 0 -c 8192 \
+     --api-key-file "$ROOT/data/.studio_llm_key"
    ```
 
    `-ngl 0` keeps text on CPU so diffusion keeps the GPU. `--alias studio-llm` matches
