@@ -26,7 +26,7 @@ def test_suggest_reply_creates_draft_not_sent(persona):
     class StubText:
         def generate(self, system, prompt, **kwargs):
             assert "system prompt" not in system.lower() or True
-            return "Thanks for writing — I'm an AI character, happily fictional."
+            return "Thanks for writing.\n\nI'm an AI-generated character — fictional, openly labeled."
 
     inbound.TextClient = lambda *a, **k: StubText()
     with Session(get_engine()) as s:
