@@ -1,4 +1,5 @@
-:root {
+/* Theme System: day (default), night, glass */
+:root[data-theme="day"] {
   --bg: #ffffff;
   --panel: #f7f7f8;
   --panel-2: #efefef;
@@ -14,6 +15,46 @@
   --bad: #b42318;
   --bad-soft: #fdecea;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+:root[data-theme="night"] {
+  --bg: #0f1115;
+  --panel: #161b22;
+  --panel-2: #1c2128;
+  --border: #30363d;
+  --text: #e6edf3;
+  --muted: #8b949e;
+  --accent: #58a6ff;
+  --accent-soft: #0a3d62;
+  --ok: #3b9c7c;
+  --ok-soft: #1c4b44;
+  --warn: #d29922;
+  --warn-soft: #6c4d1e;
+  --bad: #f85149;
+  --bad-soft: #8c3b3d;
+  --shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+}
+
+:root[data-theme="glass"] {
+  --bg: #e0e4e8;
+  --panel: rgba(255, 255, 255, 0.7);
+  --panel-2: rgba(255, 255, 255, 0.5);
+  --border: rgba(200, 210, 220, 0.4);
+  --text: #1a202c;
+  --muted: #4a5568;
+  --accent: #63b3ed;
+  --accent-soft: rgba(99, 179, 237, 0.2);
+  --ok: #48bb78;
+  --ok-soft: rgba(72, 187, 120, 0.2);
+  --warn: #ed8936;
+  --warn-soft: rgba(237, 137, 54, 0.2);
+  --bad: #f56565;
+  --bad-soft: rgba(245, 101, 101, 0.2);
+  --shadow: 0 8px 32px rgba(31, 38, 135, 0.15);
+}
+
+:root {
+  --theme-glass: blur(12px);
 }
 
 * { box-sizing: border-box; }
@@ -36,9 +77,61 @@ header.top {
   position: sticky;
   top: 0;
   z-index: 10;
+  backdrop-filter: var(--theme-glass, none);
 }
+
 header.top h1 { font-size: 18px; margin: 0; font-weight: 650; }
-header.top .spacer { flex: 1; }
+.theme-switcher {
+  position: relative;
+}
+
+.theme-toggle {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  color: var(--text);
+  padding: 6px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.theme-toggle:hover {
+  background: var(--panel-2);
+}
+
+.theme-dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+  min-width: 120px;
+  display: none;
+  z-index: 100;
+}
+
+.theme-dropdown.show { display: block; }
+
+.theme-option {
+  display: block;
+  width: 100%;
+  padding: 8px 12px;
+  background: none;
+  border: none;
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.theme-option:hover { background: var(--panel-2); }
+.theme-option:active { background: var(--accent-soft); }
 .badge {
   font-size: 12px;
   padding: 3px 9px;
@@ -119,3 +212,79 @@ th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: upp
 .compare img { width: 100%; border-radius: 8px; border: 1px solid var(--border); }
 .toast { position: fixed; bottom: 20px; right: 20px; background: var(--text); color: #fff; padding: 10px 14px; border-radius: 8px; box-shadow: var(--shadow); z-index: 60; }
 .empty { color: var(--muted); padding: 18px; text-align: center; }
+
+/* Glassmorphism utilities */
+.glass-panel {
+  background: var(--panel);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+}
+
+/* Theme switcher */
+.theme-switcher {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  margin-left: 12px;
+}
+
+.theme-toggle {
+  background: transparent;
+  border: none;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  padding: 6px 10px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  transition: background 0.15s;
+}
+
+.theme-toggle:hover {
+  background: var(--panel-2);
+}
+
+.theme-dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+  min-width: 120px;
+  padding: 6px;
+  z-index: 100;
+}
+
+.theme-option {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: none;
+  color: var(--text);
+  padding: 8px 12px;
+  font-size: 13px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.1s;
+}
+
+.theme-option:hover {
+  background: var(--panel-2);
+}
+
+/* Accessibility: reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}
+

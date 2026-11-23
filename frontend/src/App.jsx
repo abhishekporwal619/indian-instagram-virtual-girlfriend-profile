@@ -54,6 +54,7 @@ export default function App() {
   const [personaFilter, setPersonaFilter] = useState("all");
   const [showConfirmDialog, setShowConfirmDialog] = useState(false);
   const [confirmPreview, setConfirmPreview] = useState(null);
+  const [showThemeDropdown, setShowThemeDropdown] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
@@ -236,6 +237,32 @@ export default function App() {
         <div className="spacer" />
         <span className="small muted">local-only · approval-gated · openly labeled</span>
       </header>
+
+      {/* Theme switcher */}
+      <div className="theme-switcher">
+        <button className="theme-toggle" onClick={() => setShowThemeDropdown(!showThemeDropdown)}>
+          🎨 {window.__studio_theme?.current || "day"}
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
+            <path d="M6 1L11 6L6 11L1 6L6 1Z" fill="currentColor"/>
+          </svg>
+        </button>
+        {showThemeDropdown && (
+          <div className="theme-dropdown" onClick={(e) => e.stopPropagation()}>
+            <button className="theme-option" onClick={() => {
+              window.__studio_theme?.set("day");
+              setShowThemeDropdown(false);
+            }}>Day (default)</button>
+            <button className="theme-option" onClick={() => {
+              window.__studio_theme?.set("night");
+              setShowThemeDropdown(false);
+            }}>Night</button>
+            <button className="theme-option" onClick={() => {
+              window.__studio_theme?.set("glass");
+              setShowThemeDropdown(false);
+            }}>Glass</button>
+          </div>
+        )}
+      </div>
 
       <nav className="tabs">
         {TABS.map((t) => (
