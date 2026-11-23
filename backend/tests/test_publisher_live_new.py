@@ -40,21 +40,28 @@ def _live_cred(s: Session, persona_id: str):
 # ---------------------------------------------------------------- missing credential
 
 
-def test_killed_persona_publish_is_blocked(persona):
+def test_killed_persona_publish_is_blocked(persona, monkeypatch):
     """Kill switch for persona blocks publish even with approved item and live credential."""
+    from app.config import get_settings
     with Session(get_engine()) as s:
         item = _draft(s, persona.id)
         _live_cred(s, persona.id)
+        approval_svc.decide(s, item.id, "approve")
         s.commit()
         item_id = item.id
-    with Session(get_engine()) as s:
-        approval_svc.decide(s, item_id, "approve")
-        s.commit()
-        persona.status = "killed"
-        s.commit()
-    with Session(get_engine()) as s:
-        with pytest.raises(publisher_svc.PublishError, match="persona kill switch"):
-            publisher_svc.publish(s, item_id, actor="user")
+        # persona is read from the db_init session; load it here so the kill persists.
+        p = s.exec(select(Persona).where(Persona.id == persona.id)).first()
+        if p is not None:
+            p.status = "killed"
+            s.commit()
+    old_dry_run = get_settings().dry_run
+    get_settings().dry_run = False
+    try:
+        with Session(get_engine()) as s:
+            with pytest.raises(publisher_svc.PublishError, match="persona kill switch"):
+                publisher_svc.publish(s, item_id, actor="user")
+    finally:
+        get_settings().dry_run = old_dry_run
 
 
 # ---------------------------------------------------------------- missing credential
@@ -133,6 +140,7 @@ def test_non_2xx_publish_does_not_mark_item_published(persona, monkeypatch):
     with Session(get_engine()) as s:
         item = _draft(s, persona.id)
         _live_cred(s, persona.id)
+        approval_svc.decide(s, item.id, "approve")
         s.commit()
         item_id = item.id
 
@@ -171,17 +179,21 @@ def test_failed_publish_stays_recoverable_with_audit_log(persona, monkeypatch):
     with Session(get_engine()) as s:
         item = _draft(s, persona.id)
         _live_cred(s, persona.id)
+        approval_svc.decide(s, item.id, "approve")
         s.commit()
         item_id = item.id
 
     monkeypatch.setattr(publisher_svc, "get_token", lambda session, pid: "tok")
     monkeypatch.setattr(publisher_svc, "_rate_limiter", publisher_svc.RateLimiter(rate_per_hour=100))
     
-    # Simulate /media succeeding then /media_publish failing
+    # Simulate /media succeeding then /media_publish failing.
+    # NOTE: sync_client is invoked once by _graph_post AND once by _graph_publish, so we must
+    # reuse a single client instance across both calls (else the second client starts at
+    # call_count=0 and returns the 201 media response instead of the 500 publish response).
     class _TwoCallClient:
         def __init__(self):
             self.call_count = 0
-            
+
         def __enter__(self):
             return self
 
@@ -196,8 +208,9 @@ def test_failed_publish_stays_recoverable_with_audit_log(persona, monkeypatch):
             else:
                 # Second call: /media_publish fails
                 return _StubResponse(500, text="failed to publish", id=None)
-    
-    monkeypatch.setattr(publisher_svc, "sync_client", lambda **kw: _TwoCallClient())
+
+    _client = _TwoCallClient()
+    monkeypatch.setattr(publisher_svc, "sync_client", lambda **kw: _client)
 
     old_dry_run = get_settings().dry_run
     get_settings().dry_run = False
@@ -205,7 +218,9 @@ def test_failed_publish_stays_recoverable_with_audit_log(persona, monkeypatch):
         with Session(get_engine()) as s:
             with pytest.raises(publisher_svc.PublishError, match="500"):
                 publisher_svc.publish(s, item_id)
-        s.commit()
+            # Commit inside the session: append_audit() leaves the commit to the caller,
+            # and a commit issued after the `with` block closes the session is a no-op.
+            s.commit()
         
         # Verify audit log has a publish attempt with error
         with Session(get_engine()) as s:
@@ -269,6 +284,7 @@ def test_live_publish_path_calls_media_then_media_publish(persona, monkeypatch):
     with Session(get_engine()) as s:
         item = _draft(s, persona.id)
         _live_cred(s, persona.id)
+        approval_svc.decide(s, item.id, "approve")
         s.commit()
         item_id = item.id
 
@@ -310,12 +326,14 @@ def test_live_publish_path_requires_both_media_and_publish_calls(persona, monkey
     with Session(get_engine()) as s:
         item = _draft(s, persona.id)
         _live_cred(s, persona.id)
+        approval_svc.decide(s, item.id, "approve")
         s.commit()
         item_id = item.id
 
     monkeypatch.setattr(publisher_svc, "get_token", lambda session, pid: "tok")
     monkeypatch.setattr(publisher_svc, "_rate_limiter", publisher_svc.RateLimiter(rate_per_hour=100))
-    monkeypatch.setattr(publisher_svc, "sync_client", lambda **kw: _TwoCallStubClient(media_resp, publish_resp))
+    _client = _TwoCallStubClient(media_resp, publish_resp)
+    monkeypatch.setattr(publisher_svc, "sync_client", lambda **kw: _client)
 
     old_dry_run = get_settings().dry_run
     get_settings().dry_run = False
@@ -346,6 +364,7 @@ def test_publish_429_raises_and_records_backoff(persona, monkeypatch):
     with Session(get_engine()) as s:
         item = _draft(s, persona.id)
         _live_cred(s, persona.id)
+        approval_svc.decide(s, item.id, "approve")
         s.commit()
         item_id = item.id
 

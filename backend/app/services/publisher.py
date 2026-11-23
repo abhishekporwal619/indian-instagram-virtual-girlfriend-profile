@@ -136,11 +136,21 @@ def publish(session: Session, content_item_id: str, *, actor: str = "user") -> d
     except EgressBlocked as exc:
         raise PublishError(f"egress blocked during publish: {exc}") from exc
     if publish_response.status_code not in (200, 201):
-        append_audit(session, actor=actor, action="publish", subject_type="content_item",
-                     subject_id=item.id, payload=payload,
-                     detail={"credential_id": cred.id, "ig_media_id": media_id,
-                             "error": f"Graph API publish returned {publish_response.status_code}: {publish_response.text[:300]}"})
-        raise PublishError(f"Graph API publish returned {publish_response.status_code}: {publish_response.text[:300]}")
+        error_msg = f"Graph API publish returned {publish_response.status_code}: {publish_response.text[:300]}"
+        append_audit(
+            session,
+            actor=actor,
+            action="publish",
+            subject_type="content_item",
+            subject_id=item.id,
+            payload=payload,
+            detail={
+                "credential_id": cred.id,
+                "ig_media_id": media_id,
+                "error": error_msg
+            }
+        )
+        raise PublishError(error_msg)
     
     item.status = "published"
     item.published_as = media_id
@@ -166,8 +176,9 @@ def _graph_post(cred: AccountCredential, payload: dict, token: str) -> httpx.Res
     if r.status_code == 429:
         _rate_limiter.note_429(host, float(r.headers.get("Retry-After", 60)))
         raise PublishError("Graph API rate limit hit; backed off (retry later)")
-    if r.status_code not in (200, 201):
-        raise PublishError(f"Graph API returned {r.status_code}: {r.text[:300]}")
+    # Non-2xx is returned, not raised: publish() owns the failure contract so it can
+    # record the failed attempt in the audit chain before raising. Raising here would
+    # make those audit branches unreachable and a failed live publish leave no trace.
     return r
 
 
@@ -190,6 +201,5 @@ def _graph_publish(media_id: str, cred: AccountCredential, token: str) -> httpx.
     if r.status_code == 429:
         _rate_limiter.note_429(host, float(r.headers.get("Retry-After", 60)))
         raise PublishError("Graph API publish rate limit hit; backed off (retry later)")
-    if r.status_code not in (200, 201):
-        raise PublishError(f"Graph API publish returned {r.status_code}: {r.text[:300]}")
+    # Returned, not raised: publish() records the failure in the audit chain first.
     return r
