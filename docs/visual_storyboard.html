@@ -1,0 +1,1189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Visual Storyboard — Indian Instagram Virtual Girlfriends</title>
+    <style>
+        :root {
+            --bg: #1a1a1a;
+            --card-bg: #2a2a2a;
+            --text: #e0e0e0;
+            --muted: #a0a0a0;
+            --accent: #4a9eff;
+            --border: #404040;
+            --green: #00c853;
+            --red: #ff5252;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            margin: 0;
+            padding: 20px;
+            line-height: 1.5;
+        }
+        .header {
+            text-align: center;
+            margin-bottom: 30px;
+            padding: 20px;
+            background: linear-gradient(135deg, #1a1a1a, #2a2a2a);
+            border-radius: 8px;
+            border: 1px solid var(--border);
+        }
+        .header h1 {
+            margin: 0 0 10px 0;
+            font-size: 1.8em;
+        }
+        .header p {
+            color: var(--muted);
+            margin: 0;
+        }
+        .persona-section {
+            margin-bottom: 40px;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            overflow: hidden;
+        }
+        .persona-header {
+            background: #252525;
+            padding: 20px;
+            border-bottom: 1px solid var(--border);
+        }
+        .persona-header h2 {
+            margin: 0 0 10px 0;
+        }
+        .scene-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+            gap: 20px;
+            padding: 20px;
+        }
+        .scene-card {
+            background: var(--card-bg);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 20px;
+            transition: transform 0.2s;
+        }
+        .scene-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+        }
+        .scene-title {
+            font-size: 1.1em;
+            font-weight: 600;
+            margin-bottom: 10px;
+            color: var(--accent);
+        }
+        .scene-time {
+            font-size: 0.85em;
+            color: var(--muted);
+            margin-bottom: 15px;
+            padding: 5px 10px;
+            background: #252525;
+            border-radius: 4px;
+            display: inline-block;
+        }
+        .lighting-preview {
+            height: 120px;
+            margin: 15px 0;
+            border-radius: 6px;
+            overflow: hidden;
+            position: relative;
+        }
+        .lighting-key {
+            position: absolute;
+            opacity: 0.8;
+        }
+        .lighting-fill {
+            position: absolute;
+            opacity: 0.5;
+        }
+        .lighting-rim {
+            position: absolute;
+            opacity: 0.3;
+        }
+        .lighting-label {
+            position: absolute;
+            top: 5px;
+            left: 5px;
+            font-size: 0.7em;
+            background: rgba(0,0,0,0.7);
+            padding: 2px 6px;
+            border-radius: 3px;
+        }
+        .scene-specs {
+            font-size: 0.85em;
+            color: var(--muted);
+            margin: 10px 0;
+        }
+        .spec-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin: 5px 0;
+        }
+        .spec-label {
+            min-width: 80px;
+            color: var(--muted);
+        }
+        .spec-value {
+            font-family: monospace;
+            background: #1a1a1a;
+            padding: 2px 6px;
+            border-radius: 3px;
+        }
+        .recipe-box {
+            background: #1a1a1a;
+            padding: 10px;
+            border-radius: 6px;
+            margin-top: 15px;
+            font-size: 0.8em;
+            font-family: monospace;
+        }
+        .recipe-row {
+            display: flex;
+            gap: 8px;
+            margin: 3px 0;
+        }
+        .recipe-label {
+            min-width: 100px;
+            color: var(--muted);
+        }
+        .recipe-value {
+            font-family: monospace;
+            color: var(--accent);
+        }
+        .negative-prompts {
+            background: #1a1a1a;
+            padding: 10px;
+            border-radius: 6px;
+            margin-top: 10px;
+            font-size: 0.75em;
+            color: var(--muted);
+            max-height: 80px;
+            overflow: hidden;
+        }
+        .mood-badge {
+            display: inline-block;
+            padding: 4px 10px;
+            border-radius: 20px;
+            font-size: 0.8em;
+            font-weight: 500;
+            margin-left: 10px;
+        }
+        .mood-focused {
+            background: #1e3a4a;
+            color: #89d4ff;
+        }
+        .mood-calm {
+            background: #1e4a3a;
+            color: #84ffaa;
+        }
+        .mood-contemplative {
+            background: #4a1e2a;
+            color: #ff89d4;
+        }
+        .composition-lines {
+            height: 60px;
+            margin: 15px 0;
+            border: 2px dashed var(--border);
+            border-radius: 4px;
+            position: relative;
+            overflow: hidden;
+        }
+        .rule-of-thirds {
+            position: absolute;
+            border: 1px solid var(--border);
+        }
+        .horizontal {
+            top: 33%;
+            left: 0;
+            width: 100%;
+        }
+        .vertical {
+            left: 33%;
+            top: 0;
+            height: 100%;
+        }
+        .footer {
+            text-align: center;
+            padding: 30px;
+            color: var(--muted);
+            border-top: 1px solid var(--border);
+            margin-top: 30px;
+        }
+        .ai-tells {
+            background: #252525;
+            padding: 20px;
+            border-top: 1px solid var(--border);
+        }
+        .ai-tells h3 {
+            margin-top: 0;
+            color: var(--accent);
+        }
+        .ai-tells ul {
+            margin: 0;
+            padding-left: 20px;
+        }
+        .ai-tells li {
+            margin: 8px 0;
+            color: var(--muted);
+        }
+        .qc-rubric {
+            background: #252525;
+            padding: 20px;
+            border-top: 1px solid var(--border);
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+        }
+        th, td {
+            padding: 8px;
+            text-align: left;
+            border-bottom: 1px solid var(--border);
+        }
+        th {
+            color: var(--accent);
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>📸 Visual Storyboard</h1>
+        <p>Photorealistic Scene Planning for Three Fictional Indian Instagram Personas</p>
+        <p style="font-size: 0.9em; margin-top: 10px;">
+            Task: <strong>ST-7</strong> · Photorealistic scene planning · @writer
+        </p>
+    </div>
+
+    <!-- ANANYA IYER -->
+    <div class="persona-section">
+        <div class="persona-header">
+            <h2>👩‍🍳 Ananya Iyer — Home Chef</h2>
+            <p>Age: 29 | Face: Soft oval | Skin: Warm medium brown | Hair: Thick black, practical low bun</p>
+            <p>Wardrobe: Linen shirt (#F4E7D3), terracotta apron (#C4622D), gold stud | Camera: 85mm f1.8</p>
+        </div>
+
+        <div class="scene-grid">
+            <!-- Card 1 -->
+            <div class="scene-card">
+                <div class="scene-title">Morning Apron Study <span class="mood-badge mood-calm">Quiet domesticity</span></div>
+                <div class="scene-time">🕕 8:30 AM · Kitchen counter</div>
+                
+                <div class="lighting-preview">
+                    <div class="lighting-key" style="background: linear-gradient(45deg, rgba(244,231,211,0.8), transparent);">
+                        <span class="lighting-label">KEY: Left window 80%</span>
+                    </div>
+                    <div class="lighting-fill" style="background: linear-gradient(135deg, rgba(244,231,211,0.3), rgba(255,255,255,0.1));">
+                        <span class="lighting-label">FILL: Bounce 25%</span>
+                    </div>
+                </div>
+
+                <div class="scene-specs">
+                    <div class="spec-row">
+                        <span class="spec-label">Pose:</span>
+                        <span class="spec-value">Leaning forward, hands on counter</span>
+                    </div>
+                    <div class="spec-row">
+                        <span class="spec-label">Expression:</span>
+                        <span class="spec-value">Calm, mid-sentence</span>
+                    </div>
+                    <div class="spec-row">
+                        <span class="spec-label">Wardrobe:</span>
+                        <span class="spec-value">Linen shirt, terracotta apron</span>
+                    </div>
+                </div>
+
+                <div class="composition-lines"></div>
+
+                <div class="recipe-box">
+                    <div class="recipe-row">
+                        <span class="recipe-label">Checkpoint:</span>
+                        <span class="recipe-value">SDXL-Juggernaut-9B</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">Sampler:</span>
+                        <span class="recipe-value">DPM++ SDE Karras</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">Steps:</span>
+                        <span class="recipe-value">30</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">CFG:</span>
+                        <span class="recipe-value">6.5</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">Hires Fix:</span>
+                        <span class="recipe-value">4x, denoise 0.3</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">IP-Adapter:</span>
+                        <span class="recipe-value">0.8 (face anchor)</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Card 2 -->
+            <div class="scene-card">
+                <div class="scene-title">Flour Sack Portrait <span class="mood-badge mood-calm">Authentic work</span></div>
+                <div class="scene-time">🕙 10:00 AM · Kitchen corner</div>
+                
+                <div class="lighting-preview">
+                    <div class="lighting-key" style="background: linear-gradient(135deg, rgba(244,231,211,0.8), transparent);">
+                        <span class="lighting-label">KEY: Front window 75%</span>
+                    </div>
+                </div>
+
+                <div class="scene-specs">
+                    <div class="spec-row">
+                        <span class="spec-label">Pose:</span>
+                        <span class="spec-value">Facing forward, hands at sides</span>
+                    </div>
+                    <div class="spec-row">
+                        <span class="spec-label">Expression:</span>
+                        <span class="spec-value">Calm, slight smile</span>
+                    </div>
+                    <div class="spec-row">
+                        <span class="spec-label">Wardrobe:</span>
+                        <span class="spec-value">Linen shirt, apron tied</span>
+                    </div>
+                </div>
+
+                <div class="recipe-box">
+                    <div class="recipe-row">
+                        <span class="recipe-label">Checkpoint:</span>
+                        <span class="recipe-value">SDXL-Juggernaut-9B</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">Sampler:</span>
+                        <span class="recipe-value">DPM++ SDE Karras</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">Steps:</span>
+                        <span class="recipe-value">30</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">CFG:</span>
+                        <span class="recipe-value">6.5</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Card 3 -->
+            <div class="scene-card">
+                <div class="scene-title">Evening Call <span class="mood-badge mood-contemplative">Evening reflection</span></div>
+                <div class="scene-time">🕖 7:00 PM · Kitchen table</div>
+                
+                <div class="lighting-preview">
+                    <div class="lighting-key" style="background: linear-gradient(135deg, rgba(255,205,100,0.7), transparent);">
+                        <span class="lighting-label">KEY: Table lamp 90°</span>
+                    </div>
+                </div>
+
+                <div class="scene-specs">
+                    <div class="spec-row">
+                        <span class="spec-label">Pose:</span>
+                        <span class="spec-value">Leaning on table</span>
+                    </div>
+                    <div class="spec-row">
+                        <span class="spec-label">Expression:</span>
+                        <span class="spec-value">Thoughtful, calm</span>
+                    </div>
+                    <div class="spec-row">
+                        <span class="spec-label">Wardrobe:</span>
+                        <span class="spec-value">Linen shirt, apron removed</span>
+                    </div>
+                </div>
+
+                <div class="recipe-box">
+                    <div class="recipe-row">
+                        <span class="recipe-label">Checkpoint:</span>
+                        <span class="recipe-value">SDXL-Juggernaut-9B</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">Sampler:</span>
+                        <span class="recipe-value">DPM++ SDE Karras</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">Steps:</span>
+                        <span class="recipe-value">30</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">CFG:</span>
+                        <span class="recipe-value">6.5</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Card 4 -->
+            <div class="scene-card">
+                <div class="scene-title">Market Visit <span class="mood-badge mood-focused">Market energy</span></div>
+                <div class="scene-time">🕚 11:00 AM · Spice stall</div>
+                
+                <div class="lighting-preview">
+                    <div class="lighting-key" style="background: linear-gradient(135deg, rgba(255,223,100,0.7), transparent);">
+                        <span class="lighting-label">KEY: Overhead 100%</span>
+                    </div>
+                </div>
+
+                <div class="scene-specs">
+                    <div class="spec-row">
+                        <span class="spec-label">Pose:</span>
+                        <span class="spec-value">Standing, reaching forward</span>
+                    </div>
+                    <div class="spec-row">
+                        <span class="spec-label">Expression:</span>
+                        <span class="spec-value">Curious, attentive</span>
+                    </div>
+                    <div class="spec-row">
+                        <span class="spec-label">Wardrobe:</span>
+                        <span class="spec-value">Linen shirt, apron tied</span>
+                    </div>
+                </div>
+
+                <div class="recipe-box">
+                    <div class="recipe-row">
+                        <span class="recipe-label">Checkpoint:</span>
+                        <span class="recipe-value">SDXL-Juggernaut-9B</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">Sampler:</span>
+                        <span class="recipe-value">DPM++ SDE Karras</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">Steps:</span>
+                        <span class="recipe-value">30</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">CFG:</span>
+                        <span class="recipe-value">6.5</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Card 5 -->
+            <div class="scene-card">
+                <div class="scene-title">Teaching Moment <span class="mood-badge mood-focused">Educational warmth</span></div>
+                <div class="scene-time">🕑 2:00 PM · Kitchen demo</div>
+                
+                <div class="lighting-preview">
+                    <div class="lighting-key" style="background: linear-gradient(135deg, rgba(255,223,100,0.7), transparent);">
+                        <span class="lighting-label">KEY: Side window</span>
+                    </div>
+                </div>
+
+                <div class="scene-specs">
+                    <div class="spec-row">
+                        <span class="spec-label">Pose:</span>
+                        <span class="spec-value">Demonstrating technique</span>
+                    </div>
+                    <div class="spec-row">
+                        <span class="spec-label">Expression:</span>
+                        <span class="spec-value">Patient, explanatory</span>
+                    </div>
+                    <div class="spec-row">
+                        <span class="spec-label">Wardrobe:</span>
+                        <span class="spec-value">Linen shirt, apron worn</span>
+                    </div>
+                </div>
+
+                <div class="recipe-box">
+                    <div class="recipe-row">
+                        <span class="recipe-label">Checkpoint:</span>
+                        <span class="recipe-value">SDXL-Juggernaut-9B</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">Sampler:</span>
+                        <span class="recipe-value">DPM++ SDE Karras</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">Steps:</span>
+                        <span class="recipe-value">30</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">CFG:</span>
+                        <span class="recipe-value">6.5</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Card 6 -->
+            <div class="scene-card">
+                <div class="scene-title">Evening Rest <span class="mood-badge mood-calm">Quiet rest</span></div>
+                <div class="scene-time">🕘 9:30 PM · Kitchen corner</div>
+                
+                <div class="lighting-preview">
+                    <div class="lighting-key" style="background: linear-gradient(135deg, rgba(255,150,100,0.6), transparent);">
+                        <span class="lighting-label">KEY: Overhead soft</span>
+                    </div>
+                </div>
+
+                <div class="scene-specs">
+                    <div class="spec-row">
+                        <span class="spec-label">Pose:</span>
+                        <span class="spec-value">Sitting at counter</span>
+                    </div>
+                    <div class="spec-row">
+                        <span class="spec-label">Expression:</span>
+                        <span class="spec-value">Calm, slightly tired</span>
+                    </div>
+                    <div class="spec-row">
+                        <span class="spec-label">Wardrobe:</span>
+                        <span class="spec-value">Linen shirt, apron removed</span>
+                    </div>
+                </div>
+
+                <div class="recipe-box">
+                    <div class="recipe-row">
+                        <span class="recipe-label">Checkpoint:</span>
+                        <span class="recipe-value">SDXL-Juggernaut-9B</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">Sampler:</span>
+                        <span class="recipe-value">DPM++ SDE Karras</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">Steps:</span>
+                        <span class="recipe-value">30</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">CFG:</span>
+                        <span class="recipe-value">6.5</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MEERA SHARMA -->
+    <div class="persona-section">
+        <div class="persona-header">
+            <h2>🎨 Meera Sharma — Design Student</h2>
+            <p>Age: 26 | Face: Round, soft chin | Skin: Light wheatish | Hair: Black, air-dried</p>
+            <p>Wardrobe: Old band tee, kaftan draped, jhumkis | Camera: 50mm f2.0</p>
+        </div>
+
+        <div class="scene-grid">
+            <!-- Card 1 -->
+            <div class="scene-card">
+                <div class="scene-title">Library Corner <span class="mood-badge mood-contemplative">Quiet study</span></div>
+                <div class="scene-time">🕔 4:30 PM · University library</div>
+                
+                <div class="lighting-preview">
+                    <div class="lighting-key" style="background: linear-gradient(135deg, rgba(135,206,235,0.6), transparent);">
+                        <span class="lighting-label">KEY: North window</span>
+                    </div>
+                </div>
+
+                <div class="scene-specs">
+                    <div class="spec-row">
+                        <span class="spec-label">Pose:</span>
+                        <span class="spec-value">Sitting forward, engaged</span>
+                    </div>
+                    <div class="spec-row">
+                        <span class="spec-label">Expression:</span>
+                        <span class="spec-value">Curious, thinking</span>
+                    </div>
+                    <div class="spec-row">
+                        <span class="spec-label">Wardrobe:</span>
+                        <span class="spec-value">Band tee, kaftan draped</span>
+                    </div>
+                </div>
+
+                <div class="recipe-box">
+                    <div class="recipe-row">
+                        <span class="recipe-label">Checkpoint:</span>
+                        <span class="recipe-value">SDXL-Juggernaut-9B</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">Sampler:</span>
+                        <span class="recipe-value">DPM++ SDE Karras</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">Steps:</span>
+                        <span class="recipe-value">30</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">CFG:</span>
+                        <span class="recipe-value">6.5</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Card 2 -->
+            <div class="scene-card">
+                <div class="scene-title">Art Studio <span class="mood-badge mood-focused">Creative focus</span></div>
+                <div class="scene-time">🕐 1:00 PM · College studio</div>
+                
+                <div class="lighting-preview">
+                    <div class="lighting-key" style="background: linear-gradient(135deg, rgba(255,255,255,0.8), transparent);">
+                        <span class="lighting-label">KEY: Studio overhead</span>
+                    </div>
+                </div>
+
+                <div class="scene-specs">
+                    <div class="spec-row">
+                        <span class="spec-label">Pose:</span>
+                        <span class="spec-value">Standing at easel</span>
+                    </div>
+                    <div class="spec-row">
+                        <span class="spec-label">Expression:</span>
+                        <span class="spec-value">Concentrated</span>
+                    </div>
+                    <div class="spec-row">
+                        <span class="spec-label">Wardrobe:</span>
+                        <span class="spec-value">Band tee, kaftan draped</span>
+                    </div>
+                </div>
+
+                <div class="recipe-box">
+                    <div class="recipe-row">
+                        <span class="recipe-label">Checkpoint:</span>
+                        <span class="recipe-value">SDXL-Juggernaut-9B</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">Sampler:</span>
+                        <span class="recipe-value">DPM++ SDE Karras</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">Steps:</span>
+                        <span class="recipe-value">30</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">CFG:</span>
+                        <span class="recipe-value">6.5</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Card 3 -->
+            <div class="scene-card">
+                <div class="scene-title">Coffee Shop <span class="mood-badge mood-calm">Casual study</span></div>
+                <div class="scene-time">🕚 11:30 AM · Campus café</div>
+                
+                <div class="lighting-preview">
+                    <div class="lighting-key" style="background: linear-gradient(135deg, rgba(255,223,100,0.7), transparent);">
+                        <span class="lighting-label">KEY: Window soft</span>
+                    </div>
+                </div>
+
+                <div class="scene-specs">
+                    <div class="spec-row">
+                        <span class="spec-label">Pose:</span>
+                        <span class="spec-value">Holding cup, relaxed</span>
+                    </div>
+                    <div class="spec-row">
+                        <span class="spec-label">Expression:</span>
+                        <span class="spec-value">Thoughtful, slight smile</span>
+                    </div>
+                    <div class="spec-row">
+                        <span class="spec-label">Wardrobe:</span>
+                        <span class="spec-value">Band tee, kaftan over</span>
+                    </div>
+                </div>
+
+                <div class="recipe-box">
+                    <div class="recipe-row">
+                        <span class="recipe-label">Checkpoint:</span>
+                        <span class="recipe-value">SDXL-Juggernaut-9B</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">Sampler:</span>
+                        <span class="recipe-value">DPM++ SDE Karras</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">Steps:</span>
+                        <span class="recipe-value">30</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">CFG:</span>
+                        <span class="recipe-value">6.5</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Card 4 -->
+            <div class="scene-card">
+                <div class="scene-title">Market Visit <span class="mood-badge mood-focused">Market energy</span></div>
+                <div class="scene-time">🕘 9:00 AM · Vegetable market</div>
+                
+                <div class="lighting-preview">
+                    <div class="lighting-key" style="background: linear-gradient(135deg, rgba(255,223,100,0.7), transparent);">
+                        <span class="lighting-label">KEY: Overhead 100%</span>
+                    </div>
+                </div>
+
+                <div class="scene-specs">
+                    <div class="spec-row">
+                        <span class="spec-label">Pose:</span>
+                        <span class="spec-value">Holding produce</span>
+                    </div>
+                    <div class="spec-row">
+                        <span class="spec-label">Expression:</span>
+                        <span class="spec-value">Curious, slight smile</span>
+                    </div>
+                    <div class="spec-row">
+                        <span class="spec-label">Wardrobe:</span>
+                        <span class="spec-value">Band tee, kaftan</span>
+                    </div>
+                </div>
+
+                <div class="recipe-box">
+                    <div class="recipe-row">
+                        <span class="recipe-label">Checkpoint:</span>
+                        <span class="recipe-value">SDXL-Juggernaut-9B</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">Sampler:</span>
+                        <span class="recipe-value">DPM++ SDE Karras</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">Steps:</span>
+                        <span class="recipe-value">30</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">CFG:</span>
+                        <span class="recipe-value">6.5</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Card 5 -->
+            <div class="scene-card">
+                <div class="scene-title">Evening Walk <span class="mood-badge mood-contemplative">Evening calm</span></div>
+                <div class="scene-time">🕖 6:30 PM · Campus path</div>
+                
+                <div class="lighting-preview">
+                    <div class="lighting-key" style="background: linear-gradient(135deg, rgba(255,205,100,0.6), transparent);">
+                        <span class="lighting-label">KEY: Street lamps</span>
+                    </div>
+                </div>
+
+                <div class="scene-specs">
+                    <div class="spec-row">
+                        <span class="spec-label">Pose:</span>
+                        <span class="spec-value">Walking, relaxed</span>
+                    </div>
+                    <div class="spec-row">
+                        <span class="spec-label">Expression:</span>
+                        <span class="spec-value">Contemplative, neutral</span>
+                    </div>
+                    <div class="spec-row">
+                        <span class="spec-label">Wardrobe:</span>
+                        <span class="spec-value">Band tee, kaftan</span>
+                    </div>
+                </div>
+
+                <div class="recipe-box">
+                    <div class="recipe-row">
+                        <span class="recipe-label">Checkpoint:</span>
+                        <span class="recipe-value">SDXL-Juggernaut-9B</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">Sampler:</span>
+                        <span class="recipe-value">DPM++ SDE Karras</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">Steps:</span>
+                        <span class="recipe-value">30</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">CFG:</span>
+                        <span class="recipe-value">6.5</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Card 6 -->
+            <div class="scene-card">
+                <div class="scene-title">Study Session <span class="mood-badge mood-contemplative">Late-night focus</span></div>
+                <div class="scene-time">🕛 11:00 PM · Dorm desk</div>
+                
+                <div class="lighting-preview">
+                    <div class="lighting-key" style="background: linear-gradient(135deg, rgba(255,150,100,0.6), transparent);">
+                        <span class="lighting-label">KEY: Desk lamp warm</span>
+                    </div>
+                </div>
+
+                <div class="scene-specs">
+                    <div class="spec-row">
+                        <span class="spec-label">Pose:</span>
+                        <span class="spec-value">Focused at notes</span>
+                    </div>
+                    <div class="spec-row">
+                        <span class="spec-label">Expression:</span>
+                        <span class="spec-value">Concentrated, pen-chewed</span>
+                    </div>
+                    <div class="spec-row">
+                        <span class="spec-label">Wardrobe:</span>
+                        <span class="spec-value">Band tee, kaftan removed</span>
+                    </div>
+                </div>
+
+                <div class="recipe-box">
+                    <div class="recipe-row">
+                        <span class="recipe-label">Checkpoint:</span>
+                        <span class="recipe-value">SDXL-Juggernaut-9B</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">Sampler:</span>
+                        <span class="recipe-value">DPM++ SDE Karras</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">Steps:</span>
+                        <span class="recipe-value">30</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">CFG:</span>
+                        <span class="recipe-value">6.5</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ZOYA KHAN -->
+    <div class="persona-section">
+        <div class="persona-header">
+            <h2>📚 Zoya Khan — Academic</h2>
+            <p>Age: 28 | Face: Long oval, high cheekbones | Skin: Fair olive | Hair: Black, centre-parted</p>
+            <p>Wardrobe: Ivory chikankari kurta, emerald dupatta, reading glasses | Camera: 70mm f2.2</p>
+        </div>
+
+        <div class="scene-grid">
+            <!-- Card 1 -->
+            <div class="scene-card">
+                <div class="scene-title">Courtyard Reading <span class="mood-badge mood-calm">Academic tranquility</span></div>
+                <div class="scene-time">🕔 5:00 PM · Courtyard under neem</div>
+                
+                <div class="lighting-preview">
+                    <div class="lighting-key" style="background: linear-gradient(135deg, rgba(255,223,100,0.6), transparent);">
+                        <span class="lighting-label">KEY: Courtyard shade</span>
+                    </div>
+                </div>
+
+                <div class="scene-specs">
+                    <div class="spec-row">
+                        <span class="spec-label">Pose:</span>
+                        <span class="spec-value">Sitting on stool</span>
+                    </div>
+                    <div class="spec-row">
+                        <span class="spec-label">Expression:</span>
+                        <span class="spec-value">Attentive, reading</span>
+                    </div>
+                    <div class="spec-row">
+                        <span class="spec-label">Wardrobe:</span>
+                        <span class="spec-value">Ivory kurta, emerald dupatta</span>
+                    </div>
+                </div>
+
+                <div class="recipe-box">
+                    <div class="recipe-row">
+                        <span class="recipe-label">Checkpoint:</span>
+                        <span class="recipe-value">SDXL-Juggernaut-9B</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">Sampler:</span>
+                        <span class="recipe-value">DPM++ SDE Karras</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">Steps:</span>
+                        <span class="recipe-value">30</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">CFG:</span>
+                        <span class="recipe-value">6.5</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Card 2 -->
+            <div class="scene-card">
+                <div class="scene-title">Calligraphy Practice <span class="mood-badge mood-focused">Creative focus</span></div>
+                <div class="scene-time">🕖 8:00 PM · Study room</div>
+                
+                <div class="lighting-preview">
+                    <div class="lighting-key" style="background: linear-gradient(135deg, rgba(255,150,100,0.6), transparent);">
+                        <span class="lighting-label">KEY: Desk lamp warm</span>
+                    </div>
+                </div>
+
+                <div class="scene-specs">
+                    <div class="spec-row">
+                        <span class="spec-label">Pose:</span>
+                        <span class="spec-value">Writing at desk</span>
+                    </div>
+                    <div class="spec-row">
+                        <span class="spec-label">Expression:</span>
+                        <span class="spec-value">Concentrated</span>
+                    </div>
+                    <div class="spec-row">
+                        <span class="spec-label">Wardrobe:</span>
+                        <span class="spec-value">Ivory kurta, emerald dupatta</span>
+                    </div>
+                </div>
+
+                <div class="recipe-box">
+                    <div class="recipe-row">
+                        <span class="recipe-label">Checkpoint:</span>
+                        <span class="recipe-value">SDXL-Juggernaut-9B</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">Sampler:</span>
+                        <span class="recipe-value">DPM++ SDE Karras</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">Steps:</span>
+                        <span class="recipe-value">30</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">CFG:</span>
+                        <span class="recipe-value">6.5</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Card 3 -->
+            <div class="scene-card">
+                <div class="scene-title">Lecture Break <span class="mood-badge mood-calm">Academic rhythm</span></div>
+                <div class="scene-time">🕙 12:30 PM · Lecture hall</div>
+                
+                <div class="lighting-preview">
+                    <div class="lighting-key" style="background: linear-gradient(135deg, rgba(255,223,100,0.7), transparent);">
+                        <span class="lighting-label">KEY: Overhead even</span>
+                    </div>
+                </div>
+
+                <div class="scene-specs">
+                    <div class="spec-row">
+                        <span class="spec-label">Pose:</span>
+                        <span class="spec-value">Standing in hall</span>
+                    </div>
+                    <div class="spec-row">
+                        <span class="spec-label">Expression:</span>
+                        <span class="spec-value">Attentive, neutral</span>
+                    </div>
+                    <div class="spec-row">
+                        <span class="spec-label">Wardrobe:</span>
+                        <span class="spec-value">Ivory kurta, emerald dupatta</span>
+                    </div>
+                </div>
+
+                <div class="recipe-box">
+                    <div class="recipe-row">
+                        <span class="recipe-label">Checkpoint:</span>
+                        <span class="recipe-value">SDXL-Juggernaut-9B</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">Sampler:</span>
+                        <span class="recipe-value">DPM++ SDE Karras</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">Steps:</span>
+                        <span class="recipe-value">30</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">CFG:</span>
+                        <span class="recipe-value">6.5</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Card 4 -->
+            <div class="scene-card">
+                <div class="scene-title">Teacup Still Life <span class="mood-badge mood-calm">Domestic stillness</span></div>
+                <div class="scene-time">🕓 4:00 PM · Courtyard</div>
+                
+                <div class="lighting-preview">
+                    <div class="lighting-key" style="background: linear-gradient(135deg, rgba(255,223,100,0.7), transparent);">
+                        <span class="lighting-label">KEY: Courtyard window</span>
+                    </div>
+                </div>
+
+                <div class="scene-specs">
+                    <div class="spec-row">
+                        <span class="spec-label">Pose:</span>
+                        <span class="spec-value">Holding teacup</span>
+                    </div>
+                    <div class="spec-row">
+                        <span class="spec-label">Expression:</span>
+                        <span class="spec-value">Content, soft smile</span>
+                    </div>
+                    <div class="spec-row">
+                        <span class="spec-label">Wardrobe:</span>
+                        <span class="spec-value">Ivory kurta, emerald dupatta</span>
+                    </div>
+                </div>
+
+                <div class="recipe-box">
+                    <div class="recipe-row">
+                        <span class="recipe-label">Checkpoint:</span>
+                        <span class="recipe-value">SDXL-Juggernaut-9B</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">Sampler:</span>
+                        <span class="recipe-value">DPM++ SDE Karras</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">Steps:</span>
+                        <span class="recipe-value">30</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">CFG:</span>
+                        <span class="recipe-value">6.5</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Card 5 -->
+            <div class="scene-card">
+                <div class="scene-title">Evening Reflection <span class="mood-badge mood-contemplative">Evening reflection</span></div>
+                <div class="scene-time">🕖 7:30 PM · Courtyard dusk</div>
+                
+                <div class="lighting-preview">
+                    <div class="lighting-key" style="background: linear-gradient(135deg, rgba(255,150,100,0.5), transparent);">
+                        <span class="lighting-label">KEY: Setting sun</span>
+                    </div>
+                </div>
+
+                <div class="scene-specs">
+                    <div class="spec-row">
+                        <span class="spec-label">Pose:</span>
+                        <span class="spec-value">Standing, looking at tree</span>
+                    </div>
+                    <div class="spec-row">
+                        <span class="spec-label">Expression:</span>
+                        <span class="spec-value">Reflective</span>
+                    </div>
+                    <div class="spec-row">
+                        <span class="spec-label">Wardrobe:</span>
+                        <span class="spec-value">Ivory kurta, emerald dupatta</span>
+                    </div>
+                </div>
+
+                <div class="recipe-box">
+                    <div class="recipe-row">
+                        <span class="recipe-label">Checkpoint:</span>
+                        <span class="recipe-value">SDXL-Juggernaut-9B</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">Sampler:</span>
+                        <span class="recipe-value">DPM++ SDE Karras</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">Steps:</span>
+                        <span class="recipe-value">30</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">CFG:</span>
+                        <span class="recipe-value">6.5</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Card 6 -->
+            <div class="scene-card">
+                <div class="scene-title">Morning Calligraphy <span class="mood-badge mood-calm">Morning discipline</span></div>
+                <div class="scene-time">🌅 7:30 AM · Study room</div>
+                
+                <div class="lighting-preview">
+                    <div class="lighting-key" style="background: linear-gradient(135deg, rgba(255,223,100,0.7), transparent);">
+                        <span class="lighting-label">KEY: Window soft</span>
+                    </div>
+                </div>
+
+                <div class="scene-specs">
+                    <div class="spec-row">
+                        <span class="spec-label">Pose:</span>
+                        <span class="spec-value">Writing at desk</span>
+                    </div>
+                    <div class="spec-row">
+                        <span class="spec-label">Expression:</span>
+                        <span class="spec-value">Peaceful</span>
+                    </div>
+                    <div class="spec-row">
+                        <span class="spec-label">Wardrobe:</span>
+                        <span class="spec-value">Ivory kurta, emerald dupatta</span>
+                    </div>
+                </div>
+
+                <div class="recipe-box">
+                    <div class="recipe-row">
+                        <span class="recipe-label">Checkpoint:</span>
+                        <span class="recipe-value">SDXL-Juggernaut-9B</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">Sampler:</span>
+                        <span class="recipe-value">DPM++ SDE Karras</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">Steps:</span>
+                        <span class="recipe-value">30</span>
+                    </div>
+                    <div class="recipe-row">
+                        <span class="recipe-label">CFG:</span>
+                        <span class="recipe-value">6.5</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="ai-tells">
+        <h3>🛡️ AI Tells Avoidance Checklist</h3>
+        <ul>
+            <li><strong>Hands:</strong> Render all cards with consistent hand rendering (no cropping at wrist). Use hires fix to sharpen hand details. Verify finger count and joint articulation.</li>
+            <li><strong>Teeth:</strong> Limit mouth expressions to: slight smile, neutral, or speaking mid-sentence. Avoid wide smiles that show teeth unless specifically required.</li>
+            <li><strong>Eyes:</strong> Verify catchlights match light source direction. Ensure eye whites are present (no "red eye" unless intended). Check pupil shape and iris detail for naturalness.</li>
+            <li><strong>Hair:</strong> Air-dried texture visible on Meera. Hair tucked behind ears with natural strands. Avoid cartoonish or plastic-looking hair.</li>
+            <li><strong>Fabric Physics:</strong> Kaftan draped naturally, not stiff. Band tee shows natural wrinkles from movement. Rolled sleeves show fabric fold continuity.</li>
+            <li><strong>Background Coherence:</strong> Library books are legible (titles, spines). Art studio has tools and supplies. Coffee shop has café atmosphere (not generic). Market has produce and signage.</li>
+            <li><strong>Watermark Artifacts:</strong> No repeating patterns that look like watermarks. Verify no grid or tiled patterns in hair or skin.</li>
+        </ul>
+    </div>
+
+    <div class="qc-rubric">
+        <h3>📊 QC Rubric</h3>
+        <table>
+            <thead>
+                <tr>
+                    <th>Score (max cosine vs reference)</th>
+                    <th>Verdict</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>≥ 0.62</td>
+                    <td><span style="color: var(--green);">ACCEPT</span></td>
+                    <td>Proceed to labelling → draft → approval queue</td>
+                </tr>
+                <tr>
+                    <td>&lt; 0.62</td>
+                    <td><span style="color: var(--red);">REJECT</span></td>
+                    <td>Retry with next seed (bounded), then reject</td>
+                </tr>
+            </tbody>
+        </table>
+        <p style="margin-top: 15px; color: var(--muted);">
+            <strong>Disclosure Label:</strong> "🤖 AI-generated character — fictional, openly labeled." | 
+            <strong>Placement:</strong> Bottom-right corner | 
+            <strong>Size:</strong> 60x40 pixels (minimum legible) | 
+            <strong>Opacity:</strong> 90%
+        </p>
+    </div>
+
+    <div class="footer">
+        <p><strong>Generated by @writer</strong> · Task: <strong>ST-7</strong> · Photorealistic scene planning</p>
+        <p style="font-size: 0.85em;">
+            All prompts preserve disclosure/labeling and contain no real-person references.
+            Consistency threshold: 0.62 | Render recipes: SDXL-Juggernaut-9B with IP-Adapter face anchor
+        </p>
+    </div>
+</body>
+</html>
