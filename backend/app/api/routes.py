@@ -248,9 +248,7 @@ def revoke_credential(slug: str):
             raise HTTPException(404, "persona not found")
         try:
             cred = cred_svc.revoke(session, persona.id, actor="user")
-            from ..audit import append_audit
-            append_audit(session, actor="user", action="credential_revoke", subject_type="account_credential",
-                         subject_id=cred.id, payload={})
+            session.commit()
             return {"revoked": True, "id": cred.id}
         except cred_svc.CredentialError as exc:
             raise HTTPException(400, str(exc))
