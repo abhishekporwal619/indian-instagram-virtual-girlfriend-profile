@@ -22,7 +22,7 @@ from ..models import (APPROVAL_STATUS, CONTENT_STATUS, PERSONA_STATUS, ApprovalQ
 from .consistency import (EmbeddingError, ReferenceNotFound, get_embedder, phash_hamming,
                           phash_of, score_against_reference)
 from .image_client import ImageClient, ImageError
-from .labeling import burn_label
+from .labeling import burn_label, sidecar_path_for
 from .photo_realism import negatives as photorealism_negatives
 from .photo_realism import positives as photorealism_positives
 from .safety import SafetyVerdict, check as safety_check
@@ -232,11 +232,24 @@ class ContentService:
             if (PROJECT_ROOT / r).exists()]
         attempt = 0
         last_score = 0.0
-        payload_path = ""
         seed = 0
         model_hash = ""
         raw = Path(".")
         pos = ""
+
+        # Audit-chain finding #2: every score/safety audit row must carry a resolvable
+        # subject_id. Create the item as a draft placeholder *before* the retry loop and fill
+        # in its final status/payload/provenance afterwards. It lives in the caller's
+        # transaction, so a pipeline failure rolls the placeholder back with everything else.
+        item = ContentItem(
+            persona_id=persona.id, kind="image", status="draft",
+            caption="", disclosure=True, disclosure_label_path="",
+            seed=0, full_prompt="", model_hash="",
+            consistency_score=None, dedupe_phash="", c2pa_path="",
+        )
+        session.add(item)
+        session.flush()
+        subject_id = item.id
 
         while attempt <= s.max_retries:
             seed = _seed_for(kit, attempt, salt=prompt or "")
@@ -277,7 +290,7 @@ class ContentService:
             # Every render gets a safety row, passing or not: H5 compliance must be provable
             # from the audit trail rather than inferred from the absence of a rejection.
             append_audit(session, actor=actor, action="safety", subject_type="content_item",
-                         subject_id="",
+                         subject_id=subject_id,
                          payload={"seed": seed, "p_nsfw": round(verdict.nsfw_prob, 6),
                                   "threshold": verdict.threshold},
                          detail={"retry": attempt, "verdict": reason, "error": verdict.error})
@@ -300,7 +313,7 @@ class ContentService:
                     # other below-threshold render rather than crashing the pipeline.
                     last_score = 0.0
                     append_audit(session, actor=actor, action="score",
-                                 subject_type="content_item", subject_id="",
+                                 subject_type="content_item", subject_id=subject_id,
                                  payload={"seed": seed, "score": 0.0,
                                           "threshold": s.consistency_threshold},
                                  detail={"retry": attempt, "verdict": "no_face",
@@ -314,7 +327,7 @@ class ContentService:
             if last_score >= s.consistency_threshold:
                 break
             append_audit(session, actor=actor, action="score", subject_type="content_item",
-                         subject_id="", payload={"seed": seed, "score": last_score,
+                         subject_id=subject_id, payload={"seed": seed, "score": last_score,
                                                  "threshold": s.consistency_threshold},
                          detail={"retry": attempt, "verdict": "below-threshold"})
             attempt += 1
@@ -323,21 +336,24 @@ class ContentService:
         out = s.assets_dir / "personas" / persona.slug / "generated" / f"{persona.slug}_{seed}_labeled.png"
         burn_label(raw, out, persona=persona.slug, seed=seed, model_hash=model_hash)
 
-        item = ContentItem(
-            persona_id=persona.id, kind="image",
-            status="draft" if passed else "rejected",
-            payload_path=str(out.relative_to(s.assets_dir.parent)),
-            caption="", disclosure=True, disclosure_label_path=str(out.relative_to(s.assets_dir.parent)),
-            seed=seed, full_prompt=pos, model_hash=model_hash,
-            consistency_score=last_score, dedupe_phash=phash_of(out),
-        )
+        # Audit-chain finding #3: record the C2PA-style sidecar manifest on the item.
+        sidecar = sidecar_path_for(out)
+        item.status = "draft" if passed else "rejected"
+        item.payload_path = str(out.relative_to(s.assets_dir.parent))
+        item.disclosure_label_path = str(out.relative_to(s.assets_dir.parent))
+        item.c2pa_path = str(sidecar.relative_to(s.assets_dir.parent))
+        item.seed = seed
+        item.full_prompt = pos
+        item.model_hash = model_hash
+        item.consistency_score = last_score
+        item.dedupe_phash = phash_of(out)
         session.add(item)
-        session.flush()
         append_audit(session, actor=actor, action="generate", subject_type="content_item",
                      subject_id=item.id, payload={"seed": seed, "score": last_score,
                                                  "prompt": pos, "model_hash": model_hash})
         append_audit(session, actor=actor, action="label", subject_type="content_item",
-                     subject_id=item.id, payload={"label": "AI-GENERATED", "path": item.payload_path})
+                     subject_id=item.id, payload={"label": "AI-GENERATED", "path": item.payload_path,
+                                                "c2pa_path": item.c2pa_path})
         if not passed:
             append_audit(session, actor=actor, action="reject", subject_type="content_item",
                          subject_id=item.id, payload={"reason": "consistency_below_threshold",

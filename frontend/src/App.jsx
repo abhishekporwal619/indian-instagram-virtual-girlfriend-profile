@@ -15,6 +15,15 @@ function Score({ value, threshold }) {
   );
 }
 
+function Thumb({ path, alt = "", width = 64 }) {
+  const [missing, setMissing] = useState(false);
+  if (!path || missing) return <span className="tag red">file missing</span>;
+  return (
+    <img className="thumb" style={{ width }} src={assetUrl(path)} alt={alt}
+         onError={() => setMissing(true)} />
+  );
+}
+
 function Toast({ message, onClose }) {
   useEffect(() => {
     if (!message) return;
@@ -340,7 +349,7 @@ export default function App() {
                           onChange={(e) => handleSelect(q.content_item_id, e.target.checked)} /></td>
                     <td>
                       {q.payload_path && q.kind === "image" ? (
-                        <img className="thumb" style={{ width: 64 }} src={assetUrl(q.payload_path)} alt="" />
+                        <Thumb path={q.payload_path} width={64} />
                       ) : null}
                     </td>
                     <td className="small">{q.persona_slug || "—"}</td>
@@ -453,7 +462,7 @@ export default function App() {
               </div>
               <div>
                 <div className="sub">Candidate</div>
-                <img src={assetUrl(selected.payload_path)} alt="candidate" />
+                <Thumb path={selected.payload_path} width={256} alt="candidate" />
                 <p><Score value={selected.consistency_score} threshold={scoreThreshold} /></p>
               </div>
             </div>

@@ -45,6 +45,7 @@ content_svc = ContentService()
 async def lifespan(app: FastAPI):
     init_db()
     seed_personas()
+    log_provenance_issues()
     worker.start()
     scheduler.start()
     log.info("studio backend up (dry_run=%s, video=%s)",
@@ -90,6 +91,25 @@ def seed_personas() -> None:
 
 
 # ----------------------------------------------------------------------------- meta
+def log_provenance_issues() -> None:
+    """Startup check (audit-chain finding #4): surface dangling payload paths.
+
+    Dangling rows are audit history and are never deleted here — they are reported so the
+    dashboard can show a "file missing" state instead of a broken image.
+    """
+    from .services.provenance import provenance_report
+
+    with Session(_engine()) as session:
+        report = provenance_report(session)
+    if report["dangling_count"]:
+        log.warning("provenance: %d content item(s) point at a missing payload file: %s",
+                    report["dangling_count"],
+                    ", ".join(d["payload_path"] for d in report["dangling_payloads"]))
+    if report["missing_c2pa_path"]:
+        log.warning("provenance: %d image item(s) have no c2pa_path "
+                    "(run -m app.services.provenance --backfill)", report["missing_c2pa_path"])
+
+
 @app.get("/health")
 def health():
     return {
@@ -224,7 +244,7 @@ def _content_out(i: ContentItem) -> dict:
         "caption": i.caption, "consistency_score": i.consistency_score,
         "disclosure": i.disclosure, "payload_path": i.payload_path, "seed": i.seed,
         "model_hash": i.model_hash, "created_at": i.created_at.isoformat(),
-        "published_as": i.published_as,
+        "published_as": i.published_as, "c2pa_path": i.c2pa_path,
     }
 
 
@@ -371,6 +391,15 @@ def audit_verify():
     with Session(_engine()) as session:
         ok, count, bad = verify_chain(session)
         return {"ok": ok, "rows": count, "first_bad_id": bad}
+
+
+@app.get("/provenance")
+def provenance():
+    """Dangling payload paths + image items still missing a c2pa sidecar path."""
+    from .services.provenance import provenance_report
+
+    with Session(_engine()) as session:
+        return provenance_report(session)
 
 
 # ----------------------------------------------------------------------------- metrics

@@ -115,8 +115,14 @@ def _png_text(meta: dict):
     return info
 
 
+def sidecar_path_for(image_path: str | Path) -> Path:
+    """The ``.c2pa.json`` manifest that accompanies an image (single source of truth)."""
+    p = Path(image_path)
+    return p.with_suffix(p.suffix + ".c2pa.json")
+
+
 def _write_sidecar(image_path: Path, meta: dict) -> Path:
-    sidecar = image_path.with_suffix(image_path.suffix + ".c2pa.json")
+    sidecar = sidecar_path_for(image_path)
     manifest = {
         "spec": "C2PA-style sidecar (unsigned)",
         "assertions": [
