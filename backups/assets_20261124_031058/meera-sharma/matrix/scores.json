@@ -1,0 +1,129 @@
+{
+  "persona": "meera-sharma",
+  "shots": 12,
+  "passed": 12,
+  "threshold": 0.62,
+  "matrix_pass": true,
+  "scores": [
+    {
+      "shot": "shot_01.png",
+      "pose": "front-facing",
+      "lighting": "soft window light",
+      "outfit": "wardrobe A (kit)",
+      "location": "kitchen table",
+      "score": 0.9708,
+      "threshold": 0.62,
+      "verdict": "pass"
+    },
+    {
+      "shot": "shot_02.png",
+      "pose": "front-facing",
+      "lighting": "soft window light",
+      "outfit": "wardrobe B (kit alternate)",
+      "location": "courtyard",
+      "score": 0.791,
+      "threshold": 0.62,
+      "verdict": "pass"
+    },
+    {
+      "shot": "shot_03.png",
+      "pose": "front-facing",
+      "lighting": "courtyard shade, warm bounce",
+      "outfit": "wardrobe A (kit)",
+      "location": "market / caf\u00e9",
+      "score": 0.9889,
+      "threshold": 0.62,
+      "verdict": "pass"
+    },
+    {
+      "shot": "shot_04.png",
+      "pose": "front-facing",
+      "lighting": "courtyard shade, warm bounce",
+      "outfit": "wardrobe B (kit alternate)",
+      "location": "kitchen table",
+      "score": 0.7387,
+      "threshold": 0.62,
+      "verdict": "pass"
+    },
+    {
+      "shot": "shot_05.png",
+      "pose": "three-quarter",
+      "lighting": "soft window light",
+      "outfit": "wardrobe A (kit)",
+      "location": "courtyard",
+      "score": 0.7159,
+      "threshold": 0.62,
+      "verdict": "pass"
+    },
+    {
+      "shot": "shot_06.png",
+      "pose": "three-quarter",
+      "lighting": "soft window light",
+      "outfit": "wardrobe B (kit alternate)",
+      "location": "market / caf\u00e9",
+      "score": 0.755,
+      "threshold": 0.62,
+      "verdict": "pass"
+    },
+    {
+      "shot": "shot_07.png",
+      "pose": "three-quarter",
+      "lighting": "courtyard shade, warm bounce",
+      "outfit": "wardrobe A (kit)",
+      "location": "kitchen table",
+      "score": 0.6657,
+      "threshold": 0.62,
+      "verdict": "pass"
+    },
+    {
+      "shot": "shot_08.png",
+      "pose": "three-quarter",
+      "lighting": "courtyard shade, warm bounce",
+      "outfit": "wardrobe B (kit alternate)",
+      "location": "courtyard",
+      "score": 0.7041,
+      "threshold": 0.62,
+      "verdict": "pass"
+    },
+    {
+      "shot": "shot_09.png",
+      "pose": "profile",
+      "lighting": "soft window light",
+      "outfit": "wardrobe A (kit)",
+      "location": "market / caf\u00e9",
+      "score": 0.6941,
+      "threshold": 0.62,
+      "verdict": "pass"
+    },
+    {
+      "shot": "shot_10.png",
+      "pose": "profile",
+      "lighting": "soft window light",
+      "outfit": "wardrobe B (kit alternate)",
+      "location": "kitchen table",
+      "score": 0.7554,
+      "threshold": 0.62,
+      "verdict": "pass"
+    },
+    {
+      "shot": "shot_11.png",
+      "pose": "profile",
+      "lighting": "courtyard shade, warm bounce",
+      "outfit": "wardrobe A (kit)",
+      "location": "courtyard",
+      "score": 0.7024,
+      "threshold": 0.62,
+      "verdict": "pass"
+    },
+    {
+      "shot": "shot_12.png",
+      "pose": "profile",
+      "lighting": "courtyard shade, warm bounce",
+      "outfit": "wardrobe B (kit alternate)",
+      "location": "market / caf\u00e9",
+      "score": 0.7625,
+      "threshold": 0.62,
+      "verdict": "pass"
+    }
+  ]
+}

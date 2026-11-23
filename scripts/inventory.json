@@ -13,11 +13,11 @@
   },
   "ram": {
     "total_gb": 31.8,
-    "avail_gb": 16.1
+    "avail_gb": 5.7
   },
   "disk_c": {
     "total_gb": 930.4,
-    "free_gb": 243.6
+    "free_gb": 238.0
   },
   "python": "3.12.3 (C:\\HERMES\\indian-instagram-virtual-girlfriend-profile\\.venv\\Scripts\\python.exe)",
   "node": "v24.19.0",
@@ -27,7 +27,7 @@
   "gpu": {
     "name": "NVIDIA GeForce RTX 4070 SUPER",
     "vram_total_mib": "12282",
-    "vram_free_mib": "3766",
+    "vram_free_mib": "580",
     "driver": "621.14"
   },
   "torch": "not importable: No module named 'torch'"
