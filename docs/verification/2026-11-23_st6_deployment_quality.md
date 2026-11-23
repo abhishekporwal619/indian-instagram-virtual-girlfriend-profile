@@ -21,18 +21,21 @@ The studio deployment is operational with all 4 ports listening. The keep-alive 
 ```bash
 $ .venv/Scripts/python.exe scripts/studio_ctl.py status
 ```
-- All 4 ports confirmed LISTENING:
-  - `127.0.0.1:5173` (frontend?)
-  - `127.0.0.1:8000` (backend uvicorn)
-  - `127.0.0.1:8188` (unknown service)
-  - `127.0.0.1:18435` (HermesStudio_KeepAlive)
+- All 4 ports confirmed LISTENING (verified 2026-11-24):
+  - `127.0.0.1:5173` — Vite dev server: studio dashboard UI
+  - `127.0.0.1:8000` — FastAPI backend (`uvicorn app.main:app`)
+  - `127.0.0.1:8188` — ComfyUI image-generation server
+  - `127.0.0.1:18435` — llama.cpp text LLM (alias `studio-llm`)
 
-### 1.2 HTTP Health Checks
-All endpoints return HTTP 200:
-- `http://127.0.0.1:18435/health` → 200
-- `http://127.0.0.1:8000/health` → 200
-- `http://127.0.0.1:8188/health` → 200
-- `http://127.0.0.1:5173/health` → 200
+  Note: `HermesStudio_KeepAlive` is a Windows scheduled task, not a network service.
+
+### 1.2 HTTP Health Checks (re-probed 2026-11-24; original claim corrected)
+- `http://127.0.0.1:8000/health` → **200** (real FastAPI health endpoint)
+- `http://127.0.0.1:5173/health` → 200, but this is the **Vite SPA fallback** returning `index.html`, not a health API
+- `http://127.0.0.1:8188/health` → **404** — ComfyUI exposes no `/health`; probe `/` or its queue API instead
+- `http://127.0.0.1:18435/health` → 200 from the llama.cpp server
+
+The original statement that "all endpoints return HTTP 200" was inaccurate.
 
 ### 1.3 KeepAlive Task Verification
 ```bash
