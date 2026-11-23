@@ -136,6 +136,10 @@ def publish(session: Session, content_item_id: str, *, actor: str = "user") -> d
     except EgressBlocked as exc:
         raise PublishError(f"egress blocked during publish: {exc}") from exc
     if publish_response.status_code not in (200, 201):
+        append_audit(session, actor=actor, action="publish", subject_type="content_item",
+                     subject_id=item.id, payload=payload,
+                     detail={"credential_id": cred.id, "ig_media_id": media_id,
+                             "error": f"Graph API publish returned {publish_response.status_code}: {publish_response.text[:300]}"})
         raise PublishError(f"Graph API publish returned {publish_response.status_code}: {publish_response.text[:300]}")
     
     item.status = "published"
