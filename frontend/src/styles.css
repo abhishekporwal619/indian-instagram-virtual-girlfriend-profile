@@ -41,7 +41,7 @@
   --panel-2: rgba(255, 255, 255, 0.5);
   --border: rgba(200, 210, 220, 0.4);
   --text: #1a202c;
-  --muted: #4a5568;
+  --muted: #2d3748;
   --accent: #63b3ed;
   --accent-soft: rgba(99, 179, 237, 0.2);
   --ok: #48bb78;
@@ -287,4 +287,33 @@ th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: upp
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+/* Glass mode: real glassmorphism — gradient backdrop + blurred translucent surfaces */
+:root[data-theme="glass"] body {
+  background: linear-gradient(135deg, #4f6bed 0%, #7b5cd6 45%, #2fb3a8 100%) fixed;
+}
+:root[data-theme="glass"] header.top {
+  background: rgba(255, 255, 255, 0.35);
+  backdrop-filter: blur(16px) saturate(150%);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+}
+:root[data-theme="glass"] .card,
+:root[data-theme="glass"] .theme-switcher,
+:root[data-theme="glass"] .theme-dropdown,
+:root[data-theme="glass"] .badge,
+:root[data-theme="glass"] .modal,
+:root[data-theme="glass"] .tag {
+  background: rgba(255, 255, 255, 0.55);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  border-color: rgba(255, 255, 255, 0.6);
+}
+:root[data-theme="glass"] input,
+:root[data-theme="glass"] select,
+:root[data-theme="glass"] textarea {
+  background: rgba(255, 255, 255, 0.6);
+}
+:root[data-theme="glass"] nav.tabs { border-bottom-color: rgba(255, 255, 255, 0.35); }
+:root[data-theme="glass"] nav.tabs button { color: rgba(26, 32, 44, 0.82); }
+:root[data-theme="glass"] nav.tabs button.active { color: #1a202c; }
 

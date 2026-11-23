@@ -9,16 +9,15 @@ const THEME_PREFERENCE_KEY = "studio_theme";
 function initTheme() {
   let theme = "day";
 
-  // Check localStorage first
   const savedTheme = localStorage.getItem(THEME_PREFERENCE_KEY);
+  const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
+
+  // Check localStorage first
   if (savedTheme && ["day", "night", "glass"].includes(savedTheme)) {
     theme = savedTheme;
-  } else {
+  } else if (mediaQuery.matches) {
     // Respect prefers-color-scheme on first load, but default to day
-    const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
-    if (mediaQuery.matches) {
-      theme = "night";
-    }
+    theme = "night";
   }
 
   // Set theme on document
