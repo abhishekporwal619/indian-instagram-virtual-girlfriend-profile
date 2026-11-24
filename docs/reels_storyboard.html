@@ -1,0 +1,871 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Interconnected Reels Storyboard</title>
+  <link rel="stylesheet" href="../frontend/src/styles.css">
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+      background: var(--theme-background);
+      color: var(--theme-text);
+      padding: 2rem;
+      min-height: 100vh;
+    }
+    
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 2rem;
+      padding: 1rem;
+      background: var(--theme-card);
+      border-radius: 8px;
+      box-shadow: var(--shadow-sm);
+    }
+    
+    .header h1 {
+      font-size: 1.5rem;
+      font-weight: 600;
+    }
+    
+    .theme-switcher {
+      display: flex;
+      gap: 0.5rem;
+    }
+    
+    .theme-btn {
+      padding: 0.5rem 1rem;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 0.875rem;
+      transition: all 0.3s ease;
+    }
+    
+    .theme-btn:hover {
+      transform: translateY(-2px);
+      box-shadow: var(--shadow-md);
+    }
+    
+    .theme-btn.active {
+      font-weight: 600;
+    }
+    
+    .theme-btn.day {
+      background: #f0f0f0;
+      color: #333;
+    }
+    
+    .theme-btn.night {
+      background: #1a1a2e;
+      color: #fff;
+    }
+    
+    .theme-btn.glass {
+      background: rgba(255, 255, 255, 0.1);
+      color: #fff;
+      backdrop-filter: blur(10px);
+    }
+    
+    .episode-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+      gap: 1.5rem;
+      margin-bottom: 2rem;
+    }
+    
+    .episode-card {
+      background: var(--theme-card);
+      border-radius: 8px;
+      padding: 1.5rem;
+      box-shadow: var(--shadow-sm);
+      transition: all 0.3s ease;
+      cursor: pointer;
+      border-left: 4px solid var(--theme-accent);
+    }
+    
+    .episode-card:hover {
+      transform: translateY(-4px);
+      box-shadow: var(--shadow-lg);
+    }
+    
+    .episode-card.ananya {
+      border-left-color: #e91e63;
+    }
+    
+    .episode-card.meera {
+      border-left-color: #9c27b0;
+    }
+    
+    .episode-card.zoya {
+      border-left-color: #ff9800;
+    }
+    
+    .episode-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      margin-bottom: 0.5rem;
+    }
+    
+    .episode-title {
+      font-weight: 600;
+      font-size: 1.125rem;
+    }
+    
+    .episode-persona {
+      font-size: 0.75rem;
+      padding: 0.25rem 0.5rem;
+      border-radius: 4px;
+      text-transform: uppercase;
+      font-weight: 600;
+    }
+    
+    .episode-persona.ananya {
+      background: rgba(233, 30, 99, 0.1);
+      color: #e91e63;
+    }
+    
+    .episode-persona.meera {
+      background: rgba(156, 39, 176, 0.1);
+      color: #9c27b0;
+    }
+    
+    .episode-persona.zoya {
+      background: rgba(255, 152, 0, 0.1);
+      color: #ff9800;
+    }
+    
+    .episode-meta {
+      font-size: 0.75rem;
+      color: var(--theme-secondary);
+      margin-bottom: 1rem;
+    }
+    
+    .episode-visual {
+      height: 150px;
+      background: var(--theme-background);
+      border-radius: 4px;
+      margin-bottom: 1rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 3rem;
+    }
+    
+    .episode-details {
+      font-size: 0.875rem;
+      line-height: 1.5;
+    }
+    
+    .link-indicator {
+      font-size: 0.75rem;
+      padding: 0.25rem 0.5rem;
+      background: var(--theme-accent);
+      color: #fff;
+      border-radius: 4px;
+      display: inline-block;
+      margin-top: 0.5rem;
+    }
+    
+    .link-indicator.to {
+      background: var(--theme-success);
+    }
+    
+    .link-indicator.from {
+      background: var(--theme-info);
+    }
+    
+    .continuity-panel {
+      background: var(--theme-card);
+      border-radius: 8px;
+      padding: 1.5rem;
+      margin-bottom: 2rem;
+      box-shadow: var(--shadow-sm);
+    }
+    
+    .continuity-panel h2 {
+      margin-bottom: 1rem;
+      font-size: 1.25rem;
+    }
+    
+    .continuity-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 0.5rem 0;
+      border-bottom: 1px solid var(--theme-border);
+    }
+    
+    .continuity-row:last-child {
+      border-bottom: none;
+    }
+    
+    .continuity-label {
+      font-weight: 500;
+    }
+    
+    .continuity-value {
+      font-family: monospace;
+      font-size: 0.875rem;
+    }
+    
+    .link-map {
+      background: var(--theme-card);
+      border-radius: 8px;
+      padding: 1.5rem;
+      box-shadow: var(--shadow-sm);
+    }
+    
+    .link-map h2 {
+      margin-bottom: 1rem;
+      font-size: 1.25rem;
+    }
+    
+    .link-diagram {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 1rem;
+    }
+    
+    .link-node {
+      background: var(--theme-background);
+      border-radius: 8px;
+      padding: 1rem;
+      text-align: center;
+      font-weight: 600;
+      font-size: 0.875rem;
+      border: 2px solid var(--theme-border);
+    }
+    
+    .link-arrow {
+      text-align: center;
+      font-size: 1.5rem;
+      color: var(--theme-accent);
+    }
+    
+    .legend {
+      background: var(--theme-card);
+      border-radius: 8px;
+      padding: 1.5rem;
+      margin-bottom: 2rem;
+      box-shadow: var(--shadow-sm);
+    }
+    
+    .legend h2 {
+      margin-bottom: 1rem;
+      font-size: 1.25rem;
+    }
+    
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      margin-bottom: 0.5rem;
+      font-size: 0.875rem;
+    }
+    
+    .legend-color {
+      width: 20px;
+      height: 20px;
+      border-radius: 4px;
+    }
+    
+    .modal {
+      display: none;
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: rgba(0, 0, 0, 0.7);
+      z-index: 1000;
+      align-items: center;
+      justify-content: center;
+    }
+    
+    .modal.active {
+      display: flex;
+    }
+    
+    .modal-content {
+      background: var(--theme-card);
+      padding: 2rem;
+      border-radius: 8px;
+      max-width: 800px;
+      max-height: 90vh;
+      overflow-y: auto;
+    }
+    
+    .close-modal {
+      float: right;
+      background: none;
+      border: none;
+      font-size: 1.5rem;
+      cursor: pointer;
+    }
+    
+    .beat-sheet {
+      font-size: 0.875rem;
+      line-height: 1.6;
+    }
+    
+    .beat-row {
+      padding: 0.5rem 0;
+      border-bottom: 1px solid var(--theme-border);
+    }
+    
+    @media (max-width: 768px) {
+      .episode-grid {
+        grid-template-columns: 1fr;
+      }
+      
+      .link-diagram {
+        grid-template-columns: 1fr;
+      }
+      
+      .link-arrow {
+        display: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1>🎬 Interconnected Reels Storyboard</h1>
+    <div class="theme-switcher">
+      <button class="theme-btn day active" onclick="setTheme('day')">☀️ Day</button>
+      <button class="theme-btn night" onclick="setTheme('night')">🌙 Night</button>
+      <button class="theme-btn glass" onclick="setTheme('glass')">🏺 Glass</button>
+    </div>
+  </div>
+  
+  <div class="legend">
+    <h2>📚 Legend</h2>
+    <div class="legend-item">
+      <div class="legend-color" style="background: #e91e63;"></div>
+      <span>Ananya Iyer Episodes</span>
+    </div>
+    <div class="legend-item">
+      <div class="legend-color" style="background: #9c27b0;"></div>
+      <span>Meera Sharma Episodes</span>
+    </div>
+    <div class="legend-item">
+      <div class="legend-color" style="background: #ff9800;"></div>
+      <span>Zoya Khan Episodes</span>
+    </div>
+    <div class="legend-item">
+      <div class="legend-color" style="background: #4caf50;"></div>
+      <span>→ To Episode (linked from)</span>
+    </div>
+    <div class="legend-item">
+      <div class="legend-color" style="background: #2196f3;"></div>
+      <span>← From Episode (linked to)</span>
+    </div>
+  </div>
+  
+  <div class="continuity-panel">
+    <h2>🎯 Continuity Bible</h2>
+    <div class="continuity-row">
+      <span class="continuity-label">Master Timeline</span>
+      <span class="continuity-value">18 episodes total (6 per persona)</span>
+    </div>
+    <div class="continuity-row">
+      <span class="continuity-label">Shared Locations</span>
+      <span class="continuity-value">5 locations (gallery, rooftop, coffee shop, apartments, kitchen)</span>
+    </div>
+    <div class="continuity-row">
+      <span class="continuity-label">Recurring Motifs</span>
+      <span class="continuity-value">5 motifs (glass, coffee, food, fashion, mirror)</span>
+    </div>
+    <div class="continuity-row">
+      <span class="continuity-label">Color Codes</span>
+      <span class="continuity-value">6 lighting themes per episode</span>
+    </div>
+  </div>
+  
+  <div class="link-map">
+    <h2>🔗 Linkage Map</h2>
+    <div class="link-diagram">
+      <div class="link-node">Ananya E1<br><span style="font-size: 0.7rem;">The Perfect Pitch</span></div>
+      <div class="link-arrow">↓</div>
+      <div class="link-node">Ananya E6<br><span style="font-size: 0.7rem;">New Heights</span></div>
+      
+      <div class="link-node">Meera E1<br><span style="font-size: 0.7rem;">The Rival</span></div>
+      <div class="link-arrow">↓</div>
+      <div class="link-node">Meera E6<br><span style="font-size: 0.7rem;">The New Meera</span></div>
+      
+      <div class="link-node">Zoya E1<br><span style="font-size: 0.7rem;">The Curry Debate</span></div>
+      <div class="link-arrow">↓</div>
+      <div class="link-node">Zoya E6<br><span style="font-size: 0.7rem;">The Fusion</span></div>
+      
+      <div class="link-arrow">↔</div>
+      <div class="link-node">All Three<br><span style="font-size: 0.7rem;">Rooftop Celebration</span></div>
+    </div>
+  </div>
+  
+  <div class="episode-grid" id="episodeGrid">
+    <!-- Episodes will be populated by JavaScript -->
+  </div>
+  
+  <div class="modal" id="beatModal">
+    <div class="modal-content">
+      <button class="close-modal" onclick="closeModal()">&times;</button>
+      <h2 id="modalTitle" style="margin-bottom: 1rem;"></h2>
+      <div class="beat-sheet" id="modalBeatSheet"></div>
+    </div>
+  </div>
+  
+  <script>
+    const episodes = [
+      // Ananya Episodes
+      {
+        id: 'ananya-e1',
+        title: 'The Perfect Pitch',
+        persona: 'Ananya',
+        logline: 'Ananya lands a client meeting with her rival Meera watching from the shadows',
+        hook: 'Quick-cut of Ananya\'s confident smile + Meera\'s jealous stare',
+        lighting: 'Daylight',
+        wardrobe: 'Black blazer, white blouse, red scarf',
+        expression: 'Confident, slightly nervous',
+        caption: '#PerfectPitch #AnanyaIyer #BreakingThrough',
+        transitions: 'Glass shatter SFX',
+        music: 'Upbeat, confident, slightly tense',
+        cadence: 'Morning (09:00-12:00)',
+        linksTo: ['meera-e1'],
+        linksFrom: [],
+        emoji: '💼'
+      },
+      {
+        id: 'ananya-e2',
+        title: 'Coffee Shop Confessions',
+        persona: 'Ananya',
+        logline: 'A casual date goes wrong when Ananya\'s secret career ambition leaks out',
+        hook: 'Voiceover: "She thought she was safe..."',
+        lighting: 'Warm interior',
+        wardrobe: 'Casual, comfortable',
+        expression: 'Vulnerable, surprised',
+        caption: '#CoffeeShopConfessions #AnanyaIyer #Ambition',
+        transitions: 'Soft fade',
+        music: 'Melancholic, introspective',
+        cadence: 'Afternoon (14:00-17:00)',
+        linksTo: ['ananya-e3'],
+        linksFrom: ['meera-e2'],
+        emoji: '☕'
+      },
+      {
+        id: 'ananya-e3',
+        title: 'The Promotion',
+        persona: 'Ananya',
+        logline: 'Ananya gets the promotion but Meera sabotages her celebration',
+        hook: 'Slow-mo champagne glass shatter SFX',
+        lighting: 'Bright, celebratory',
+        wardrobe: 'Party dress',
+        expression: 'Triumphant, then shocked',
+        caption: '#ThePromotion #AnanyaIyer #Celebration',
+        transitions: 'Glass shatter SFX',
+        music: 'Euphoric then dissonant',
+        cadence: 'Evening (18:00-21:00)',
+        linksTo: ['zoya-e1', 'meera-e3'],
+        linksFrom: ['ananya-e2'],
+        emoji: '🥂'
+      },
+      {
+        id: 'ananya-e4',
+        title: 'Redemption',
+        persona: 'Ananya',
+        logline: 'Ananya and Meera team up to expose a corporate scam',
+        hook: 'Split-screen of their contrasting approaches',
+        lighting: 'Golden hour',
+        wardrobe: 'Smart casual',
+        expression: 'Determined, collaborative',
+        caption: '#Redemption #AnanyaIyer #Teamwork',
+        transitions: 'Split-screen dissolve',
+        music: 'Building tension, triumphant',
+        cadence: 'Morning (09:00-12:00)',
+        linksTo: ['meera-e4', 'zoya-e4'],
+        linksFrom: ['ananya-e3'],
+        emoji: '🤝'
+      },
+      {
+        id: 'ananya-e5',
+        title: 'Glass Ceiling',
+        persona: 'Ananya',
+        logline: 'Ananya realizes the barrier is internal, not external',
+        hook: 'Montage of her breaking through visual metaphors',
+        lighting: 'Soft, hopeful',
+        wardrobe: 'Minimalist',
+        expression: 'Insightful, empowered',
+        caption: '#GlassCeiling #AnanyaIyer #BreakingThrough',
+        transitions: 'Soft cross-dissolve',
+        music: 'Reflective, building',
+        cadence: 'Afternoon (14:00-17:00)',
+        linksTo: ['meera-e5', 'zoya-e5'],
+        linksFrom: ['ananya-e4'],
+        emoji: '🚀'
+      },
+      {
+        id: 'ananya-e6',
+        title: 'New Heights',
+        persona: 'Ananya',
+        logline: 'Payoff: Ananya opens a mentorship program for women',
+        hook: 'Warm, hopeful lighting + uplifting music',
+        lighting: 'Warm, hopeful',
+        wardrobe: 'Professional, inspiring',
+        expression: 'Empowered, generous',
+        caption: '#NewHeights #AnanyaIyer #Mentorship',
+        transitions: 'Fade to black',
+        music: 'Uplifting, triumphant',
+        cadence: 'Morning (09:00-12:00)',
+        linksTo: [],
+        linksFrom: ['ananya-e5', 'meera-e6', 'zoya-e6'],
+        emoji: '🌟'
+      },
+      // Meera Episodes
+      {
+        id: 'meera-e1',
+        title: 'The Rival',
+        persona: 'Meera',
+        logline: 'Meera discovers Ananya\'s secret struggle with imposter syndrome',
+        hook: 'Quick zoom on Meera\'s shocked face',
+        lighting: 'Night, dramatic',
+        wardrobe: 'Black dress, red scarf',
+        expression: 'Shocked, jealous, then determined',
+        caption: '#TheRival #MeeraSharma #ShadowSelf',
+        transitions: 'Glass shatter SFX',
+        music: 'Tense, dramatic, building',
+        cadence: 'Evening (18:00-21:00)',
+        linksTo: ['ananya-e2'],
+        linksFrom: ['ananya-e1'],
+        emoji: '👑'
+      },
+      {
+        id: 'meera-e2',
+        title: 'The Mirror',
+        persona: 'Meera',
+        logline: 'Meera confronts her own insecurities in a therapy session',
+        hook: 'Blurred reflection + whisper SFX',
+        lighting: 'Cool, moody',
+        wardrobe: 'Therapy clothes',
+        expression: 'Vulnerable, introspective',
+        caption: '#TheMirror #MeeraSharma #SelfDiscovery',
+        transitions: 'Soft blur',
+        music: 'Melancholic, healing',
+        cadence: 'Afternoon (14:00-17:00)',
+        linksTo: ['ananya-e3'],
+        linksFrom: ['meera-e1'],
+        emoji: '🪞'
+      },
+      {
+        id: 'meera-e3',
+        title: 'The Fall',
+        persona: 'Meera',
+        logline: 'Meera\'s business venture fails spectacularly',
+        hook: 'Dark, rainy night + slow camera push',
+        lighting: 'Dark, rainy',
+        wardrobe: 'Wet, disheveled',
+        expression: 'Defeated, then resolute',
+        caption: '#TheFall #MeeraSharma #Resilience',
+        transitions: 'Fade to black',
+        music: 'Melancholic, building to hope',
+        cadence: 'Evening (18:00-21:00)',
+        linksTo: ['ananya-e3', 'zoya-e1'],
+        linksFrom: [],
+        emoji: '🌧️'
+      },
+      {
+        id: 'meera-e4',
+        title: 'The Offer',
+        persona: 'Meera',
+        logline: 'Ananya\'s mentorship program invites Meera',
+        hook: 'Warm golden hour lighting + hopeful music',
+        lighting: 'Golden hour',
+        wardrobe: 'Smart casual',
+        expression: 'Hopeful, surprised',
+        caption: '#TheOffer #MeeraSharma #SecondChance',
+        transitions: 'Warm dissolve',
+        music: 'Hopeful, uplifting',
+        cadence: 'Morning (09:00-12:00)',
+        linksTo: ['ananya-e4', 'zoya-e4'],
+        linksFrom: [],
+        emoji: '💌'
+      },
+      {
+        id: 'meera-e5',
+        title: 'The Transformation',
+        persona: 'Meera',
+        logline: 'Meera\'s rebirth into a confident entrepreneur',
+        hook: 'Before/after split screen',
+        lighting: 'Soft, transformative',
+        wardrobe: 'Professional, confident',
+        expression: 'Confident, empowered',
+        caption: '#TheTransformation #MeeraSharma #Rebirth',
+        transitions: 'Split-screen dissolve',
+        music: 'Transformative, uplifting',
+        cadence: 'Afternoon (14:00-17:00)',
+        linksTo: ['ananya-e5', 'zoya-e5'],
+        linksFrom: [],
+        emoji: '✨'
+      },
+      {
+        id: 'meera-e6',
+        title: 'The New Meera',
+        persona: 'Meera',
+        logline: 'Payoff: Meera finds her authentic power',
+        hook: 'Strong, empowering slow-mo montage',
+        lighting: 'Warm, empowering',
+        wardrobe: 'Powerful, authentic',
+        expression: 'Authentically powerful',
+        caption: '#TheNewMeera #MeeraSharma #Authentic',
+        transitions: 'Fade to black',
+        music: 'Empowering, triumphant',
+        cadence: 'Morning (09:00-12:00)',
+        linksTo: [],
+        linksFrom: ['meera-e5'],
+        emoji: '🦋'
+      },
+      // Zoya Episodes
+      {
+        id: 'zoya-e1',
+        title: 'The Curry Debate',
+        persona: 'Zoya',
+        logline: 'Zoya\'s traditional grandmother clashes with her modern lifestyle',
+        hook: 'Quick cuts of clashing opinions + laughter',
+        lighting: 'Mixed, warm',
+        wardrobe: 'Traditional + modern mix',
+        expression: 'Playful, respectful',
+        caption: '#TheCurryDebate #ZoyaKhan #CulturalBridge',
+        transitions: 'Quick cuts',
+        music: 'Playful, traditional fusion',
+        cadence: 'Afternoon (14:00-17:00)',
+        linksTo: ['ananya-e3', 'meera-e3'],
+        linksFrom: [],
+        emoji: '🍛'
+      },
+      {
+        id: 'zoya-e2',
+        title: 'The Fashion Show',
+        persona: 'Zoya',
+        logline: 'Zoya bridges high fashion with traditional Indian textiles',
+        hook: 'Montage of fabric textures + slow-mo runway walk',
+        lighting: 'Daylight, vibrant',
+        wardrobe: 'High fashion + traditional',
+        expression: 'Confident, creative',
+        caption: '#TheFashionShow #ZoyaKhan #Fusion',
+        transitions: 'Slow-mo',
+        music: 'Upbeat, fashion-forward',
+        cadence: 'Evening (18:00-21:00)',
+        linksTo: [],
+        linksFrom: [],
+        emoji: '👗'
+      },
+      {
+        id: 'zoya-e3',
+        title: 'The Wedding',
+        persona: 'Zoya',
+        logline: 'Zoya navigates a traditional Indian wedding with modern sensibilities',
+        hook: 'Vibrant colors + cultural fusion music',
+        lighting: 'Vibrant, celebratory',
+        wardrobe: 'Traditional bridal',
+        expression: 'Joyful, respectful',
+        caption: '#TheWedding #ZoyaKhan #Tradition',
+        transitions: 'Cultural motifs',
+        music: 'Traditional fusion',
+        cadence: 'Evening (18:00-21:00)',
+        linksTo: [],
+        linksFrom: [],
+        emoji: '💍'
+      },
+      {
+        id: 'zoya-e4',
+        title: 'The Family Dinner',
+        persona: 'Zoya',
+        logline: 'Zoya mediates a family argument through food',
+        hook: 'Warm kitchen lighting + steam SFX',
+        lighting: 'Warm, intimate',
+        wardrobe: 'Casual, comfortable',
+        expression: 'Mediating, warm',
+        caption: '#TheFamilyDinner #ZoyaKhan #Family',
+        transitions: 'Soft dissolve',
+        music: 'Warm, healing',
+        cadence: 'Evening (18:00-21:00)',
+        linksTo: ['ananya-e4', 'meera-e4'],
+        linksFrom: [],
+        emoji: '🍽️'
+      },
+      {
+        id: 'zoya-e5',
+        title: 'The Bridge',
+        persona: 'Zoya',
+        logline: 'Zoya hosts a cultural exchange event',
+        hook: 'Split-screen of East/West meeting',
+        lighting: 'Soft, inclusive',
+        wardrobe: 'Cultural fusion',
+        expression: 'Inclusive, welcoming',
+        caption: '#TheBridge #ZoyaKhan #CulturalExchange',
+        transitions: 'Split-screen dissolve',
+        music: 'Fusion, uplifting',
+        cadence: 'Afternoon (14:00-17:00)',
+        linksTo: ['ananya-e5', 'meera-e5'],
+        linksFrom: [],
+        emoji: '🌉'
+      },
+      {
+        id: 'zoya-e6',
+        title: 'The Fusion',
+        persona: 'Zoya',
+        logline: 'Payoff: Zoya\'s cultural bridge becomes a thriving business',
+        hook: 'Uplifting montage + triumphant music',
+        lighting: 'Warm, triumphant',
+        wardrobe: 'Professional, inspiring',
+        expression: 'Triumphant, generous',
+        caption: '#TheFusion #ZoyaKhan #Success',
+        transitions: 'Fade to black',
+        music: 'Triumphant, celebratory',
+        cadence: 'Morning (09:00-12:00)',
+        linksTo: [],
+        linksFrom: ['zoya-e5'],
+        emoji: '🌟'
+      }
+    ];
+    
+    const linkMap = {
+      'ananya-e1': ['meera-e1'],
+      'meera-e1': ['ananya-e2'],
+      'ananya-e2': ['meera-e2'],
+      'meera-e2': ['ananya-e3', 'zoya-e1'],
+      'ananya-e3': ['meera-e3'],
+      'meera-e3': ['ananya-e3', 'zoya-e1'],
+      'zoya-e1': [],
+      'ananya-e4': ['meera-e4', 'zoya-e4'],
+      'meera-e4': ['ananya-e4', 'zoya-e4'],
+      'zoya-e4': ['ananya-e4', 'meera-e4'],
+      'ananya-e5': ['meera-e5', 'zoya-e5'],
+      'meera-e5': ['ananya-e5', 'zoya-e5'],
+      'zoya-e5': ['ananya-e5', 'meera-e5'],
+      'ananya-e6': [],
+      'meera-e6': [],
+      'zoya-e6': []
+    };
+    
+    function setTheme(theme) {
+      document.body.className = '';
+      document.querySelectorAll('.theme-btn').forEach(btn => btn.classList.remove('active'));
+      
+      const themeBtn = document.querySelector(`.theme-btn.${theme}`);
+      if (themeBtn) themeBtn.classList.add('active');
+      
+      const root = document.documentElement;
+      
+      if (theme === 'day') {
+        root.style.setProperty('--theme-background', '#ffffff');
+        root.style.setProperty('--theme-text', '#333333');
+        root.style.setProperty('--theme-card', '#f8f9fa');
+        root.style.setProperty('--theme-secondary', '#666666');
+        root.style.setProperty('--theme-accent', '#e91e63');
+        root.style.setProperty('--theme-success', '#4caf50');
+        root.style.setProperty('--theme-info', '#2196f3');
+        root.style.setProperty('--theme-border', '#e0e0e0');
+      } else if (theme === 'night') {
+        root.style.setProperty('--theme-background', '#1a1a2e');
+        root.style.setProperty('--theme-text', '#ffffff');
+        root.style.setProperty('--theme-card', '#16213e');
+        root.style.setProperty('--theme-secondary', '#a0a0a0');
+        root.style.setProperty('--theme-accent', '#9c27b0');
+        root.style.setProperty('--theme-success', '#00e676');
+        root.style.setProperty('--theme-info', '#00bcd4');
+        root.style.setProperty('--theme-border', '#2d3142');
+      } else if (theme === 'glass') {
+        root.style.setProperty('--theme-background', 'rgba(255, 255, 255, 0.1)');
+        root.style.setProperty('--theme-text', '#ffffff');
+        root.style.setProperty('--theme-card', 'rgba(255, 255, 255, 0.15)');
+        root.style.setProperty('--theme-secondary', 'rgba(255, 255, 255, 0.7)');
+        root.style.setProperty('--theme-accent', 'rgba(255, 255, 255, 0.8)');
+        root.style.setProperty('--theme-success', 'rgba(76, 175, 80, 0.8)');
+        root.style.setProperty('--theme-info', 'rgba(33, 150, 243, 0.8)');
+        root.style.setProperty('--theme-border', 'rgba(255, 255, 255, 0.2)');
+      }
+    }
+    
+    function renderEpisodes() {
+      const grid = document.getElementById('episodeGrid');
+      
+      episodes.forEach(ep => {
+        const card = document.createElement('div');
+        card.className = `episode-card ${ep.persona.toLowerCase()}`;
+        card.onclick = () => showBeatSheet(ep);
+        
+        const toLinks = ep.linksTo ? ep.linksTo.map(link => {
+          const linkedEp = episodes.find(e => e.id === link);
+          return linkedEp ? `<span class="link-indicator to">→ ${linkedEp.title}</span>` : '';
+        }).join('') : '';
+        
+        const fromLinks = ep.linksFrom ? ep.linksFrom.map(link => {
+          const linkedEp = episodes.find(e => e.id === link);
+          return linkedEp ? `<span class="link-indicator from">← ${linkedEp.title}</span>` : '';
+        }).join('') : '';
+        
+        card.innerHTML = `
+          <div class="episode-header">
+            <div class="episode-title">${ep.title}</div>
+            <span class="episode-persona ${ep.persona.toLowerCase()}">${ep.persona}</span>
+          </div>
+          <div class="episode-meta">${ep.logline}</div>
+          <div class="episode-visual">${ep.emoji}</div>
+          <div class="episode-details">
+            <div><strong>Lighting:</strong> ${ep.lighting}</div>
+            <div><strong>Wardrobe:</strong> ${ep.wardrobe}</div>
+            <div><strong>Caption:</strong> ${ep.caption}</div>
+          </div>
+          ${toLinks || fromLinks ? `<div>${toLinks}${fromLinks}</div>` : ''}
+        `;
+        
+        grid.appendChild(card);
+      });
+    }
+    
+    function showBeatSheet(ep) {
+      const modal = document.getElementById('beatModal');
+      const title = document.getElementById('modalTitle');
+      const beatSheet = document.getElementById('modalBeatSheet');
+      
+      title.textContent = `${ep.persona} - ${ep.title}`;
+      
+      beatSheet.innerHTML = `
+        <div class="beat-row"><strong>Logline:</strong> ${ep.logline}</div>
+        <div class="beat-row"><strong>Hook:</strong> ${ep.hook}</div>
+        <div class="beat-row"><strong>Lighting:</strong> ${ep.lighting}</div>
+        <div class="beat-row"><strong>Wardrobe:</strong> ${ep.wardrobe}</div>
+        <div class="beat-row"><strong>Expression:</strong> ${ep.expression}</div>
+        <div class="beat-row"><strong>Caption Hook:</strong> ${ep.caption}</div>
+        <div class="beat-row"><strong>Transition:</strong> ${ep.transitions}</div>
+        <div class="beat-row"><strong>Music/Mood:</strong> ${ep.music}</div>
+        <div class="beat-row"><strong>Cadence Slot:</strong> ${ep.cadence}</div>
+      `;
+      
+      modal.classList.add('active');
+    }
+    
+    function closeModal() {
+      document.getElementById('beatModal').classList.remove('active');
+    }
+    
+    // Close modal on outside click
+    document.getElementById('beatModal').addEventListener('click', (e) => {
+      if (e.target.id === 'beatModal') {
+        closeModal();
+      }
+    });
+    
+    // Render episodes on load
+    renderEpisodes();
+  </script>
+</body>
+</html>
