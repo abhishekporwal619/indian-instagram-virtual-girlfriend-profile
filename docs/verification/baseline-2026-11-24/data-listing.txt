@@ -1,0 +1,8 @@
+total 338
+drwxr-xr-x 1 Abhishek Porwal 197609      0 Nov 24 14:48 .
+drwxr-xr-x 1 Abhishek Porwal 197609      0 Nov 24 03:10 ..
+-rw-r--r-- 1 Abhishek Porwal 197609     28 Nov 21 02:23 .studio_llm_key
+-rw-r--r-- 1 Abhishek Porwal 197609     44 Nov 21 15:45 .token_key
+-rw-r--r-- 1 Abhishek Porwal 197609 303104 Nov 24 14:48 studio.db
+-rw-r--r-- 1 Abhishek Porwal 197609  32768 Nov 24 14:48 studio.db-shm
+-rw-r--r-- 1 Abhishek Porwal 197609      0 Nov 24 14:48 studio.db-wal
