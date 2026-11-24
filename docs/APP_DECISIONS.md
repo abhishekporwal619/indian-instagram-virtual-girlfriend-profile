@@ -7,20 +7,31 @@ named in "reversibility".
 
 | ID | Decision | Choice | Status | Reversibility |
 |---|---|---|---|---|
-| D1 | Live Instagram publishing | Dry-run + copy-payload helper; no tunnel, H1 intact | **provisional** | Free until Phase 4 code lands; changing later only affects publish UI |
-| D2 | Video content kind | Ship Ken-Burns ffmpeg fallback as Studio kind `video` | **provisional** | Free — additive feature flag `feature_video` |
-| D3 | Auth | Localhost-trust, documented boundary | **provisional** | Free until Phase 7; adding a PIN later is additive |
-| D4 | Packaging | Production build served by FastAPI on one port; Vite dev kept for development | **provisional** | Free until Phase 6; dev proxy stays either way |
-| D5 | Scoring integrity | Fail closed: rendered anchor required before image generation; unscored items cannot be approved; every metric carries `n=` | **provisional** | Free until Phase 3; after that it touches pipeline behaviour |
+| D1 | Live Instagram publishing | Three supported paths: **(A)** direct Graph API with an owner-supplied token in the app, **(B)** Hermes drives the studio app itself through the browser under owner supervision, **(C)** manual export / user posts by hand. No tunnel; no browser automation of instagram.com | **owner answered; path B wording pending clarification** | Free until Phase 4 code lands; changing later only affects publish UI |
+| D2 | Video content kind | Ship Ken-Burns ffmpeg fallback as Studio kind `video` | **confirmed** (owner delegated) | Free — additive feature flag `feature_video` |
+| D3 | Auth | Localhost-trust, documented boundary | **confirmed** (owner delegated) | Free until Phase 7; adding a PIN later is additive |
+| D4 | Packaging | Production build served by FastAPI on one port; Vite dev kept for development | **confirmed** (owner delegated) | Free until Phase 6; dev proxy stays either way |
+| D5 | Scoring integrity | Fail closed: rendered anchor required before image generation; unscored items cannot be approved; every metric carries `n=` | **confirmed** (owner delegated) | Free until Phase 3; after that it touches pipeline behaviour |
 
 ## Rationale and guardrail impact
 
-**D1.** RUNBOOK §5 itself states live Graph API publishing requires a public URL/tunnel. H1 forbids
-non-local model calls but does not literally forbid the user's own Instagram traffic; however a
-tunnel would put the studio's operation on the public internet and complicate the offline story.
-Keeping dry-run + a payload-copy helper means the app never initiates live publishing, H1 stays
-unamended, and the human still posts openly. Changing to a tunnel requires a GUARDRAILS §4
-amendment recorded in this file plus an AuditLog entry — never a code-only change.
+**D1.** Owner answer (2026-11-24): publishing may go through **(A)** the API provided in the app,
+**(B)** Hermes taking control of the app through a browser, or **(C)** manual profile editing.
+Recorded as three supported publish paths:
+
+- **A — Direct Graph API in-app.** Enabled only when the owner supplies a token (`dry_run_only=false`)
+  *and* a publicly reachable media URL. The Graph API fetches `image_url` server-side, so a loopback
+  URL is rejected (RUNBOOK §5); the app must refuse to go live until the owner also names a public
+  host for assets. No cloud inference is involved, so H1 is not breached by the user's own Instagram
+  traffic — but no tunnel is built unless the owner later amends GUARDRAILS §4.
+- **B — Agent-assisted via the studio app.** Hermes drives the studio UI/API (browser_exec) to run
+  approved actions under the owner's supervision. This touches only the local app, never instagram.com.
+  *Clarification requested:* whether "through browser" means driving the studio app (allowed) or
+  driving instagram.com directly (prohibited by H2 — browser automation of Instagram is on the
+  rejected-features list). Until confirmed, path B is scoped to the studio app only.
+- **C — Manual.** App exports the exact Graph payload + asset bundle; the owner posts by hand.
+
+Default remains dry-run until the owner completes one of A/B/C.
 
 **D2.** `video_fallback.py` is already implemented, costs zero VRAM, burns the disclosure label,
 and gives the personas a reel format. Off by default behind `feature_video`.
