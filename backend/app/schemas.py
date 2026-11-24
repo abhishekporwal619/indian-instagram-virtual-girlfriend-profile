@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 # ---------------------------------------------------------------------------
@@ -25,6 +25,35 @@ class PersonaCreate(BaseModel):
     aesthetic: str = ""
     cadence: dict = {}
     age_band: str = "23-30"
+
+    @field_validator("slug")
+    @classmethod
+    def valid_slug(cls, value: str) -> str:
+        import re
+
+        slug = value.strip()
+        if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug):
+            raise ValueError("slug must be lowercase letters, digits and hyphens only")
+        return slug
+
+    @field_validator("display_name", "account_handle")
+    @classmethod
+    def non_empty(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("this field is required")
+        return value
+
+    @model_validator(mode="after")
+    def disclosure_and_age(self):
+        """H3: a persona may only be created with a visible disclosure in its bio."""
+        if self.disclosure_line.strip() and self.disclosure_line not in self.bio:
+            raise ValueError("bio must contain the disclosure_line")
+        if not self.disclosure_line.strip():
+            raise ValueError("disclosure_line is required (H3)")
+        if self.age_band != "23-30":
+            raise ValueError("personas must be adults (age band 23-30)")
+        return self
 
 
 class PersonaOut(BaseModel):

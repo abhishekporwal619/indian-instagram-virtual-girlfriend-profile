@@ -6,6 +6,8 @@ import axios from "axios";
 const http = axios.create({ baseURL: "/api", timeout: 30000 });
 
 export const management = {
+  persona: (slug) => http.get(`/personas/${slug}`).then((r) => r.data),
+  createPersona: (body) => http.post("/personas", body).then((r) => r.data),
   personaDetail: (slug) => http.get(`/personas/${slug}/detail`).then((r) => r.data),
   updatePersona: (slug, body) => http.patch(`/personas/${slug}`, body).then((r) => r.data),
   accounts: () => http.get("/accounts").then((r) => r.data),

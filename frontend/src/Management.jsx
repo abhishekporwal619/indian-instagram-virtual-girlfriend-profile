@@ -3,12 +3,54 @@ import { api, management } from "./api.js";
 
 const asText = (v) => (typeof v === "string" ? v : JSON.stringify(v ?? {}, null, 2));
 
+const slugify = (s) => s.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+
+const errText = (e) => {
+  const d = e?.response?.data?.detail;
+  if (Array.isArray(d)) return d.map((x) => x.msg || JSON.stringify(x)).join("; ");
+  return d || e?.message || "request failed";
+};
+
+const emptyPersona = { display_name: "", slug: "", account_handle: "", disclosure_line: "", bio: "", age_band: "23-30" };
+
 function PersonaDetail({ personas, notify }) {
   const [slug, setSlug] = useState(personas[0]?.slug || "");
   const [detail, setDetail] = useState(null);
   const [edit, setEdit] = useState(false);
   const [form, setForm] = useState({});
   const [busy, setBusy] = useState(false);
+  const [options, setOptions] = useState(personas);
+  const [showNew, setShowNew] = useState(personas.length === 0);
+  const [newForm, setNewForm] = useState(emptyPersona);
+  const [slugDirty, setSlugDirty] = useState(false);
+  const [newError, setNewError] = useState("");
+
+  useEffect(() => {
+    setOptions(personas);
+    if (!slug && personas.length) setSlug(personas[0].slug);
+  }, [personas, slug]);
+
+  const submitNew = async () => {
+    setNewError("");
+    if (!newForm.display_name.trim()) return setNewError("Display name is required.");
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(newForm.slug))
+      return setNewError("Slug must use lowercase letters, numbers and hyphens only.");
+    if (!newForm.account_handle.trim()) return setNewError("Instagram handle is required.");
+    if (!newForm.disclosure_line.trim()) return setNewError("Disclosure line is required (H3).");
+    if (!newForm.bio.includes(newForm.disclosure_line))
+      return setNewError("Bio must contain the disclosure line (H3).");
+    setBusy(true);
+    try {
+      const created = await management.createPersona(newForm);
+      setOptions(await api.personas());
+      setSlug(created.slug);
+      setShowNew(false);
+      setNewForm(emptyPersona);
+      setSlugDirty(false);
+      notify(`persona created: ${created.slug}`);
+    } catch (e) { setNewError(errText(e)); }
+    finally { setBusy(false); }
+  };
 
   const load = useCallback(async () => {
     if (!slug) return;
@@ -45,7 +87,51 @@ function PersonaDetail({ personas, notify }) {
     finally { setBusy(false); }
   };
 
-  if (!detail) return <div className="empty">No persona detail available.</div>;
+  const setNewField = (k, v) => setNewForm((f) => ({ ...f, [k]: v }));
+  const newPersonaCard = (
+    <div className="card" style={{ marginTop: 12 }}>
+      <h3>New persona</h3>
+      <p className="small muted">Disclosure is mandatory (H3). The slug is derived from the name but editable.</p>
+      {newError && <div className="small" role="alert" style={{ color: "#b42318", marginBottom: 8 }}>{newError}</div>}
+      <div className="grid cols-2">
+        <div>
+          <label>Display name</label>
+          <input value={newForm.display_name} onChange={(e) => {
+            const v = e.target.value;
+            setNewForm((f) => ({ ...f, display_name: v, slug: slugDirty ? f.slug : slugify(v) }));
+          }} />
+        </div>
+        <div>
+          <label>Slug</label>
+          <input value={newForm.slug} onChange={(e) => { setSlugDirty(true); setNewField("slug", e.target.value); }} />
+        </div>
+        <div>
+          <label>Instagram handle</label>
+          <input value={newForm.account_handle} placeholder="@handle" onChange={(e) => setNewField("account_handle", e.target.value)} />
+        </div>
+        <div>
+          <label>Disclosure line</label>
+          <input value={newForm.disclosure_line} onChange={(e) => setNewField("disclosure_line", e.target.value)} />
+        </div>
+        <div style={{ gridColumn: "span 2" }}>
+          <label>Bio (must include the disclosure line)</label>
+          <textarea rows={3} value={newForm.bio} onChange={(e) => setNewField("bio", e.target.value)} />
+        </div>
+        <div className="small muted">Age band: 23–30 (fixed)</div>
+      </div>
+      <div className="row" style={{ marginTop: 10 }}>
+        <button className="btn ok" disabled={busy} onClick={submitNew}>Create persona</button>
+        <button className="btn sm secondary" onClick={() => { setShowNew(false); setNewError(""); }}>Close</button>
+      </div>
+    </div>
+  );
+
+  if (!detail) return (
+    <div>
+      <div className="empty">No persona detail available. Use the form below to create one.</div>
+      {showNew && newPersonaCard}
+    </div>
+  );
   const stats = [
     ["drafts", detail.drafts_count], ["approved", detail.approved_count],
     ["scheduled", detail.scheduled_count], ["published", detail.published_count],
@@ -57,15 +143,21 @@ function PersonaDetail({ personas, notify }) {
     ["last reject", detail.last_rejected_at ? detail.last_rejected_at.slice(0, 16) : "—"],
   ];
   return (
+    <>
     <div className="card">
       <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
         <div className="row">
           <label>Persona</label>
           <select value={slug} onChange={(e) => { setSlug(e.target.value); setEdit(false); }}>
-            {personas.map((p) => <option key={p.slug} value={p.slug}>{p.display_name}</option>)}
+            {options.map((p) => <option key={p.slug} value={p.slug}>{p.display_name}</option>)}
           </select>
         </div>
-        <button className="btn sm" onClick={() => setEdit(!edit)}>{edit ? "Cancel" : "Edit persona"}</button>
+        <div className="row">
+          <button className="btn sm secondary" onClick={() => { setShowNew(!showNew); setNewError(""); }}>
+            {showNew ? "Cancel new" : "New persona"}
+          </button>
+          <button className="btn sm" onClick={() => setEdit(!edit)}>{edit ? "Cancel" : "Edit persona"}</button>
+        </div>
       </div>
       <h3>{detail.display_name} <span className="tag blue">{detail.slug}</span> <span className="tag">{detail.status}</span></h3>
       <p className="small muted">{detail.account_handle} · {detail.occupation} · {detail.locale}</p>
@@ -97,6 +189,8 @@ function PersonaDetail({ personas, notify }) {
         </div>
       )}
     </div>
+    {showNew && newPersonaCard}
+    </>
   );
 }
 

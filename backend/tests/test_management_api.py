@@ -65,6 +65,50 @@ def test_02b_persona_detail_404_for_unknown_slug(client):
     assert client.get("/api/personas/no-such-persona/detail").status_code == 404
 
 
+def _new_persona_payload(slug="test-create"):
+    return {
+        "slug": slug,
+        "display_name": "Test Create",
+        "account_handle": "@test_create",
+        "disclosure_line": "I am an AI-generated character.",
+        "bio": "Hello. I am an AI-generated character. Always disclosed.",
+    }
+
+
+def test_02c_create_persona_ok_and_audited(client):
+    """ST-14: create persists a persona, serves GET /{slug}, and records persona_create."""
+    r = client.post("/api/personas", json=_new_persona_payload())
+    assert r.status_code == 200, r.text
+    assert r.json()["slug"] == "test-create"
+
+    detail = client.get("/api/personas/test-create")
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["display_name"] == "Test Create"
+
+    with Session(get_engine()) as s:
+        rows = s.exec(select(AuditLog).where(AuditLog.action == "persona_create")).all()
+        assert any(row.subject_type == "persona" for row in rows)
+        from app.audit import verify_chain
+        ok, _, bad = verify_chain(s)
+        assert ok, f"audit chain broken at {bad}"
+
+
+def test_02d_create_persona_rejects_duplicate_slug(client):
+    assert client.post("/api/personas", json=_new_persona_payload()).status_code == 200
+    duplicate = client.post("/api/personas", json=_new_persona_payload())
+    assert duplicate.status_code == 409, duplicate.text
+
+
+def test_02e_create_persona_rejects_missing_disclosure(client):
+    """H3: a bio without its disclosure line is refused before any row is written."""
+    payload = _new_persona_payload("no-disclosure")
+    payload["bio"] = "A character with no disclosure sentence."
+    r = client.post("/api/personas", json=payload)
+    assert r.status_code in (400, 422), r.text
+    with Session(get_engine()) as s:
+        assert not s.exec(select(Persona).where(Persona.slug == "no-disclosure")).first()
+
+
 def test_03_update_persona_by_slug(client, persona):
     r = client.patch(f"/api/personas/{persona.slug}",
                      json={"display_name": "Renamed Persona", "status": "paused"})

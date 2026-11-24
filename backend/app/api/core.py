@@ -10,7 +10,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Request
 from sqlmodel import Session, select
 
-from ..audit import verify_chain
+from ..audit import append_audit, verify_chain
 from ..config import get_settings, reload_settings
 from ..db import persist_kill_switch, read_kill_switch
 from ..models import ApprovalQueue, AuditLog, ContentItem, Persona
@@ -76,6 +76,11 @@ def create_persona(body: PersonaCreate):
         session.add(p)
         session.commit()
         session.refresh(p)
+        # S8 / H3: persona creation is an audited state change; the schema validator
+        # has already refused any bio without its disclosure line.
+        append_audit(session, actor="user", action="persona_create", subject_type="persona",
+                     subject_id=p.id, payload={"slug": p.slug, "display_name": p.display_name})
+        session.commit()
         return PersonaOut(id=p.id, slug=p.slug, display_name=p.display_name,
                           account_handle=p.account_handle, status=p.status,
                           disclosure_line=p.disclosure_line, bio=p.bio)

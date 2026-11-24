@@ -94,6 +94,12 @@ def persona_detail(slug: str):
         )
 
 
+@router.get("/personas/{slug}", response_model=PersonaDetailOut, summary="Get persona by slug")
+def get_persona(slug: str):
+    """Canonical GET for one persona; merges the legacy ``/detail`` response."""
+    return persona_detail(slug)
+
+
 @router.patch("/personas/{slug}", response_model=PersonaOut, summary="Update persona fields")
 def update_persona(slug: str, body: PersonaUpdate):
     """Update persona fields (bio/disclosure must contain the disclosure line)."""
