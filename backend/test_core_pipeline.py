@@ -17,6 +17,7 @@ print('=' * 70)
 tests_run = 0
 passed = 0
 failed = 0
+import_errors = 0
 findings = []
 
 # Test 1: Consistency scoring math
@@ -39,6 +40,8 @@ except Exception as e:
     print(f'✗ Failed: {e}')
     failed += 1
     tests_run += 1
+    if isinstance(e, ImportError):
+        import_errors += 1
 
 # Test 2: PHASH deduplication
 print('\n--- TEST 2: PHASH Deduplication ---')
@@ -52,6 +55,8 @@ except Exception as e:
     print(f'✗ Failed: {e}')
     failed += 1
     tests_run += 1
+    if isinstance(e, ImportError):
+        import_errors += 1
 
 # Test 3: Photo realism rules
 print('\n--- TEST 3: Photo Realism Rules ---')
@@ -71,6 +76,8 @@ except Exception as e:
     print(f'✗ Failed: {e}')
     failed += 1
     tests_run += 1
+    if isinstance(e, ImportError):
+        import_errors += 1
 
 # Test 4: Prompt renderer
 print('\n--- TEST 4: Prompt Rendering ---')
@@ -101,6 +108,8 @@ except Exception as e:
     print(f'✗ Failed: {e}')
     failed += 1
     tests_run += 1
+    if isinstance(e, ImportError):
+        import_errors += 1
 
 # Test 5: Content gate
 print('\n--- TEST 5: Content Gate Safety ---')
@@ -122,6 +131,8 @@ except Exception as e:
     print(f'✗ Failed: {e}')
     failed += 1
     tests_run += 1
+    if isinstance(e, ImportError):
+        import_errors += 1
 
 # Test 6: Scheduler
 print('\n--- TEST 6: Scheduler Logic ---')
@@ -135,6 +146,8 @@ except Exception as e:
     print(f'✗ Failed: {e}')
     failed += 1
     tests_run += 1
+    if isinstance(e, ImportError):
+        import_errors += 1
 
 # Test 7: Labeling
 print('\n--- TEST 7: Labeling Burn-in ---')
@@ -147,6 +160,8 @@ except Exception as e:
     print(f'✗ Failed: {e}')
     failed += 1
     tests_run += 1
+    if isinstance(e, ImportError):
+        import_errors += 1
 
 # Test 8: Audit chain
 print('\n--- TEST 8: Audit Chain Verification ---')
@@ -160,6 +175,8 @@ except Exception as e:
     print(f'✗ Failed: {e}')
     failed += 1
     tests_run += 1
+    if isinstance(e, ImportError):
+        import_errors += 1
 
 # Test 9: Consistency threshold behavior
 print('\n--- TEST 9: Consistency Threshold Behavior ---')
@@ -181,6 +198,8 @@ except Exception as e:
     print(f'✗ Failed: {e}')
     failed += 1
     tests_run += 1
+    if isinstance(e, ImportError):
+        import_errors += 1
 
 # Test 10: Photo realism negatives
 print('\n--- TEST 10: Photo Realism Negatives ---')
@@ -201,6 +220,8 @@ except Exception as e:
     print(f'✗ Failed: {e}')
     failed += 1
     tests_run += 1
+    if isinstance(e, ImportError):
+        import_errors += 1
 
 # Summary
 print('\n' + '=' * 70)
@@ -260,6 +281,13 @@ report_content += """
 """
 if failed == 0:
     report_content += "✓ **PIPELINE CORRECT** - All core logic and algorithms verified with real executions.\n"
+elif import_errors == failed:
+    report_content += (
+        "⚠ **HARNESS ERROR, NOT A PIPELINE FAILURE** - every check aborted on an ImportError because this "
+        "script imports ``app.services`` modules as top-level names and must be run through the package. "
+        "Re-run the authoritative suite instead: ``cd backend && ../.venv/Scripts/python.exe -m pytest tests -q``. "
+        "Do not treat the counts below as pipeline results.\n"
+    )
 else:
     report_content += f"⚠ **PIPELINE NEEDS ATTENTION** - {failed} component(s) need verification.\n"
 
