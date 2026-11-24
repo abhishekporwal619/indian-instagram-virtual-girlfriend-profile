@@ -1,21 +1,24 @@
-"""New endpoints for the studio dashboard (accounts, personas detail, activity, coach, playbook)."""
+"""Management API — persona detail/edit, connected accounts, activity, guidance, playbook.
+
+Mounted under ``/api`` alongside the core router. Credential routes are consolidated here
+(one path per operation) instead of the previous duplicated ``/credentials`` pair.
+"""
 
 from __future__ import annotations
+
 from fastapi import APIRouter, HTTPException
 from sqlmodel import Session, select
-from ..models import Persona, AccountCredential, ContentItem, ApprovalQueue, IdentityKit
+
+from ..audit import append_audit
+from ..db import get_engine
+from ..models import AccountCredential, ContentItem, IdentityKit, Persona
+from ..schemas import (ActivityItem, ConnectionListOut, GuidanceItem, PersonaDetailOut,
+                       PersonaOut, PersonaUpdate, PlaybookItem)
+from ..services import credentials as cred_svc
 from ..services.activity import activity as activity_feed
 from ..services.coach import guidance
-from ..services import credentials as cred_svc
-from ..services import publisher as publisher_svc
-from ..schemas_new import PersonaDetailOut, PersonaUpdate, ConnectionListOut, ActivityItem, GuidanceItem, PlaybookItem
-from ..schemas import PersonaOut
-from ..config import get_settings
-from ..db import get_engine
-from datetime import datetime, timezone
 
-
-router = APIRouter(prefix="/api", tags=["new"])
+router = APIRouter(prefix="/api", tags=["management"])
 
 
 def _engine():
@@ -30,24 +33,21 @@ def _engine():
 def persona_detail(slug: str):
     """Full persona detail with kit, credential summary, and stats."""
     with Session(_engine()) as session:
-        # Fix: Persona.primary_key is 'id' (uuid), not 'slug'. Query by slug field.
+        # Persona.primary_key is 'id' (uuid), not 'slug'. Query by slug field.
         persona = session.exec(select(Persona).where(Persona.slug == slug)).first()
         if not persona:
             raise HTTPException(404, "persona not found")
-        # stats
         items = session.exec(select(ContentItem).where(ContentItem.persona_id == persona.id)).all()
-        counts = {}
+        counts: dict[str, int] = {}
         for i in items:
-            k = i.kind
-            s = i.status
-            key = f"{k}_{s}"
+            key = f"{i.kind}_{i.status}"
             counts[key] = counts.get(key, 0) + 1
         stats = {
-            "drafts_count": counts.get("image_draft", 0) + counts.get("caption_draft", 0) + counts.get("story_draft", 0) + counts.get("reply_draft", 0),
-            "approved_count": counts.get("image_approved", 0) + counts.get("caption_approved", 0) + counts.get("story_approved", 0) + counts.get("reply_approved", 0),
-            "scheduled_count": counts.get("image_scheduled", 0) + counts.get("caption_scheduled", 0) + counts.get("story_scheduled", 0) + counts.get("reply_scheduled", 0),
-            "published_count": counts.get("image_published", 0) + counts.get("caption_published", 0) + counts.get("story_published", 0) + counts.get("reply_published", 0),
-            "rejected_count": counts.get("image_rejected", 0) + counts.get("caption_rejected", 0) + counts.get("story_rejected", 0) + counts.get("reply_rejected", 0),
+            "drafts_count": sum(counts.get(f"{k}_draft", 0) for k in ("image", "caption", "story", "reply")),
+            "approved_count": sum(counts.get(f"{k}_approved", 0) for k in ("image", "caption", "story", "reply")),
+            "scheduled_count": sum(counts.get(f"{k}_scheduled", 0) for k in ("image", "caption", "story", "reply")),
+            "published_count": sum(counts.get(f"{k}_published", 0) for k in ("image", "caption", "story", "reply")),
+            "rejected_count": sum(counts.get(f"{k}_rejected", 0) for k in ("image", "caption", "story", "reply")),
         }
         scores = [i.consistency_score for i in items if i.consistency_score is not None]
         stats["consistency_mean"] = sum(scores) / len(scores) if scores else None
@@ -65,7 +65,6 @@ def persona_detail(slug: str):
             elif i.status == "rejected":
                 if last_rejected is None or i.created_at > last_rejected:
                     last_rejected = i.created_at
-        # credential summary
         cred = session.exec(select(AccountCredential).where(AccountCredential.persona_id == persona.id)).first()
         cred_info = {
             "credential_exists": bool(cred),
@@ -73,7 +72,6 @@ def persona_detail(slug: str):
             "credential_revoked_at": cred.revoked_at.isoformat() if cred and cred.revoked_at else None,
             "credential_scopes": cred.scopes if cred else [],
         }
-        # kit
         kit = session.exec(select(IdentityKit).where(IdentityKit.persona_id == persona.id, IdentityKit.status == "active")).first()
         kit_info = {
             "kit_version": kit.version if kit else 0,
@@ -87,7 +85,8 @@ def persona_detail(slug: str):
             languages=persona.languages, occupation=persona.occupation,
             personality=persona.personality, aesthetic=persona.aesthetic, cadence=persona.cadence,
             created_at=persona.created_at.isoformat(),
-            kit_version=kit_info["kit_version"], kit_model_hash=kit_info["kit_model_hash"], kit_status=kit_info["kit_status"],
+            kit_version=kit_info["kit_version"], kit_model_hash=kit_info["kit_model_hash"],
+            kit_status=kit_info["kit_status"],
             **cred_info, **stats,
             last_draft_at=last_draft.isoformat() if last_draft else None,
             last_published_at=last_published.isoformat() if last_published else None,
@@ -98,7 +97,6 @@ def persona_detail(slug: str):
 @router.patch("/personas/{slug}", response_model=PersonaOut, summary="Update persona fields")
 def update_persona(slug: str, body: PersonaUpdate):
     """Update persona fields (bio/disclosure must contain the disclosure line)."""
-    from ..schemas import PersonaOut
     with Session(_engine()) as session:
         persona = session.exec(select(Persona).where(Persona.slug == slug)).first()
         if not persona:
@@ -130,16 +128,16 @@ def update_persona(slug: str, body: PersonaUpdate):
         session.add(persona)
         session.commit()
         session.refresh(persona)
-        from ..audit import append_audit
         append_audit(session, actor="user", action="persona_update", subject_type="persona",
-                     subject_id=persona.id, payload={"slug": persona.slug, **{k: v for k, v in body.model_dump().items() if v is not None}})
+                     subject_id=persona.id,
+                     payload={"slug": persona.slug, **{k: v for k, v in body.model_dump().items() if v is not None}})
         return PersonaOut(id=persona.id, slug=persona.slug, display_name=persona.display_name,
-                         account_handle=persona.account_handle, status=persona.status,
-                         disclosure_line=persona.disclosure_line, bio=persona.bio)
+                          account_handle=persona.account_handle, status=persona.status,
+                          disclosure_line=persona.disclosure_line, bio=persona.bio)
 
 
 # ------------------------------------------------------------------------
-# Accounts
+# Accounts (consolidated credential lifecycle)
 # ------------------------------------------------------------------------
 
 @router.get("/accounts", response_model=list[ConnectionListOut], summary="List connected accounts")
@@ -161,7 +159,7 @@ def list_accounts():
         return out
 
 
-@router.post("/credentials", response_model=dict, summary="Store an encrypted credential")
+@router.post("/accounts/{slug}/credentials", response_model=dict, summary="Store an encrypted credential")
 def store_credential(slug: str, body: dict):
     """Store a per-persona Instagram credential, encrypted at rest (dry-run by default)."""
     token = body.get("token")
@@ -186,7 +184,7 @@ def store_credential(slug: str, body: dict):
                 "dry_run_only": cred.dry_run_only}
 
 
-@router.post("/credentials/{slug}/live", response_model=dict, summary="Enable/disable live publishing for a persona")
+@router.post("/accounts/{slug}/live", response_model=dict, summary="Enable/disable live publishing")
 def set_credential_live(slug: str, body: dict):
     """Opt a persona into live publishing. Dry-run stays the default until this is called."""
     with Session(_engine()) as session:
@@ -201,7 +199,7 @@ def set_credential_live(slug: str, body: dict):
         return {"live": not cred.dry_run_only, "dry_run_only": cred.dry_run_only}
 
 
-@router.post("/credentials/{slug}/verify", response_model=dict, summary="Verify credential via Graph API")
+@router.post("/accounts/{slug}/verify", response_model=dict, summary="Verify credential via Graph API")
 def verify_credential(slug: str, dry_run: bool = True):
     """Verify a credential via Graph API debug_token (opt-in, audited)."""
     with Session(_engine()) as session:
@@ -217,7 +215,7 @@ def verify_credential(slug: str, dry_run: bool = True):
         # Live verify
         from ..netguard import sync_client
         try:
-            url = f"https://graph.instagram.com/debug_token"
+            url = "https://graph.instagram.com/debug_token"
             with sync_client(allow_external=True, timeout=30) as client:
                 r = client.post(url, data={"access_token": token_str})
             if r.status_code != 200:
@@ -232,14 +230,13 @@ def verify_credential(slug: str, dry_run: bool = True):
                 },
             }
         except Exception as e:
-            from ..audit import append_audit
-            from datetime import datetime, timezone
-            append_audit(session, actor="user", action="credential_verify", subject_type="account_credential",
-                         subject_id=persona.id, payload={"error": str(e)})
+            append_audit(session, actor="user", action="credential_verify",
+                         subject_type="account_credential", subject_id=persona.id,
+                         payload={"error": str(e)})
             raise HTTPException(500, f"verify failed: {e}")
 
 
-@router.post("/credentials/{slug}/revoke", response_model=dict, summary="Revoke credential")
+@router.post("/accounts/{slug}/revoke", response_model=dict, summary="Revoke credential")
 def revoke_credential(slug: str):
     """Revoke a credential."""
     with Session(_engine()) as session:

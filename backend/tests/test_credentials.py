@@ -83,7 +83,7 @@ def test_revoke_endpoint_actually_commits(client, persona):
     with Session(get_engine()) as s:
         cred_svc.store(s, persona.id, "1", "T1")
         s.commit()
-    r = client.post(f"/api/credentials/{persona.slug}/revoke")
+    r = client.post(f"/api/accounts/{persona.slug}/revoke")
     assert r.status_code == 200, r.text
     with Session(get_engine()) as s:
         assert _cred(s, persona.id).revoked_at is not None
@@ -92,8 +92,8 @@ def test_revoke_endpoint_actually_commits(client, persona):
 
 
 def test_store_endpoint_defaults_to_dry_run(client, persona):
-    r = client.post("/api/credentials", json={"ig_user_id": "17841400000000000", "token": "T"},
-                    params={"slug": persona.slug})
+    r = client.post(f"/api/accounts/{persona.slug}/credentials",
+                    json={"ig_user_id": "17841400000000000", "token": "T"})
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["dry_run_only"] is True

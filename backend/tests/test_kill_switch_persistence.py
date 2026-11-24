@@ -66,14 +66,14 @@ def test_health_reports_persisted_value_not_stale_cache():
     get_settings().global_kill_switch = False
 
     with TestClient(app) as client:
-        assert client.get("/health").json()["global_kill_switch"] is True
+        assert client.get("/api/health").json()["global_kill_switch"] is True
 
 
 def test_endpoint_persists_kill_and_writes_audit_row():
     from app.main import app
 
     with TestClient(app) as client:
-        r = client.post("/kill-switch", json={"global_kill": True, "kill": True})
+        r = client.post("/api/kill-switch", json={"global_kill": True, "kill": True})
         assert r.status_code == 200
         assert r.json()["global_kill_switch"] is True
         assert _stored_value() == "true"
@@ -90,7 +90,7 @@ def test_endpoint_persists_kill_and_writes_audit_row():
         # A fresh process still sees the kill.
         get_settings.cache_clear()
         assert get_settings().global_kill_switch is True
-        assert client.get("/health").json()["global_kill_switch"] is True
+        assert client.get("/api/health").json()["global_kill_switch"] is True
 
 
 def test_all_four_read_sites_see_persisted_value():

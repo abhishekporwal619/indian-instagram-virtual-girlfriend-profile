@@ -17,6 +17,15 @@ reachable from one shell, backed by one API layer, one data model, and one durab
 
 It is a plan, not a build. Each phase has exit criteria and a verification command.
 
+### Phase status
+
+| Phase | State | Evidence |
+|---|---|---|
+| 0 baseline + decisions | **done** 2026-11-24 | `docs/verification/baseline-2026-11-24/`, `docs/APP_DECISIONS.md` |
+| 1 consolidation | **done** 2026-11-24 | `docs/verification/2026-11-24_phase1_consolidation.md`; 138 tests pass; one `/api` origin live |
+| 2 durable data + migrations | next | — |
+| 3–7 | pending | — |
+
 ---
 
 ## 1. Current state audit (verified against the live repo on 2026-11-24)
@@ -50,7 +59,7 @@ All three personas active, cadence `{"every_days": 3, "time": "09:00"}`; two cre
 
 | # | Gap | Evidence |
 |---|---|---|
-| G1 | **Dead duplicate modules** — `config_new.py` (imports non-existent `..api.database`), `schemas_new.py` split from `schemas.py`, `services/activity.py.bak`, `__pycache__/routes_new.pyc` with no source, `test_publisher_live_new.py` overlapping `test_publisher_live.py` | file listing + diff |
+| G1 | **Dead duplicate modules** — `config_new.py` (imports non-existent `..api.database`), `schemas_new.py` split from `schemas.py`, `services/activity.py.bak`, `__pycache__/routes_new.pyc` with no source | file listing + diff |
 | G2 | **Two router layers + proxy hack** — core routes in `main.py`, management routes in `api/routes.py`; frontend calls `/api/api/...` because `vite.config.js` strips the first `/api` | `frontend/src/api.js`, `vite.config.js` |
 | G3 | **Content library not in the app** — `content/voices/*`, `content/prompts/*.jinja` (incl. `scene_ananya/meera/zoya`), `content/calendars/*`, `docs/scene_bible*.md`, `docs/interconnected_reels_bible.md`, `docs/visual_storyboard.html` exist as files but no UI reads or edits them; the generator uses only generic templates | repo tree, `content_service.py` |
 | G4 | **Scheduler is invisible** — cadence lives in `Persona.cadence` JSON; no UI to edit it, no next-run view, no calendar, no "run now", no run history; scheduler silently generates drafts | `scheduler.py`, dashboard tabs |
@@ -230,7 +239,7 @@ Each row is deliverable scope, not a vague aspiration. "Endpoint" = new/changed 
 
 ## 6. Backend consolidation (concrete cleanup list)
 
-1. Delete `backend/app/config_new.py`, `backend/app/services/activity.py.bak`, stray `__pycache__/routes_new.pyc`, `test_publisher_live_new.py` (after confirming coverage overlap).
+1. Delete `backend/app/config_new.py`, `backend/app/services/activity.py.bak`, stray `__pycache__/routes_new.pyc`. (`test_publisher_live_new.py` was checked against `test_publisher_live.py`: no test-function overlap, so it is retained.)
 2. Merge `schemas_new.py` into `schemas.py`; rename `schemas.py` content to one module.
 3. Move every route into `backend/app/api/*.py`; `main.py` keeps app factory, lifespan, mounts, seed.
 4. Fix the dev proxy: keep Vite proxy for dev; production build served by FastAPI at `/` with SPA fallback. Remove the `/api/api` base from `frontend/src/api.js`.

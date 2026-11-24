@@ -1,22 +1,21 @@
 import axios from "axios";
 
+// Single API origin. In development the Vite proxy forwards `/api` verbatim to the
+// backend (no path rewrite); in production FastAPI serves both the built SPA and
+// the `/api` routes, so the browser talks to one origin either way.
 const http = axios.create({ baseURL: "/api", timeout: 30000 });
 
-// The management router is mounted at /api on the backend; the dev proxy strips
-// the first /api, so these calls use /api/api on the wire.
-const mgmt = axios.create({ baseURL: "/api/api", timeout: 30000 });
-
 export const management = {
-  personaDetail: (slug) => mgmt.get(`/personas/${slug}/detail`).then((r) => r.data),
-  updatePersona: (slug, body) => mgmt.patch(`/personas/${slug}`, body).then((r) => r.data),
-  accounts: () => mgmt.get("/accounts").then((r) => r.data),
-  storeCredential: (slug, body) => mgmt.post("/credentials", body, { params: { slug } }).then((r) => r.data),
-  credentialLive: (slug, live) => mgmt.post(`/credentials/${slug}/live`, { live }).then((r) => r.data),
-  verifyCredential: (slug, dryRun = true) => mgmt.post(`/credentials/${slug}/verify`, null, { params: { dry_run: dryRun } }).then((r) => r.data),
-  revokeCredential: (slug) => mgmt.post(`/credentials/${slug}/revoke`).then((r) => r.data),
-  activity: (limit = 50, personaSlug) => mgmt.get("/activity", { params: { limit, persona_slug: personaSlug } }).then((r) => r.data),
-  guidance: () => mgmt.get("/guidance").then((r) => r.data),
-  playbook: () => mgmt.get("/playbook").then((r) => r.data),
+  personaDetail: (slug) => http.get(`/personas/${slug}/detail`).then((r) => r.data),
+  updatePersona: (slug, body) => http.patch(`/personas/${slug}`, body).then((r) => r.data),
+  accounts: () => http.get("/accounts").then((r) => r.data),
+  storeCredential: (slug, body) => http.post(`/accounts/${slug}/credentials`, body).then((r) => r.data),
+  credentialLive: (slug, live) => http.post(`/accounts/${slug}/live`, { live }).then((r) => r.data),
+  verifyCredential: (slug, dryRun = true) => http.post(`/accounts/${slug}/verify`, null, { params: { dry_run: dryRun } }).then((r) => r.data),
+  revokeCredential: (slug) => http.post(`/accounts/${slug}/revoke`).then((r) => r.data),
+  activity: (limit = 50, personaSlug) => http.get("/activity", { params: { limit, persona_slug: personaSlug } }).then((r) => r.data),
+  guidance: () => http.get("/guidance").then((r) => r.data),
+  playbook: () => http.get("/playbook").then((r) => r.data),
 };
 
 export const api = {

@@ -1,0 +1,315 @@
+"""Core studio API — personas, generation, content, approval, publish, inbox, audit, metrics.
+
+Every route is mounted under ``/api`` (see app.main). Long-lived singletons (worker,
+scheduler, content service) live on ``request.app.state`` so tests can monkeypatch the
+module-level objects in app.main before the app starts.
+"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, HTTPException, Request
+from sqlmodel import Session, select
+
+from ..audit import verify_chain
+from ..config import get_settings, reload_settings
+from ..db import persist_kill_switch, read_kill_switch
+from ..models import ApprovalQueue, AuditLog, ContentItem, Persona
+from ..schemas import (ApprovalDecision, BatchApproval, BatchApprovalConfirmation, BatchWarning,
+                       GenerateRequest, KillSwitch, MetricRow, PersonaCreate, PersonaOut)
+from ..services import approval as approval_svc
+from ..services import inbound as inbound_svc
+from ..services import publisher as publisher_svc
+from ..services.content_service import _engine
+
+router = APIRouter(prefix="/api", tags=["core"])
+
+
+def _content_out(i: ContentItem) -> dict:
+    return {
+        "id": i.id, "persona_id": i.persona_id, "kind": i.kind, "status": i.status,
+        "caption": i.caption, "consistency_score": i.consistency_score,
+        "disclosure": i.disclosure, "payload_path": i.payload_path, "seed": i.seed,
+        "model_hash": i.model_hash, "created_at": i.created_at.isoformat(),
+        "published_as": i.published_as, "c2pa_path": i.c2pa_path,
+    }
+
+
+# --------------------------------------------------------------------------- meta
+@router.get("/health")
+def health(request: Request):
+    scheduler = request.app.state.scheduler
+    return {
+        "status": "ok",
+        "dry_run": get_settings().dry_run,
+        "global_kill_switch": read_kill_switch(),
+        "feature_video": get_settings().feature_video,
+        "consistency_threshold": get_settings().consistency_threshold,
+        "llm_model": get_settings().llm_model,
+        "llm_base_url": get_settings().llm_base_url,
+        "comfy_base_url": get_settings().comfy_base_url,
+        "scheduler": scheduler.status(),
+    }
+
+
+@router.post("/admin/reload")
+def reload():
+    reload_settings()
+    return {"ok": True}
+
+
+# --------------------------------------------------------------------------- personas
+@router.get("/personas", response_model=list[PersonaOut])
+def list_personas():
+    with Session(_engine()) as session:
+        rows = session.exec(select(Persona)).all()
+        return [PersonaOut(id=p.id, slug=p.slug, display_name=p.display_name,
+                           account_handle=p.account_handle, status=p.status,
+                           disclosure_line=p.disclosure_line, bio=p.bio) for p in rows]
+
+
+@router.post("/personas", response_model=PersonaOut)
+def create_persona(body: PersonaCreate):
+    with Session(_engine()) as session:
+        if session.exec(select(Persona).where(Persona.slug == body.slug)).first():
+            raise HTTPException(409, "persona slug already exists")
+        p = Persona(**body.model_dump())
+        session.add(p)
+        session.commit()
+        session.refresh(p)
+        return PersonaOut(id=p.id, slug=p.slug, display_name=p.display_name,
+                          account_handle=p.account_handle, status=p.status,
+                          disclosure_line=p.disclosure_line, bio=p.bio)
+
+
+@router.post("/kill-switch")
+def set_kill_switch(body: KillSwitch):
+    """Global and/or per-persona kill switch. Halts generation, scheduling, publishing."""
+    with Session(_engine()) as session:
+        if body.global_kill is not None:
+            # Persist first (GUARDRAILS H5), then sync the in-process cache so all four
+            # read sites (content_service/inbound/publisher/scheduler) see it immediately.
+            persist_kill_switch(body.global_kill)
+            get_settings().global_kill_switch = body.global_kill
+            from ..audit import append_audit
+
+            append_audit(session, actor="user", action="kill_switch", subject_type="system",
+                         subject_id="global", payload={"global_kill": body.global_kill})
+        if body.persona_slug:
+            p = session.exec(select(Persona).where(Persona.slug == body.persona_slug)).first()
+            if not p:
+                raise HTTPException(404, "persona not found")
+            p.status = "killed" if body.kill else "active"
+            from ..audit import append_audit
+
+            append_audit(session, actor="user", action="kill_switch", subject_type="persona",
+                         subject_id=p.id, payload={"status": p.status})
+        session.commit()
+    return {"global_kill_switch": read_kill_switch()}
+
+
+# --------------------------------------------------------------------------- generate
+@router.post("/generate")
+def generate(body: GenerateRequest, request: Request):
+    worker = request.app.state.worker
+    content_svc = request.app.state.content_svc
+    job_id = worker.submit(
+        content_svc.generate,
+        persona_slug=body.persona_slug, kind=body.kind,
+        prompt=body.prompt, batch_size=body.batch_size, actor="user",
+    )
+    return {"job_id": job_id, "status": "queued"}
+
+
+@router.get("/jobs/{job_id}")
+def job_status(job_id: str, request: Request):
+    """Return the job's current state without blocking.
+
+    The ``Worker`` uses the terminal statuses ``"done"`` and ``"error"`` (see worker.py); the client is
+    expected to poll. A server-side wait here would hold a request thread for the whole generation
+    and, if written against the wrong status names, spin forever.
+
+    NOTE: This job store is ephemeral (see worker.py). The job state reflects only the current
+    process. After a restart, historical jobs will no longer be visible. Use the audit log for
+    durable event history.
+    """
+    job = request.app.state.worker.get(job_id)
+    if not job:
+        raise HTTPException(404, "unknown job")
+    return job
+
+
+@router.get("/jobs")
+def jobs(request: Request, limit: int = 50):
+    """List the last N jobs from the in-memory store.
+
+    NOTE: These jobs are ephemeral and will be lost on restart. See worker.py for details.
+    For durable event history, use the audit log.
+    """
+    return request.app.state.worker.list_jobs(limit)
+
+
+# --------------------------------------------------------------------------- content
+@router.get("/content")
+def list_content(status: str | None = None, persona_slug: str | None = None, limit: int = 100):
+    with Session(_engine()) as session:
+        q = select(ContentItem)
+        if status:
+            q = q.where(ContentItem.status == status)
+        if persona_slug:
+            p = session.exec(select(Persona).where(Persona.slug == persona_slug)).first()
+            if p:
+                q = q.where(ContentItem.persona_id == p.id)
+        q = q.order_by(ContentItem.created_at.desc()).limit(limit)
+        return [_content_out(i) for i in session.exec(q).all()]
+
+
+@router.get("/content/{content_id}")
+def get_content(content_id: str):
+    with Session(_engine()) as session:
+        item = session.get(ContentItem, content_id)
+        if not item:
+            raise HTTPException(404, "not found")
+        return _content_out(item)
+
+
+# --------------------------------------------------------------------------- approval
+@router.get("/approval-queue")
+def approval_queue(persona_slug: str | None = None):
+    with Session(_engine()) as session:
+        return approval_svc.pending_items(session, persona_slug)
+
+
+@router.post("/approve")
+def approve(body: ApprovalDecision):
+    with Session(_engine()) as session:
+        try:
+            item = approval_svc.decide(session, body.content_item_id, body.decision,
+                                       note=body.note, actor="user", batch_id=body.batch_id)
+            session.commit()
+        except approval_svc.ApprovalError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {"id": item.id, "status": item.status}
+
+
+@router.post("/batch-approve")
+def batch_approve(body: BatchApproval):
+    with Session(_engine()) as session:
+        result = approval_svc.batch_decide(session, body.content_item_ids, body.decision,
+                                           note=body.note, actor="user")
+        session.commit()
+        return result
+
+
+@router.post("/batch-approve/confirm")
+def confirm_batch_approval(body: BatchApprovalConfirmation):
+    """Final confirmation endpoint for batch approval/reject (after preview)."""
+    with Session(_engine()) as session:
+        result = approval_svc.batch_decide(session, body.content_item_ids, body.decision,
+                                           note=body.note, actor="user")
+        session.commit()
+        return result
+
+
+@router.post("/batch-approve/warn")
+def warn_batch_approval(body: BatchWarning):
+    """Warn on large batch operations (>10 items); a separate confirm call proceeds."""
+    batch_size = len(body.content_item_ids)
+    if batch_size > 10:
+        return {
+            "warning": f"Large batch operation: {batch_size} items selected. "
+                       f"Please review carefully before proceeding. "
+                       f"Use /batch-approve/confirm to proceed.",
+            "batch_size": batch_size,
+            "decision": body.decision,
+        }
+    return {"warning": None, "proceed": True}
+
+
+# --------------------------------------------------------------------------- publish
+@router.post("/publish/{content_id}")
+def publish(content_id: str):
+    with Session(_engine()) as session:
+        try:
+            result = publisher_svc.publish(session, content_id, actor="user")
+            session.commit()
+        except publisher_svc.PublishError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return result
+
+
+# --------------------------------------------------------------------------- inbox
+@router.get("/inbox")
+def inbox(persona_slug: str | None = None):
+    with Session(_engine()) as session:
+        personas = session.exec(select(Persona)).all()
+        out = []
+        for p in personas:
+            if persona_slug and p.slug != persona_slug:
+                continue
+            out.append({"persona": p.slug, "items": inbound_svc.fetch_inbox(session, p)})
+        return out
+
+
+@router.post("/inbox/suggest-reply")
+def suggest_reply(persona_slug: str, text: str):
+    with Session(_engine()) as session:
+        p = session.exec(select(Persona).where(Persona.slug == persona_slug)).first()
+        if not p:
+            raise HTTPException(404, "persona not found")
+        item = inbound_svc.suggest_reply(session, p, text)
+        session.commit()
+        return {"id": item.id, "draft": item.caption, "status": item.status}
+
+
+# --------------------------------------------------------------------------- audit
+@router.get("/audit")
+def audit(limit: int = 200):
+    with Session(_engine()) as session:
+        rows = session.exec(select(AuditLog).order_by(AuditLog.id.desc()).limit(limit)).all()
+        return [{
+            "id": r.id, "ts": r.ts.isoformat(), "actor": r.actor, "action": r.action,
+            "subject_type": r.subject_type, "subject_id": r.subject_id,
+            "payload_hash": r.payload_hash, "row_hash": r.row_hash, "detail": r.detail,
+        } for r in rows]
+
+
+@router.get("/audit/verify")
+def audit_verify():
+    with Session(_engine()) as session:
+        ok, count, bad = verify_chain(session)
+        return {"ok": ok, "rows": count, "first_bad_id": bad}
+
+
+@router.get("/provenance")
+def provenance():
+    """Dangling payload paths + image items still missing a c2pa sidecar path."""
+    from ..services.provenance import provenance_report
+
+    with Session(_engine()) as session:
+        return provenance_report(session)
+
+
+# --------------------------------------------------------------------------- metrics
+@router.get("/metrics")
+def metrics():
+    """Content quality / consistency / approval throughput ONLY (H6 — no addiction proxies)."""
+    with Session(_engine()) as session:
+        items = session.exec(select(ContentItem)).all()
+        queued = session.exec(select(ApprovalQueue)).all()
+        scores = [i.consistency_score for i in items if i.consistency_score is not None]
+        audit_rows = len(session.exec(select(AuditLog)).all())
+        return [
+            MetricRow(metric="content_total", value=float(len(items))).model_dump(),
+            MetricRow(metric="content_published", value=float(
+                sum(1 for i in items if i.status == "published"))).model_dump(),
+            MetricRow(metric="content_rejected", value=float(
+                sum(1 for i in items if i.status == "rejected"))).model_dump(),
+            MetricRow(metric="consistency_mean",
+                      value=float(sum(scores) / len(scores)) if scores else 0.0).model_dump(),
+            MetricRow(metric="consistency_min", value=float(min(scores)) if scores else 0.0).model_dump(),
+            MetricRow(metric="approval_throughput",
+                      value=float(sum(1 for q in queued if q.status in {"approved", "rejected"}))).model_dump(),
+            MetricRow(metric="approval_pending",
+                      value=float(sum(1 for q in queued if q.status == "pending"))).model_dump(),
+            MetricRow(metric="audit_rows", value=float(audit_rows)).model_dump(),
+        ]

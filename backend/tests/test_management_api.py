@@ -37,14 +37,14 @@ def _make_persona(session: Session, slug: str, name: str) -> Persona:
 
 def test_01_mount_presence():
     """All management routes the dashboard depends on are registered under /api."""
-    from app.api import routes
+    from app.api import management as routes
 
     assert routes.router.prefix == "/api"
     paths = {r.path for r in routes.router.routes}
     expected = {
         "/api/personas/{slug}/detail", "/api/personas/{slug}", "/api/accounts",
-        "/api/credentials", "/api/credentials/{slug}/live",
-        "/api/credentials/{slug}/verify", "/api/credentials/{slug}/revoke",
+        "/api/accounts/{slug}/credentials", "/api/accounts/{slug}/live",
+        "/api/accounts/{slug}/verify", "/api/accounts/{slug}/revoke",
         "/api/activity", "/api/guidance", "/api/playbook",
     }
     missing = expected - paths
@@ -121,7 +121,7 @@ def test_06_revoke_credential_endpoint_persists(client, persona):
     with Session(get_engine()) as s:
         cred_svc.store(s, persona.id, "17841400000000000", "TOKEN")
         s.commit()
-    r = client.post(f"/api/credentials/{persona.slug}/revoke")
+    r = client.post(f"/api/accounts/{persona.slug}/revoke")
     assert r.status_code == 200, r.text
     assert r.json()["revoked"] is True
     with Session(get_engine()) as s:

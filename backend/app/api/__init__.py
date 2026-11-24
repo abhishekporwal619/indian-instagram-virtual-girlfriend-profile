@@ -1,0 +1,6 @@
+"""API package — one router per domain, all mounted under /api (docs/APP_INTEGRATION_PLAN.md §3)."""
+
+from .core import router as core_router
+from .management import router as management_router
+
+__all__ = ["core_router", "management_router"]

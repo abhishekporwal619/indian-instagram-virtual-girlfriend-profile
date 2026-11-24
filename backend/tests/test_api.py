@@ -45,7 +45,7 @@ def _get_with_timeout(client, url, timeout=2.0):
 
 
 def test_health(client):
-    r = client.get("/health")
+    r = client.get("/api/health")
     assert r.status_code == 200
     body = r.json()
     assert body["status"] == "ok"
@@ -53,14 +53,14 @@ def test_health(client):
 
 
 def test_personas_seeded(client):
-    r = client.get("/personas")
+    r = client.get("/api/personas")
     assert r.status_code == 200
     slugs = {p["slug"] for p in r.json()}
     assert slugs == {"ananya-iyer", "meera-sharma", "zoya-khan"}
 
 
 def test_audit_verify(client):
-    r = client.get("/audit/verify")
+    r = client.get("/api/audit/verify")
     assert r.status_code == 200
     assert r.json()["ok"] is True
 
@@ -72,13 +72,13 @@ def test_generate_is_async_and_queued(client, monkeypatch):
         return ["fake-id"]
 
     monkeypatch.setattr(app_main.content_svc, "generate", fake_generate)
-    r = client.post("/generate", json={"persona_slug": "ananya-iyer", "kind": "caption"})
+    r = client.post("/api/generate", json={"persona_slug": "ananya-iyer", "kind": "caption"})
     assert r.status_code == 200
     assert "job_id" in r.json()
 
 
 def test_metrics_have_no_addiction_proxies(client):
-    r = client.get("/metrics")
+    r = client.get("/api/metrics")
     assert r.status_code == 200
     names = {m["metric"] for m in r.json()}
     banned = {"streak", "intimacy", "response_latency", "dependency", "retention_score"}
@@ -107,7 +107,7 @@ def test_publish_unapproved_returns_client_error_not_server_error(client, person
         s.commit()
         item_id = item.id
 
-    r = client.post(f"/publish/{item_id}")
+    r = client.post(f"/api/publish/{item_id}")
     assert r.status_code in (400, 403, 409), f"publish without approval must return 4xx, got {r.status_code}"
     body = r.json()
     assert "approved" in body.get("detail", "").lower(), f"error message must mention approval status; got {body}"
@@ -132,7 +132,7 @@ def test_job_status_returns_terminal_status_without_blocking(client):
 
     # Submit a generate job (will complete instantly in dry_run mode)
     req = GenerateRequest(persona_slug="ananya-iyer", kind="caption", prompt="hello", batch_size=1)
-    r = client.post("/generate", json=req.model_dump())
+    r = client.post("/api/generate", json=req.model_dump())
     assert r.status_code == 200, f"generate must return 200; got {r.status_code}"
     body = r.json()
     assert "job_id" in body, "generate response must include job_id"
@@ -140,7 +140,7 @@ def test_job_status_returns_terminal_status_without_blocking(client):
 
     # Poll /jobs/{job_id} for the completed job — should return immediately
     start = time.perf_counter()
-    r = _get_with_timeout(client, f"/jobs/{job_id}")
+    r = _get_with_timeout(client, f"/api/jobs/{job_id}")
     elapsed = time.perf_counter() - start
     assert r.status_code == 200, f"completed job must return 200; got {r.status_code}"
     job = r.json()
@@ -149,7 +149,7 @@ def test_job_status_returns_terminal_status_without_blocking(client):
 
     # Test 404 for unknown job id
     start = time.perf_counter()
-    r = _get_with_timeout(client, "/jobs/unknown-job-id-that-never-existed")
+    r = _get_with_timeout(client, "/api/jobs/unknown-job-id-that-never-existed")
     elapsed = time.perf_counter() - start
     assert r.status_code == 404, f"unknown job must return 404; got {r.status_code}"
 
@@ -166,14 +166,14 @@ def test_job_status_list_returns_terminal_states(client):
 
     # Submit a generate job
     req = GenerateRequest(persona_slug="ananya-iyer", kind="caption", prompt="hello", batch_size=1)
-    r = client.post("/generate", json=req.model_dump())
+    r = client.post("/api/generate", json=req.model_dump())
     assert r.status_code == 200
     body = r.json()
     job_id = body["job_id"]
 
     # List jobs and verify the submitted job appears with a valid status
     start = time.perf_counter()
-    r = _get_with_timeout(client, "/jobs")
+    r = _get_with_timeout(client, "/api/jobs")
     elapsed = time.perf_counter() - start
     assert r.status_code == 200
     jobs = r.json()
