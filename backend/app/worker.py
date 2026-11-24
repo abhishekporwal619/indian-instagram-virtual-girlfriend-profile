@@ -1,12 +1,11 @@
 """Local worker queue (ARCHITECTURE §3). One background thread; jobs run in submission order.
 
-Deliberately dependency-free (stdlib only) so the studio has no external broker to operate.
-Each job records status/result/error for the dashboard's job view.
+No external broker is required: one daemon thread consumes a stdlib queue.
 
-**NOTE: JOB STORE IS EPHEMERAL.** The ``_jobs`` dict lives in a single daemon thread and is
-not persisted anywhere. Every job is lost on restart. The /jobs and /jobs/{id} endpoints reflect
-only the current process state. This is by design — the studio does not require durable job
-tracking; the audit log (append_audit) is the source of truth for generation events.
+Each job is recorded in the durable ``Job`` table (status/result/error), so it survives
+process restarts and is visible to the job monitor and schedule history.
+
+PHASE 2: Now using durable Job table (APP_INTEGRATION_PLAN.md). Jobs persist across restarts.
 """
 
 from __future__ import annotations
@@ -14,13 +13,38 @@ from __future__ import annotations
 import queue
 import threading
 import uuid
+from datetime import datetime, timezone
 from typing import Callable
+
+from sqlmodel import Session, select
+
+from app.db import get_engine
+from app.models import Job
+
+
+def _session() -> Session:
+    """Get a new database session."""
+    return Session(get_engine())
+
+
+def _job_out(job: Job) -> dict:
+    return {
+        "id": job.id,
+        "kind": job.kind,
+        "actor": job.actor,
+        "payload": job.payload,
+        "status": job.status,
+        "progress": job.progress,
+        "error": job.error,
+        "result": job.result,
+        "created_at": job.created_at.isoformat(),
+        "finished_at": job.finished_at.isoformat() if job.finished_at else None,
+    }
 
 
 class Worker:
     def __init__(self):
         self._q: queue.Queue = queue.Queue()
-        self._jobs: dict[str, dict] = {}
         self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
@@ -38,9 +62,28 @@ class Worker:
             self._thread.join(timeout=10)
 
     def submit(self, fn: Callable, **kwargs) -> str:
+        """Submit a job and return its ID.
+
+        Returns a durable job ID that persists in the database.
+        """
         job_id = uuid.uuid4().hex
+        actor = kwargs.get("actor", "user")
+        payload = {
+            key: value
+            for key, value in kwargs.items()
+            if key in {"persona_slug", "kind", "prompt", "batch_size"}
+        }
         with self._lock:
-            self._jobs[job_id] = {"id": job_id, "status": "queued", "result": None, "error": None}
+            with _session() as session:
+                session.add(Job(
+                    id=job_id,
+                    kind=payload.get("kind", "generate"),
+                    actor=actor,
+                    payload=payload,
+                    status="queued",
+                ))
+                session.commit()
+
         self._q.put((job_id, fn, kwargs))
         return job_id
 
@@ -50,28 +93,53 @@ class Worker:
                 job_id, fn, kwargs = self._q.get(timeout=0.5)
             except queue.Empty:
                 continue
+
             with self._lock:
-                self._jobs[job_id]["status"] = "running"
+                # Update status to running
+                with _session() as session:
+                    job = session.get(Job, job_id)
+                    if job:
+                        job.status = "running"
+                        session.commit()
+
             try:
                 result = fn(**kwargs)
                 with self._lock:
-                    self._jobs[job_id].update(status="done", result=result)
+                    # Update status to done
+                    with _session() as session:
+                        job = session.get(Job, job_id)
+                        if job:
+                            job.status = "done"
+                            job.result = result
+                            job.finished_at = datetime.now(timezone.utc)
+                            session.commit()
             except Exception as exc:  # noqa: BLE001 - record everything
                 with self._lock:
-                    self._jobs[job_id].update(status="error", error=f"{type(exc).__name__}: {exc}")
+                    # Update status to error
+                    with _session() as session:
+                        job = session.get(Job, job_id)
+                        if job:
+                            job.status = "error"
+                            job.error = f"{type(exc).__name__}: {exc}"
+                            job.finished_at = datetime.now(timezone.utc)
+                            session.commit()
 
     def get(self, job_id: str) -> dict | None:
-        with self._lock:
-            return dict(self._jobs.get(job_id, {})) or None
+        """Get job status from durable store."""
+        with _session() as session:
+            job = session.get(Job, job_id)
+            return _job_out(job) if job else None
 
     def list_jobs(self, limit: int = 50) -> list[dict]:
-        """Return the last N jobs from the in-memory store.
+        """Return the last N jobs from the durable store.
 
-        NOTE: These jobs are ephemeral and will be lost on restart. See module docstring.
+        PHASE 2: These jobs persist across restarts.
         """
-        with self._lock:
-            items = list(self._jobs.values())
-        return items[-limit:]
+        with _session() as session:
+            jobs = session.exec(
+                select(Job).order_by(Job.created_at.desc()).limit(limit)
+            ).all()
+            return [_job_out(job) for job in jobs]
 
 
 worker = Worker()

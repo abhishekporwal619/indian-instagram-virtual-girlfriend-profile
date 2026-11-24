@@ -128,9 +128,8 @@ def job_status(job_id: str, request: Request):
     expected to poll. A server-side wait here would hold a request thread for the whole generation
     and, if written against the wrong status names, spin forever.
 
-    NOTE: This job store is ephemeral (see worker.py). The job state reflects only the current
-    process. After a restart, historical jobs will no longer be visible. Use the audit log for
-    durable event history.
+    Jobs are persisted in the `jobs` table (see worker.py). Historical jobs remain visible
+    after a restart; terminal statuses are ``"done"`` and ``"error"``.
     """
     job = request.app.state.worker.get(job_id)
     if not job:
@@ -140,10 +139,9 @@ def job_status(job_id: str, request: Request):
 
 @router.get("/jobs")
 def jobs(request: Request, limit: int = 50):
-    """List the last N jobs from the in-memory store.
+    """List the last N jobs from the durable job store (`jobs` table).
 
-    NOTE: These jobs are ephemeral and will be lost on restart. See worker.py for details.
-    For durable event history, use the audit log.
+    Job history survives restarts; see worker.py for persistence details.
     """
     return request.app.state.worker.list_jobs(limit)
 

@@ -85,6 +85,8 @@ class ContentItem(SQLModel, table=True):
     updated_at: datetime = Field(default_factory=_now)
     status_changed_at: datetime = Field(default_factory=_now)
     detail: dict = Field(default_factory=dict, sa_column=Column(JSON))
+    edited_from_id: str | None = Field(default=None, foreign_key="contentitem.id", nullable=True, index=True)
+    edit_count: int = Field(default=0, nullable=False)
 
 
 class ApprovalQueue(SQLModel, table=True):
@@ -128,3 +130,38 @@ class AuditLog(SQLModel, table=True):
 class SystemState(SQLModel, table=True):
     key: str = Field(primary_key=True)
     value: str = Field(default="")
+
+
+# --- Phase 2: Durable job system tables (additive migration) ---
+
+class Job(SQLModel, table=True):
+    """Durable job record (Phase 2 of APP_INTEGRATION_PLAN.md).
+
+    Survives restarts, feeds Schedule → RunLog and Studio → job monitor.
+    """
+    id: str = Field(default_factory=_uuid, primary_key=True)
+    kind: str  # e.g., "generate", "caption", "image", "matrix", "cleanup"
+    actor: str  # e.g., "system:scheduler", "user", "api:studio/generate"
+    payload: dict = Field(default_factory=dict, sa_column=Column(JSON))
+    status: str = Field(default="queued", index=True)  # queued | running | done | error | cancelled
+    progress: float | None = None  # 0.0-1.0 progress for long-running jobs
+    error: str | None = None
+    result: dict | None = Field(default=None, sa_column=Column(JSON))
+    created_at: datetime = Field(default_factory=_now)
+    finished_at: datetime | None = None
+
+
+class ScheduleRun(SQLModel, table=True):
+    """Schedule run record (Phase 2 of APP_INTEGRATION_PLAN.md).
+
+    Tracks scheduler executions: cron/manual trigger, success/failure, items created.
+    """
+    id: str = Field(default_factory=_uuid, primary_key=True)
+    persona_id: str = Field(index=True)
+    job_id: str = Field(index=True)  # FK to Job table (nullable for manual runs)
+    trigger: str = Field(index=True)  # cron | manual
+    started_at: datetime = Field(default_factory=_now)
+    finished_at: datetime | None = None
+    items_created: int = 0  # number of ContentItem rows created
+    ok: bool = False  # True if all items created successfully
+    error: str | None = None

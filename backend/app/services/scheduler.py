@@ -2,20 +2,27 @@
 
 Generates DRAFTS on a per-persona cadence. It NEVER publishes, replies, or comments.
 Auto-approve does not exist. Conservative default cadence: one draft every 3 days.
+
+Every run is persisted as a durable Job row plus a ScheduleRun record
+(APP_INTEGRATION_PLAN.md §4). Auto-approve and publishing remain absent.
 """
 
 from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone
+from typing import TYPE_CHECKING
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.interval import IntervalTrigger
 from sqlmodel import Session, select
 
 from ..config import get_settings
-from ..models import Persona
+from ..models import Job, Persona, ScheduleRun
 from .content_service import ContentService, KilledError, PipelineError, _engine
+
+if TYPE_CHECKING:
+    from ..services.content_service import _engine as _engine_type
 
 log = logging.getLogger("studio.scheduler")
 
@@ -72,24 +79,71 @@ class SchedulerService:
             pass
 
     def _run_job(self, slug: str) -> None:
+        """Run a draft job and persist both a durable Job and a ScheduleRun row."""
         s = get_settings()
         if s.global_kill_switch:
             log.warning("global kill switch ON; skipping draft job for %s", slug)
             return
+
+        with Session(_engine()) as session:
+            persona = session.exec(select(Persona).where(Persona.slug == slug)).first()
+            if not persona or persona.status == "killed":
+                log.warning("persona %s killed; skipping", slug)
+                return
+            persona_id = persona.id
+
+        # One durable Job per run: the schedule history is auditable and survives
+        # process restarts just like user-submitted work.
+        started = datetime.now(timezone.utc)
+        job = Job(
+            kind="schedule",
+            actor="system:scheduler",
+            payload={"slug": slug},
+            status="running",
+            created_at=started,
+        )
+        with Session(_engine()) as session:
+            session.add(job)
+            session.commit()
+            job_id = job.id
+
+        items_created = 0
+        errors: list[str] = []
+        ok = True
         try:
-            with Session(_engine()) as session:
-                persona = session.exec(select(Persona).where(Persona.slug == slug)).first()
-                if not persona or persona.status == "killed":
-                    log.warning("persona %s killed; skipping", slug)
-                    return
-            # drafts only: one caption + one image, both land in the approval queue
             self.content.generate(slug, "caption", actor="system:scheduler")
+            items_created += 1
             self.content.generate(slug, "image", actor="system:scheduler")
-            log.info("draft job ran for %s", slug)
-        except KilledError as exc:
-            log.warning("draft job halted: %s", exc)
-        except PipelineError as exc:
-            log.error("draft job failed for %s: %s", slug, exc)
+            items_created += 1
+        except (KilledError, PipelineError) as exc:
+            ok = False
+            errors.append(f"{type(exc).__name__}: {exc}")
+        except Exception as exc:  # unexpected failures still get recorded
+            ok = False
+            errors.append(f"{type(exc).__name__}: {exc}")
+
+        finished = datetime.now(timezone.utc)
+        with Session(_engine()) as session:
+            persisted = session.get(Job, job_id)
+            if persisted:
+                persisted.status = "done" if ok else "error"
+                persisted.result = {"items_created": items_created}
+                persisted.error = "; ".join(errors) or None
+                persisted.finished_at = finished
+                session.add(persisted)
+            session.add(ScheduleRun(
+                id=f"schedule:{slug}:{finished.timestamp()}",
+                persona_id=persona_id,
+                job_id=job_id,
+                trigger="cron",
+                started_at=started,
+                finished_at=finished,
+                items_created=items_created,
+                ok=ok,
+                error="; ".join(errors) or None,
+            ))
+            session.commit()
+        log.info("scheduler: run %s ok=%s items=%s job=%s", slug, ok, items_created, job_id)
 
     def start(self) -> None:
         if self._started:
