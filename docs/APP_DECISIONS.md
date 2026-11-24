@@ -7,7 +7,7 @@ named in "reversibility".
 
 | ID | Decision | Choice | Status | Reversibility |
 |---|---|---|---|---|
-| D1 | Live Instagram publishing | Three supported paths: **(A)** direct Graph API with an owner-supplied token in the app, **(B)** Hermes drives the studio app itself through the browser under owner supervision, **(C)** manual export / user posts by hand. No tunnel; no browser automation of instagram.com | **owner answered; path B wording pending clarification** | Free until Phase 4 code lands; changing later only affects publish UI |
+| D1 | Live Instagram publishing | Three supported paths: **(A)** direct Graph API with an owner-supplied token in the app, **(B)** Hermes drives the **studio app itself** (local UI/API) under owner supervision, **(C)** manual export / user posts by hand. No tunnel; no browser automation of instagram.com | **confirmed** (path B clarified 2026-11-24) | Free until Phase 4 code lands; changing later only affects publish UI |
 | D2 | Video content kind | Ship Ken-Burns ffmpeg fallback as Studio kind `video` | **confirmed** (owner delegated) | Free — additive feature flag `feature_video` |
 | D3 | Auth | Localhost-trust, documented boundary | **confirmed** (owner delegated) | Free until Phase 7; adding a PIN later is additive |
 | D4 | Packaging | Production build served by FastAPI on one port; Vite dev kept for development | **confirmed** (owner delegated) | Free until Phase 6; dev proxy stays either way |
@@ -24,11 +24,10 @@ Recorded as three supported publish paths:
   URL is rejected (RUNBOOK §5); the app must refuse to go live until the owner also names a public
   host for assets. No cloud inference is involved, so H1 is not breached by the user's own Instagram
   traffic — but no tunnel is built unless the owner later amends GUARDRAILS §4.
-- **B — Agent-assisted via the studio app.** Hermes drives the studio UI/API (browser_exec) to run
-  approved actions under the owner's supervision. This touches only the local app, never instagram.com.
-  *Clarification requested:* whether "through browser" means driving the studio app (allowed) or
-  driving instagram.com directly (prohibited by H2 — browser automation of Instagram is on the
-  rejected-features list). Until confirmed, path B is scoped to the studio app only.
+- **B — Agent-assisted via the studio app.** Confirmed by owner (2026-11-24): Hermes drives the
+  **studio app itself** (local UI/API, e.g. browser_exec) to run approved actions under the owner's
+  supervision. It never drives instagram.com — browser automation of Instagram stays on the H2
+  rejected list with no approval path.
 - **C — Manual.** App exports the exact Graph payload + asset bundle; the owner posts by hand.
 
 Default remains dry-run until the owner completes one of A/B/C.
