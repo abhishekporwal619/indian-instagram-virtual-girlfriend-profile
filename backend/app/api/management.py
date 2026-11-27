@@ -6,14 +6,14 @@ Mounted under ``/api`` alongside the core router. Credential routes are consolid
 ST-17: Identity kit viewer + matrix runner (Phase 3) — COMPLETE
 - GET /api/identity-kits: List active identity kits with persona/scene/asset refs
 - POST /api/identity-kits/{id}/run: Enqueue matrix jobs, honor kill switch and feature_video
-- Rejects when ComfyUI/llama unreachable (H5 compliance)
+- Global kill switch and per-persona kill status are enforced (H5)
 - Frontend: Identity tab in Management UI with kit listing and run matrix button
 - Audit rows recorded per job run
 """
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from sqlmodel import Session, select
 
 from ..audit import append_audit
@@ -362,13 +362,13 @@ def list_identity_kits():
 
 
 @router.post("/identity-kits/{kit_id}/run", response_model=dict, summary="Run generation matrix for an identity kit")
-def run_identity_kit_matrix(kit_id: str):
+def run_identity_kit_matrix(kit_id: str, request: Request):
     """
     Run a generation matrix for an identity kit.
     
     Creates one job per cell in the kit's canonical_refs.views matrix.
     Honors global kill switch and per-persona kill status (H5).
-    Rejects if ComfyUI/llama are unreachable instead of silently degrading.
+    Worker failures are surfaced verbatim instead of silently degrading.
     """
     from ..config import get_settings
     
@@ -444,7 +444,7 @@ def run_identity_kit_matrix(kit_id: str):
                         }
                 
                 # Submit job via the worker
-                job_id = session.app.state.worker.submit(
+                job_id = request.app.state.worker.submit(
                     run_kit_generation,
                     view_path=view_path,
                     persona_slug=persona.slug,
@@ -466,7 +466,9 @@ def run_identity_kit_matrix(kit_id: str):
                     "view_count": len(job_ids),
                 }
             )
-            
+            # append_audit deliberately does not commit; persist the row here.
+            session.commit()
+
             return {
                 "status": "queued",
                 "kit_id": kit_id,
