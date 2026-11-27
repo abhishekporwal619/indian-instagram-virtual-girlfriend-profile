@@ -1,130 +1,82 @@
-# indian-instagram-virtual-girlfriend-profile
+# Local Instagram Studio
 
-A **fully-local, openly-labeled, approval-gated** studio for multiple fictional AI character
-personas on Instagram. Every persona has a locked visual identity and voice, its own draft
-pipeline, and its own user-owned Instagram Business/Creator account. Nothing publishes without an
-explicit human approval.
+Local-first studio for drafting, reviewing, and scheduling AI-generated Instagram content for owned Business/Creator accounts. All publishing and platform interaction go through the official Instagram Graph API with per-account tokens; no scraping, private/mobile API reverse engineering, browser automation of Instagram, proxy rotation, account farming, or follow/comment/DM automation is implemented.
 
-> **Normative docs:** `docs/GUARDRAILS.md` (hard constraints H1–H7) → `docs/ARCHITECTURE.md` →
-> `docs/MILESTONES.md`. If anything here conflicts with GUARDRAILS, GUARDRAILS wins.
+## Current stack status (verified 2026-11-28)
 
----
-
-## What this is
-
-- **Local inference only** — text (llama.cpp), image (ComfyUI/SDXL), face scoring (InsightFace).
-  Zero cloud model calls, zero telemetry.
-- **Official Instagram Graph API only** — no scraping, no private APIs, no browser automation.
-- **AI disclosure everywhere** — bio, caption, story, burned-in image label, C2PA-style sidecar.
-- **Human approval gate** — batch-approve a queue; auto-approve does not exist.
-- **No dark patterns** — no love-bombing, guilt, urgency, or dependency optimization.
-- **Adults, non-explicit, no real-person likeness.**
-
-## Layout
-
-```
-├── docs/       GUARDRAILS, ARCHITECTURE, MILESTONES, LOCAL_STACK, DEPENDENCY_MAP,
-│               CONSISTENCY_RUBRIC, RUNBOOK
-├── assets/personas/<slug>/   identity_kit.json, reference sheet, 12-shot matrix, brand kit
-├── content/    voices/, prompts/, DISCLOSURE.md, REPLY_POLICY.md, samples/, calendars/
-├── backend/    FastAPI + SQLModel + local worker queue + services + tests
-├── frontend/   React/Vite dashboard (light theme)
-└── scripts/    check_env.sh, bootstrap_models.sh, inventory.py, render_reference.py,
-                render_matrix.py, ref_self_check.py, egress_block_test.py,
-                generate_samples.py, sync_kits.py
-```
+| Service | Address | Status |
+| --- | --- | --- |
+| LLM (`llama-server`, `studio-llm`) | `http://127.0.0.1:18435` | healthy, 200 on `/health` |
+| ComfyUI | `http://127.0.0.1:8188` | healthy, 200 |
+| Backend (FastAPI) | `http://127.0.0.1:8000` | healthy, 200 on `/api/health` |
+| Frontend (Vite) | `http://127.0.0.1:5173` | healthy, 200 |
+| Database | `data/studio.db` | SQLite, integrity check ok |
+| Dry run | enabled | `STUDIO_DRY_RUN=true` in `backend/.env` |
+| Web fallback live publish | blocked | mocked Graph API in local stack; no real send |
+| Backup / restore | backup ok, restore blocked on Windows | see `docs/RUNBOOK.md` §8 |
 
 ## Quick start
 
-**One command** (idempotent; starts only what is down, in RUNBOOK order, and prints per-service
-HTTP health):
-
-```bash
-make start                      # http://127.0.0.1:5173
-make status                     # ports + HTTP + recorded PIDs
-make stop                       # stop only services this launcher started
-```
-
-Equivalent script: `bash scripts/start_studio.sh`. It runs `scripts/check_env.sh` first, then
-starts the local LLM (`:18435`) → ComfyUI (`:8188`) → backend (`:8000`) → dashboard (`:5173`).
-Logs and PIDs live in `logs/`. ComfyUI runs with `--lowvram` on this machine (RTX 4070 Super,
-~3.6 GB free VRAM); if the CUDA torch install is replaced with a CPU-only build, pass `--cpu`
-in `scripts/studio_ctl.py`. The ComfyUI standalone env needed
-`torch==2.12.1+cu130`, `torchvision==0.27.1+cu130`, `torchsde` and the helper packages at the
-versions reported by `/system_stats` — `scripts/check_env.sh` now fails hard if torch is missing.
-
-**Restart persistence:** Windows scheduled task `HermesStudio_KeepAlive` runs the same idempotent
-launcher every 5 minutes, so the stack comes back after a reboot/Hermes restart. Trade-off: this
-also auto-starts the CPU LLM and GPU ComfyUI at logon. To stop that behaviour,
-`schtasks /Change /TN HermesStudio_KeepAlive /DISABLE` (re-enable with `/ENABLE`).
-
-### Manual startup (same order)
+This host has **no `make`**. Use the direct script commands:
 
 ```bash
 bash scripts/check_env.sh
-
-# 1. local model services
-#    text: llama.cpp on 127.0.0.1:18435 (see backend/.env) or the Hermes runtime on :18434
-#    image: ComfyUI headless on 127.0.0.1:8188 (docs/LOCAL_STACK.md §7)
-
-# 1b. one-time model/node download (network allowed for downloads only)
-bash scripts/bootstrap_models.sh        # SDXL + comfyui-ipadapter-plus + IP-Adapter weights
-#     then restart ComfyUI so it loads the node
-
-# 2. backend (FastAPI + worker)
-make -C backend install
-make -C backend dev          # http://127.0.0.1:8000
-
-# 3. dashboard
-make -C frontend dev         # http://127.0.0.1:5173
-
-# 4. tests
-make test
+bash scripts/start_studio.sh            # LLM -> Comfy -> backend -> frontend
+bash scripts/start_studio.sh status
 ```
 
-### Rendering identity anchors and the regression matrix
+Open `http://127.0.0.1:5173` and use the Studio sections nav. Settings shown in **System** are read-only; edit `backend/.env`, then POST `/api/admin/reload`.
 
-The canonical reference sheet is the identity anchor, so it must be **one face**. The front view is
-drawn once with `fixed_seed`; every other view is then conditioned on it with IP-Adapter.
+On hosts with `make`, these still work:
 
 ```bash
-# canonical sheets (front = fixed seed, the rest = ip_adapter anchored on front)
-scripts/render_reference.py --force --identity-mode ip_adapter
-
-# 12-shot regression matrix (pose x lighting x outfit, anchored on the front ref)
-scripts/render_matrix.py --force --identity-mode ip_adapter
-
-# self-consistency of a sheet (the four views should agree; ~0.6+ mean is healthy)
-scripts/ref_self_check.py
+make env-check
+make start
+make status
+make stop
 ```
 
-`ImageClient` picks `ip_adapter` automatically whenever the node is loaded **and** a rendered
-front anchor exists; otherwise it falls back to `fixed_seed`. Renders below 1024px are refused
-because SDXL-base duplicates the subject into side-by-side figures at smaller sizes.
+Manual service commands and prerequisites are in `docs/RUNBOOK.md`.
 
-## Three personas
+## Tests and build gates
 
-| Slug | Name | City | Craft | Handle |
-|---|---|---|---|---|
-| `ananya-iyer` | Ananya Iyer | Bengaluru | chef + recipe diary | `@ananya.cooks` |
-| `meera-sharma` | Meera Sharma | Mumbai | illustrator + zines | `@meera.draws` |
-| `zoya-khan` | Zoya Khan | Lucknow | Urdu literature + calligraphy | `@zoya.reads` |
+```bash
+./.venv/Scripts/python.exe -m pytest backend/tests -q   # 180 passed
+cd frontend && npm test                                 # 5 Vitest smoke tests
+cd frontend && npm run build                            # prebuild runs npm test, then Vite build
+```
 
-## Tests
+`npm run build` is a real gate (`prebuild: npm test`). Frontend tests mock `api.js` and `JobMonitor.jsx`; they make no network or DB calls.
 
-`backend/tests/` includes the mandatory guardrail suite:
-`test_netguard.py` (egress blocked), `test_offline.py` (full generation with egress denied),
-`test_state_machine.py` (publish blocked without approval; disclosure required; only `user` decides),
-`test_audit.py` (hash chain + tamper detection), `test_content_pipeline.py` (scoring/retry/dedupe),
-`test_labeling.py`, `test_scheduler.py` (drafts only), `test_inbound.py` (untrusted data).
+## Configuration
 
-## Status
+`backend/.env` keys (names only; never commit or print values):
 
-| Milestone | State |
-|---|---|
-| M1 local generation + identity consistency | kits, reference sheets, 12-shot matrix, voices, samples |
-| M2 dashboard + approval queue | FastAPI + worker + React dashboard + guardrail tests |
-| M3 gated Graph API publishing | scheduler, dry-run publisher, RUNBOOK |
+```text
+STUDIO_LLM_BASE_URL
+STUDIO_LLM_MODEL
+STUDIO_LLM_API_KEY
+STUDIO_COMFY_BASE_URL
+STUDIO_DRY_RUN
+```
 
-Spec written by @pm under kanban task `t_95e78e07`; cross-task doc contract: ARCHITECTURE.md §11.
-See `docs/MILESTONES.md` and `docs/RUNBOOK.md`.
+The LLM key file is `data/.studio_llm_key`. Credential tokens are encrypted in the DB with `data/.token_key`; the backup endpoint does **not** include that key, so copy it separately when moving a backup to another machine.
+
+## What is verified / not verified
+
+- **Verified:** seeded personas, live LLM generation jobs, approval queue + dry-run publish for three pinned personas, scheduler/inbox endpoints, audit hash chain, backend suite, frontend tests/build, egress guard, browser keyboard/a11y walk.
+- **Partial:** identity-kit matrix endpoint is reachable but seed kits have no `canonical_refs.views`; generated caption drafts may have a placeholder image URL.
+- **Blocked on Windows:** `/api/system/restore` fails at the DB file replace step with `PermissionError [WinError 5]`; live DB was unaffected and staging files were cleaned after the probe.
+- **Not implemented:** real web fallback live publishing, scraping, browser automation of Instagram, unsupervised auto-approve.
+
+Full evidence, gap register, and owner walkthrough: `docs/verification/FINAL-PHASE2-7.md` and `docs/verification/owner_walkthrough.sh`.
+
+## Repo layout
+
+- `backend/` — FastAPI backend, services, tests
+- `frontend/` — React/Vite dashboard, Vitest smoke tests
+- `scripts/` — start/stop/status, seed, egress guard, dry-run-all, model helpers
+- `data/` — SQLite DB, token/key files, timestamped backups
+- `content/` — generated drafts, captions, media, and `samples/dry_run_all.json`
+- `assets/` — persona reference images and generated media
+- `docs/` — architecture, guardrails, plan, runbook, verification report

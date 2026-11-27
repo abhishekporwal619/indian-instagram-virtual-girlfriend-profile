@@ -56,7 +56,7 @@ SERVICES: dict[str, dict] = {
     },
     "backend": {
         "port": 8000,
-        "probe": "/health",
+        "probe": "/api/health",
         "cwd": str(ROOT / "backend"),
         "cmd": [str(PY), "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000"],
         "timeout": 120,

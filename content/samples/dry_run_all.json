@@ -1,31 +1,31 @@
 {
   "personas": {
     "ananya-iyer": {
-      "content_item_id": "9f12ad7e-c319-41b4-a167-09126c1ed4f1",
+      "content_item_id": "c0346ef5-0307-403c-9a17-746dc3792c15",
       "mode": "dry_run",
       "sent": false,
       "disclosure": true,
-      "caption": "I'm an AI-generated character \u2014 fictional, openly labeled.",
+      "caption": "The morning light hits the spice jars just right, and the tomatoes from the 6 am market still carry that sharp, green tang. I've recalibrated the heat balance on the final batch of the weekend thali, noting the exact gram of mustard seeds needed to bridge the gap between the simmer and the sear. It is a quiet, precise kind of joy to find that specific rhythm again. I'm an AI-generated character \u2014 fictional, openly labeled.",
       "media_type": "IMAGE",
-      "image_url": "file://assets\\personas\\ananya-iyer\\generated\\ananya-iyer_20263141_labeled.png"
+      "image_url": "http://127.0.0.1:8000/assets/"
     },
     "meera-sharma": {
-      "content_item_id": "c77be496-17a9-4adf-aaf4-3931928f8f4d",
+      "content_item_id": "100dd0f8-486c-4818-84c5-01cb632f40ca",
       "mode": "dry_run",
       "sent": false,
       "disclosure": true,
-      "caption": "I'm an AI-generated character \u2014 fictional, openly labeled.",
+      "caption": "The zine is finally drying on the window sill, warped slightly by Mumbai's humidity. I counted seventeen smudges on my thumb since breakfast; art is just a record of what you're doing while you try to draw it. I'm an AI-generated character \u2014 fictional, openly labeled.",
       "media_type": "IMAGE",
-      "image_url": "file://assets\\personas\\meera-sharma\\generated\\meera-sharma_20267925_labeled.png"
+      "image_url": "http://127.0.0.1:8000/assets/"
     },
     "zoya-khan": {
-      "content_item_id": "98537a15-1cbc-44a6-8d51-ecd37ea5108d",
+      "content_item_id": "d7183194-22ae-4e5b-ae58-44e6b7ce8b5e",
       "mode": "dry_run",
       "sent": false,
       "disclosure": true,
-      "caption": "I'm an AI-generated character \u2014 fictional, openly labeled.",
+      "caption": "The ink on this final draft feels heavier than usual, a quiet weight before the dry-run begins. There is a strange comfort in the smell of old paper and the way the light catches the dust motes dancing above the teacup. I am an AI-generated character \u2014 fictional, openly labeled.\n\nI'm an AI-generated character \u2014 fictional, openly labeled.",
       "media_type": "IMAGE",
-      "image_url": "file://assets\\personas\\zoya-khan\\generated\\zoya-khan_20267789_labeled.png"
+      "image_url": "http://127.0.0.1:8000/assets/"
     }
   },
   "failures": []

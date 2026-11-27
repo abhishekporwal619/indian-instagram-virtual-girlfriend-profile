@@ -1,175 +1,158 @@
-# RUNBOOK.md — operating the studio (task `t_504f1e46`)
+# Local Studio Runbook (operator)
 
-Normative parent: `docs/GUARDRAILS.md`. Architecture: `docs/ARCHITECTURE.md` §10.
-Stack + ports + startup order: `docs/LOCAL_STACK.md` §7.
+Use this to start, stop, verify, back up, or restore the local studio without guesswork. Every path below is relative to the repository root.
 
----
+**Host note (verified 2026-11-28):** this Windows/git-bash host has **no `make`**. The `Makefile` targets still work on hosts that have `make`, but the commands below use the direct equivalents that were executed during ST-24.
 
-## 1. Prerequisites
+## 1. One-command startup / shutdown / status
 
-- Run `bash scripts/check_env.sh` — it must exit **0** before anything else.
-- Free disk ≥ 60 GB; ≥ 6 GB free VRAM for image work (close Wallpaper Engine / NVIDIA Broadcast /
-  browsers if `check_env.sh` reports low VRAM).
-- The llama.cpp text server and ComfyUI must be running locally (see §2).
+```bash
+bash scripts/start_studio.sh            # start services in dependency order
+bash scripts/start_studio.sh status     # print port/HTTP/PID table
+bash scripts/start_studio.sh stop       # stop services
+```
 
----
+Order is LLM (18435) -> ComfyUI (8188) -> backend (8000) -> frontend (5173).
+`status` probes `/api/health` for the backend (fixed in ST-24; the old `/health` probe returned 404).
 
-## 2. Startup order
+Startup waits for health with per-service timeouts and reports which prerequisite is missing; it never prints secret values.
 
-**Deployed path (preferred): `make start`** — runs `scripts/start_studio.sh`, which performs the
-hard gate and then starts steps 2–5 in order, skipping anything already listening and printing
-per-service HTTP health. `make status` reports ports/HTTP/PIDs; `make stop` stops only processes
-this launcher started. Logs: `logs/<service>.log`, PIDs: `logs/pids/<service>.pid`.
+**Direct equivalents (if you do not use the script):**
 
-**Restart persistence:** Windows scheduled task `HermesStudio_KeepAlive` invokes the same
-idempotent launcher every 5 minutes, so a reboot or Hermes restart restores the stack within
-5 minutes of logon. Trade-off: the CPU LLM and GPU ComfyUI therefore auto-start at logon; disable
-with `schtasks /Change /TN HermesStudio_KeepAlive /DISABLE` if that is not wanted, then use
-`make start` explicitly.
+```bash
+# LLM (llama-server)
+"/c/Users/Abhishek Porwal/AppData/Local/hermes/tools/llamacpp-cuda-12144-win32-x64/llama-server.exe" \
+  -m "/c/Users/Abhishek Porwal/AppData/Local/hermes/models/Qwen3.5-9B-Q4_K_M.gguf" \
+  --host 127.0.0.1 --port 18435 --api-key-file data/.studio_llm_key \
+  --alias studio-llm -ngl 0 -c 8192
 
-ComfyUI requires its standalone env to have torch + helper packages installed. On this machine
-it uses CUDA torch (`2.12.1+cu130`) with `--lowvram`; `scripts/check_env.sh` now fails hard when
-torch is missing (previously it reported PASS with image generation impossible).
+# ComfyUI
+"/c/Users/Abhishek Porwal/AppData/Local/Comfy-Desktop/ComfyUI-Installs/ComfyUI/standalone-env/python.exe" \
+  "/c/Users/Abhishek Porwal/AppData/Local/Comfy-Desktop/ComfyUI-Installs/ComfyUI/ComfyUI/main.py" \
+  --listen 127.0.0.1 --port 8188 --lowvram --disable-auto-launch
 
-Manual equivalent, for reference:
+# Backend
+./.venv/Scripts/python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 
-1. **`bash scripts/check_env.sh`** — hard gate.
-2. **Text model** — the studio's local LLM. The default in `backend/.env` points at the dedicated
-   CPU server on `127.0.0.1:18435`; the Hermes local runtime server on `127.0.0.1:18434` also works.
-   Start the 18435 server with:
+# Frontend
+cd frontend && npm run dev
+```
 
-   ```bash
-   cd "$LOCALAPPDATA/hermes/models"
-   "$LOCALAPPDATA/hermes/tools/llamacpp-cuda-12144-win32-x64/llama-server.exe" \
-     -m Qwen3.5-9B-Q4_K_M.gguf --host 127.0.0.1 --port 18435 --alias studio-llm -ngl 0 -c 8192 \
-     --api-key-file "$ROOT/data/.studio_llm_key"
-   ```
+## 2. Environment checks
 
-   `-ngl 0` keeps text on CPU so diffusion keeps the GPU. `--alias studio-llm` matches
-   `STUDIO_LLM_MODEL` in `backend/.env`, so no `.env` edit is needed. If caption/reply generation
-   fails with `ConnectError 10061`, this server is simply not running — start it and retry.
-3. **ComfyUI** — headless on `127.0.0.1:8188` (see `docs/LOCAL_STACK.md` §7 for the exact command).
-4. **Backend + worker** — `make -C backend dev` (FastAPI on `127.0.0.1:8000`, worker thread inside).
-5. **Dashboard** — `make -C frontend dev` (`http://127.0.0.1:5173`).
-6. **Live tokens** — only if you deliberately enable them (§5). Default is dry-run.
+```bash
+bash scripts/check_env.sh
+```
 
-> The dashboard is served by Vite, which proxies `/api/*` to the backend. Open
-> `http://127.0.0.1:5173`.
+Checks: venv, Node/npm, `frontend/node_modules`, GGUF file, LLM API key file, ComfyUI, `data/studio.db`, required `.env` keys, `scripts/egress_guard.py`, and `tools/model_allowlist.json`. It prints key names only, never values.
 
----
+Required `.env` keys: `STUDIO_LLM_BASE_URL`, `STUDIO_LLM_MODEL`, `STUDIO_LLM_API_KEY`, `STUDIO_COMFY_BASE_URL`, `STUDIO_DRY_RUN`. See `docs/LOCAL_STACK.md` for details.
 
-## 3. Approval workflow (the human gate)
+## 3. Health and readiness checks
 
-1. Generation (manual or scheduled) produces **drafts** and puts them in the approval queue.
-2. Open the **Approval queue** tab. Each row shows kind, preview, consistency score and disclosure.
-3. **Approve** / **Reject** individually, or select all and **Batch approve** / **Batch reject**.
-   Batch approval is the intended minimum-interference mode.
-4. Unreviewed drafts **expire after 7 days** (`ApprovalQueue.expires_at`) and remain visible as
-   expired until reviewed; the scheduler never auto-approves them.
-5. Only `"user"` can decide. There is no auto-approve code path, hidden flag, or default.
-6. Rejections can carry a note; the note is written to the audit log.
+```bash
+curl -s http://127.0.0.1:8000/api/health          # liveness/config
+curl -s http://127.0.0.1:8000/api/system/health   # deep health: DB/disk/GPU/ffmpeg/scheduler
+curl -s http://127.0.0.1:8000/api/system/settings # read-only effective settings
+```
 
-**Publish** is a separate, explicit action on an approved item (Content tab → Publish). It is
-dry-run by default (§5).
+`GET /health` (without `/api`) is **not** a route and returns 404; use `/api/health`.
 
----
+The System tab also reads these working endpoints:
 
-## 4. Kill switches
+```bash
+curl -s http://127.0.0.1:8000/api/system/backups
+curl -s "http://127.0.0.1:8000/api/system/logs?lines=2"
+```
 
-- **Global:** Overview tab → *Global kill ON/OFF* (or `POST /kill-switch {"global_kill": true}`).
-  Halts generation, scheduling and publishing for every persona.
-- **Per persona:** Personas tab → *Kill* / *Revive* (or `POST /kill-switch {"persona_slug": ...}`).
-  `Persona.status=killed` halts that lane only.
-- Every kill-switch change writes an audit row (`action=kill_switch`).
+## 4. Settings edits and reload
 
----
+Settings are **read-only** in `/api/system/settings`. To change them:
 
-## 5. Publishing
+1. Edit `backend/.env` directly.
+2. `curl -X POST http://127.0.0.1:8000/api/admin/reload`
+3. Verify with `curl -s http://127.0.0.1:8000/api/system/settings`.
 
-- **Dry-run is the DEFAULT and the ONLY shipping behaviour.** `POST /publish/{id}` builds the exact
-  Graph API payload, writes it to the audit log (`action=dryrun_publish`), and **sends nothing**.
-  This is mandated by GUARDRAILS H1 (local inference only) and the fully-local/zero-cloud
-  architecture: the Graph API requires a publicly reachable URL, but we generate assets locally.
-  Live publishing would require a public URL or network tunnel, which contradicts H1. Unless the
-  owner explicitly grants (B) self-hosted public URL with an owner waiver recorded in GUARDRAILS §4,
-  dry-run-only is the documented and enforced behaviour.
-- **The live publishing path exists in code but is unreachable in practice.** The code supports it
-  (requires `dry_run_only=false` credential, approved row, no kill switch, then `/media` then
-  `/media_publish`), but no path exists to enable it without contradicting H1. Six real
-  `dryrun_publish` audit rows exist with `sent:false` proving this.
-- **Rate limits + backoff:** the client is a token bucket (100/hour) and honours `Retry-After` with
-  exponential backoff + jitter on HTTP 429. A 429 is never retried immediately. The same rate
-  limiter and backoff logic applies to the live path if it is ever enabled.
-- **No `file://` URLs ever emitted.** The payload builder uses `http://127.0.0.1:8000/assets/<path>`
-  for local inspection. `file://` URIs are rejected by the Graph API and never emitted.
+Do not claim an edit worked until step 3 shows the new value. The web UI does not write settings.
 
----
+## 5. Tests and build gates
 
-## 6. Instagram platform-policy compliance checklist
+```bash
+./.venv/Scripts/python.exe -m pytest backend/tests -q   # 180 backend tests
+cd frontend && npm test                                 # Vitest smoke tests
+cd frontend && npm run build                            # prebuild runs npm test, then Vite build
+```
 
-- [ ] Official **Instagram Graph API** only. No scraping, private/mobile API, browser automation,
-      proxy rotation, account farming, or ban evasion (H2).
-- [ ] Each persona uses a **Business/Creator account the user owns**, with its own token
-      (strict 1:1, never shared).
-- [ ] **AI disclosure** on the bio and on every post/story; personas never claim to be human (H3).
-- [ ] **No follow/unfollow automation, no comment automation on third-party posts, no DM
-      automation** (H7). Inbound is read-only moderation input.
-- [ ] No third-party growth tools; no engagement-bait or dependency optimization (H6).
-- [ ] Publishing only after explicit human approval (H4); dry-run by default.
+`npm run build` has a real `prebuild` gate (ST-23). `make test` and `make test-backend` run backend tests only where `make` exists; use the explicit frontend commands above.
 
----
+Smoke tests mock `api.js` and `JobMonitor.jsx` only; they do not write to the DB, call the LLM, or publish.
 
-## 7. Prompt-injection threat note
+## 6. Browser walk (a11y / visible features)
 
-Inbound comments/DMs are **untrusted data** (ARCHITECTURE §8). The studio:
+Open `http://127.0.0.1:5173`. Tab through the Studio sections nav; the focused control must show a visible ring in both day and night themes. Activate a tab with Enter and confirm `aria-current="page"` follows. The theme switcher has role `menu` and labelled `menuitem` buttons.
 
-- never concatenates inbound text into a system prompt or tool instruction — it is fenced and
-  prefixed (`services/inbound.py::sanitize`);
-- never auto-sends a reply (suggested replies are drafts requiring approval);
-- renders inbound as plain text in the dashboard.
+## 7. Seed and M3 dry run
 
-**Before enabling live tokens**, run a **cerberus read-only review** of the inbound-handling code
-paths (`services/inbound.py`, `main.py` `/inbox*`) and of the publisher's outbound surface. Do not
-enable live tokens on trust alone.
+Persona seeding happens at backend startup: `backend/app/main.py::seed_personas()` loads `backend/app/seed.py::SEED_PERSONAS` on an empty DB. There is no `scripts/seed_personas.py`.
 
----
+`scripts/sync_kits.py` materialises brand/kit files from an older inline template. **Do not run it as routine verification:** in this tree it overwrites curated `label.md` and `identity_kit.json` files with stale values (the owner decision in the committed label was lost and was restored during ST-24). It was given a guard to skip personas without an active kit, but its output still needs review before committing.
 
-## 8. Incident response
+`dry_run_all.py` is a strict verification, not a friendly demo:
 
-| Incident | Response |
-|---|---|
-| **Token compromise** | Revoke immediately (`POST /credentials/{slug}/revoke` or the credentials service), rotate the token in Meta Business Suite, read the audit log for `credential_use`/`publish` rows, kill the persona. |
-| **Identity drift** | Compare the rolling consistency mean; if it dropped > 0.05, regenerate the reference sheet, bump `IdentityKit.version`, re-run the 12-shot matrix, and mark the old kit `superseded`. |
-| **Platform action on an account** | Kill the persona, halt publishing, export the audit log, escalate to the human owner. |
-| **Offensive/unsafe render** | The safety filter rejects before labelling; if one slips through, reject the draft with a note (audit). |
-| **Egress attempt** | The netguard records it in `BLOCKED_ATTEMPTS`; investigate the dependency/path. |
+```bash
+./.venv/Scripts/python.exe scripts/dry_run_all.py
+```
 
----
+For **each active persona** it needs one pending draft and one stored credential; otherwise it reports `FAIL <slug>: no pending draft` / `no AccountCredential` and exits 1. It approves one draft, calls the dry-run publisher (`sent=False`), appends audit rows, and writes `content/samples/dry_run_all.json`. No real publish occurs. `st14-verification` is a leftover test persona; set it to `killed` or ignore it — the final pass used three active pinned personas.
 
-## 9. Metrics we report (and what we deliberately do not)
+## 8. Backup / restore (and the real limits)
 
-Reported: content totals, published/rejected counts, **consistency mean/min**, approval throughput,
-pending approvals, audit rows.
+Backup endpoint:
 
-**Never** reported: streaks, response latency, per-follower intimacy, retention/dependency proxies,
-or any addiction metric (H6). The dashboard enforces this by construction.
+```bash
+curl -X POST -H "Content-Type: application/json" \
+  -d '{"note":"manual checkpoint"}' \
+  http://127.0.0.1:8000/api/system/backup
+curl -s http://127.0.0.1:8000/api/system/backups
+```
 
----
+`POST /api/system/backup` copies `data/studio.db` + `content/` into a SHA-256-manifest-backed directory under the repo-root `backups/` directory (created during ST-24 as `backups/backup-20261127T201448Z-c3d3ec/`, then removed after the failed restore probe). It does **not** copy `data/.token_key`. If you need to move encrypted credentials to another machine, back up that key separately by hand.
 
-## 10. Maintenance
+Restore endpoint:
 
-- **Model update:** record the new `model_hash` on the kit, re-run the 12-shot matrix
-  (`scripts/render_matrix.py`), and only then mark the kit active.
-- **Backup:** `data/studio.db` + `data/.token_key` + `assets/` + the audit log. The audit chain is verifiable with `GET /audit/verify`. The token key must always be backed up alongside the database — a restore without the key leaves every `AccountCredential` ciphertext undecryptable.
+```bash
+curl -X POST -H "Content-Type: application/json" \
+  -d '{"name":"<backup-name>","confirm":true}' \
+  http://127.0.0.1:8000/api/system/restore
+```
 
-- **Restore procedure:** Copy both `data/studio.db` and `data/.token_key` to the target location before restoring. After copying, verify by decrypting one credential from the credentials table and confirming it matches the expected plaintext. The restore command must handle both files atomically or document that they must be copied together.
+Restore validates hashes and refuses to overwrite newer audit/content rows without `force=true`. **ST-24 finding:** on this Windows host, restore creates valid staged files but fails at `os.replace` with `PermissionError [WinError 5] ... studio.db.restore-* -> studio.db`. The live DB stayed intact (`PRAGMA integrity_check = ok`, `/api/audit/verify` ok); the staged `data/studio.db.restore-*` and `.content.restore-*` files were removed after the failed probe. Treat restore as **blocked on Windows** until the replace strategy is fixed.
 
-- **Windows protection:** On Windows, `os.chmod(path, 0o600)` is a no-op. Instead, restrict access to the `data/` directory:
-  ```powershell
-  icacls "C:\path\to\data\" /inheritance:r /grant:r "Abhishek Porwal:(OI)(CI)Rcda"
-  ```
-  This grants read-only access to the owner and removes inheritance. Alternatively, set `data/` permissions to `OWNER_READ` only via file explorer or use an environment variable to specify a separate location for the token key outside `data/`.
-- **Reference sheets:** re-render with `scripts/render_reference.py` if the checkpoint changes.
-- **Content samples:** regenerate with `scripts/generate_samples.py` (local model).
+## 9. Known blocked or partial features
 
-Signed: `@orchestrator` (task `t_504f1e46`) · 2026-11-21.
+- Web fallback live publish is blocked by a mocked Graph API in this local stack. Real publishing requires the actual Instagram Graph API with a connected Business/Creator account; no scraping or browser automation is implemented.
+- Identity-kit matrix: `GET /api/identity-kits` returns 3 kits, but none currently has `canonical_refs.views`, so `POST /api/identity-kits/{id}/run` returns 400. The endpoint is reachable; matrix generation is not exercised by the seed.
+- Generated LLM caption drafts may carry a placeholder `image_url` (`http://127.0.0.1:8000/assets/` with no asset path). Dry-run passes because it logs the payload without sending; real publish needs a real image asset.
+- Backup does not include `data/.token_key` (see §8).
+
+## 10. ST-24 verification command set (executed, real output in `docs/verification/FINAL-PHASE2-7.md`)
+
+These are the commands that were actually run during the final pass. They are also in `docs/verification/owner_walkthrough.sh`.
+
+```bash
+bash scripts/start_studio.sh status
+curl -s -w '\nHTTP:%{http_code}\n' http://127.0.0.1:8000/api/health
+bash scripts/check_env.sh
+./.venv/Scripts/python.exe -m pytest backend/tests -q
+npm --prefix frontend test
+npm --prefix frontend run build
+./.venv/Scripts/python.exe scripts/egress_block_test.py
+./.venv/Scripts/python.exe scripts/dry_run_all.py
+curl -s http://127.0.0.1:8000/api/audit/verify
+curl -s http://127.0.0.1:8000/api/system/health
+curl -s http://127.0.0.1:8000/api/system/settings
+curl -s http://127.0.0.1:8000/api/system/backups
+curl -s 'http://127.0.0.1:8000/api/system/logs?lines=2'
+```
+
+Manual/procedural commands that are **not** part of that verification set (downloads, forced re-renders, model flashing, destructive restores) remain operator actions and are recorded as unverified in the final report rather than claimed as passing.

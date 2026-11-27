@@ -112,6 +112,9 @@ def main() -> int:
                 select(IdentityKit).where(IdentityKit.persona_id == p.id,
                                           IdentityKit.status == "active")
             ).first()
+            if kit is None:
+                print(f"skip {p.slug}: no active identity kit")
+                continue
             base = ROOT / "assets" / "personas" / p.slug
             (base / "reference").mkdir(parents=True, exist_ok=True)
             (base / "matrix").mkdir(parents=True, exist_ok=True)

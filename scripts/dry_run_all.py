@@ -70,7 +70,7 @@ def main() -> int:
             item = approval_svc.decide(session, item.id, "approve",
                                        note="M3 end-to-end dry run", actor="user")
             session.commit()
-            print(f"  approved {item.id} (score {item.consistency_score:.3f})")
+            print(f"  approved {item.id} (score {(item.consistency_score or 0.0):.3f})")
 
             result = publisher_svc.publish(session, item.id, actor="user")
             session.commit()
