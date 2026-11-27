@@ -83,7 +83,7 @@ def test_revoke_endpoint_actually_commits(client, persona):
     with Session(get_engine()) as s:
         cred_svc.store(s, persona.id, "1", "T1")
         s.commit()
-    r = client.post(f"/api/accounts/{persona.slug}/revoke")
+    r = client.post(f"/api/accounts/{persona.slug}/revoke", json={"confirm": True})
     assert r.status_code == 200, r.text
     with Session(get_engine()) as s:
         assert _cred(s, persona.id).revoked_at is not None

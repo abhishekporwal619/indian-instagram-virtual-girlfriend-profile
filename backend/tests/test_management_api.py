@@ -6,11 +6,15 @@ mocked ``Session`` and asserted on MagicMock plumbing, so they failed without te
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 
 from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
+from app.audit import append_audit
 from app.db import get_engine
 from app.models import AccountCredential, AuditLog, ContentItem, Persona
 
@@ -165,7 +169,7 @@ def test_06_revoke_credential_endpoint_persists(client, persona):
     with Session(get_engine()) as s:
         cred_svc.store(s, persona.id, "17841400000000000", "TOKEN")
         s.commit()
-    r = client.post(f"/api/accounts/{persona.slug}/revoke")
+    r = client.post(f"/api/accounts/{persona.slug}/revoke", json={"confirm": True})
     assert r.status_code == 200, r.text
     assert r.json()["revoked"] is True
     with Session(get_engine()) as s:
@@ -193,3 +197,148 @@ def test_07_activity_honours_persona_slug_filter(persona):
                    for r in mine)
         # an unknown slug attributes nothing rather than guessing a persona
         assert all(r["persona"] is None for r in get_activity(s, 50, "no-such-persona"))
+
+
+# ---------------------------------------------------------------------------
+# ST-19: account management payloads and audit evidence.
+# The UI tests (frontend/src/Management.test.jsx) render the same data to assert
+# that no token value can reach the DOM. Here we assert the API side.
+# ---------------------------------------------------------------------------
+SECRET = "SUPER_SECRET_TOKEN_VALUE"
+
+
+def _store(client, persona, *, live=False):
+    r = client.post(f"/api/accounts/{persona.slug}/credentials", json={
+        "ig_user_id": "17841400000000000",
+        "token": SECRET,
+        "dry_run_only": not live,
+    })
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_08_accounts_list_has_no_secret_and_reports_real_state(client, persona):
+    _store(client, persona)
+    data = client.get("/api/accounts").json()
+    # The fixture seeds three personas; each must get a card, but only this one has a credential.
+    assert len(data) == 3
+    row = next(r for r in data if r["persona_slug"] == persona.slug)
+    assert all(not r["has_credential"] for r in data if r["persona_slug"] != persona.slug)
+    assert row["persona_name"] == persona.display_name
+    assert row["persona_handle"] == persona.account_handle
+    assert row["ig_user_id"] == "1784…0000"  # masked, never the raw credential payload
+    assert row["live"] is False and row["connected"] is True
+    assert "instagram_content_publish" in row["scopes"]
+    assert row["scope_mask"] == "instagram_basic (+1)"
+    assert row["has_credential"] is True and row["revoked"] is False
+    assert row["token_age_days"] == 0
+    assert all("token" not in r and "token_ciphertext" not in r for r in data)
+    assert SECRET not in json.dumps(data)
+
+
+def test_09_dry_run_verify_and_mode_toggle_reflect_in_state(client, persona):
+    _store(client, persona)
+    dry = client.post(f"/api/accounts/{persona.slug}/verify", params={"dry_run": True})
+    assert dry.status_code == 200, dry.text
+    assert dry.json()["mode"] == "dry_run"
+    assert dry.json()["result"] == "dry-run: no live API call"
+    assert SECRET not in json.dumps(dry.json())
+
+    # A second dry-run verify is safe and adds another audit row; the card shows the latest.
+    again = client.post(f"/api/accounts/{persona.slug}/verify", params={"dry_run": True})
+    assert again.status_code == 200, again.text
+    row = next(r for r in client.get("/api/accounts").json() if r["persona_slug"] == persona.slug)
+    assert row["last_verify_result"] == "dry-run: no live API call"
+    assert row["last_verify_at"]
+
+    assert client.post(f"/api/accounts/{persona.slug}/live", json={"live": True}).json()["live"] is True
+    row = next(r for r in client.get("/api/accounts").json() if r["persona_slug"] == persona.slug)
+    assert row["live"] is True and row["dry_run_only"] is False
+    assert client.post(f"/api/accounts/{persona.slug}/live", json={"live": False}).json()["live"] is False
+
+    with Session(get_engine()) as s:
+        for action in ("credential_store", "credential_verify", "credential_live_toggle"):
+            logs = s.exec(select(AuditLog).where(AuditLog.action == action)).all()
+            assert logs, f"missing audit action {action}"
+            assert all(row.actor == "user" for row in logs)
+            assert all(SECRET not in json.dumps(row.detail) for row in logs)
+        verify_logs = s.exec(select(AuditLog).where(AuditLog.action == "credential_verify")).all()
+        assert len(verify_logs) == 2
+        assert all(row.detail.get("result") == "dry-run: no live API call" for row in verify_logs)
+        assert all(row.detail.get("mode") == "dry_run" for row in verify_logs)
+
+
+def test_10_credential_errors_are_unchanged_and_no_token_leaks(client, persona):
+    missing = client.post(f"/api/accounts/{persona.slug}/verify", params={"dry_run": True})
+    assert missing.status_code == 400
+    assert missing.json()["detail"] == "no credential for persona"
+    _store(client, persona)
+    client.post(f"/api/accounts/{persona.slug}/revoke", json={"confirm": True})
+    revoked = client.post(f"/api/accounts/{persona.slug}/verify", params={"dry_run": True})
+    assert revoked.status_code == 400
+    assert revoked.json()["detail"] == "credential revoked"
+    assert SECRET not in json.dumps(revoked.json())
+
+
+def test_11_revoke_requires_explicit_confirmation(client, persona):
+    _store(client, persona)
+    unconfirmed = client.post(f"/api/accounts/{persona.slug}/revoke", json={"confirm": False})
+    assert unconfirmed.status_code == 400
+    assert unconfirmed.json()["detail"] == "revoke requires explicit confirmation"
+    before = next(r for r in client.get("/api/accounts").json() if r["persona_slug"] == persona.slug)
+    assert before["revoked"] is False
+
+    confirmed = client.post(f"/api/accounts/{persona.slug}/revoke", json={"confirm": True})
+    assert confirmed.status_code == 200 and confirmed.json()["revoked"] is True
+    row = next(r for r in client.get("/api/accounts").json() if r["persona_slug"] == persona.slug)
+    assert row["revoked"] is True and row["connected"] is False
+    with Session(get_engine()) as s:
+        log = s.exec(select(AuditLog).where(AuditLog.action == "credential_revoke")).first()
+        assert log is not None and log.actor == "user"
+        assert SECRET not in json.dumps(log.detail)
+
+
+def test_12_publish_history_is_per_persona_and_has_no_secret(client, persona):
+    from app.services.publisher import build_graph_payload
+
+    _store(client, persona)
+    with Session(get_engine()) as s:
+        other = _make_persona(s, "history-other", "Other")
+        s.commit()
+        own = ContentItem(persona_id=persona.id, kind="caption", status="published",
+                          caption="mine", payload_path="assets/p.png", disclosure=True)
+        theirs = ContentItem(persona_id=other.id, kind="caption", status="published",
+                             caption="secret-other", payload_path="assets/q.png", disclosure=True)
+        s.add_all([own, theirs])
+        s.flush()
+        for item, ts in ((own, "2026-01-01T00:00:00Z"), (theirs, "2026-01-02T00:00:00Z")):
+            append_audit(s, actor="user", action="dryrun_publish", subject_type="content_item",
+                         subject_id=item.id, detail={"mode": "dry_run", "sent": False,
+                                                    "preview": build_graph_payload(item, persona if item == own else other),
+                                                    "ts": ts})
+        s.commit()
+
+    r = client.get(f"/api/accounts/{persona.slug}/publish-history?limit=50")
+    assert r.status_code == 200, r.text
+    rows = r.json()
+    assert len(rows) == 1
+    assert rows[0]["persona"] == persona.slug and rows[0]["sent"] is False
+    assert rows[0]["mode"] == "dry_run" and rows[0]["status"] == "published"
+    assert "secret-other" not in json.dumps(rows)
+    assert SECRET not in json.dumps(rows)
+    assert client.get("/api/accounts/no-such-persona/publish-history").json() == []
+
+
+def test_13_account_ui_never_renders_credentials_and_confirms_revoke():
+    """The account card's rendered text is built only from non-secret account fields."""
+    source = (Path(__file__).resolve().parents[2] / "frontend" / "src" / "Management.jsx").read_text(encoding="utf-8")
+    # No token value, ciphertext or raw payload is interpolated into JSX text.
+    for forbidden in ("{row.token}", "{r.token}", "token_ciphertext", ".ciphertext"):
+        assert forbidden not in source
+    # The form clears the secret immediately after storing it.
+    assert 'setForm({ ig_user_id: "", token: "", dry_run_only: true })' in source
+    # Destructive/mode actions go through an explicit confirmation dialog.
+    assert 'role="alertdialog"' in source
+    assert "Confirm revoke" in source
+    assert "Confirm mode change" in source
+    assert 'body: JSON.stringify({ confirm: true })' in source

@@ -194,51 +194,222 @@ function PersonaDetail({ personas, notify }) {
   );
 }
 
+// Presentational account card: exported so the "no secrets in the DOM" and
+// explicit-confirmation guarantees are testable without a browser (SSR markup).
+export function AccountCard({
+  row,
+  busy = false,
+  confirmAction = null,
+  historyOpen = false,
+  history = [],
+  onVerify,
+  onMode,
+  onRevoke,
+  onAskConfirm,
+  onCancelConfirm,
+  onToggleHistory,
+}) {
+  const key = row.persona_slug;
+  const confirmRevoke = confirmAction === `${key}:revoke`;
+  const confirmMode = confirmAction === `${key}:mode`;
+  const modeLabel = row.live ? "live" : "dry-run";
+  return (
+    <div className="card">
+      <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
+        <h3 style={{ margin: 0 }}>
+          {row.persona_name} <span className="tag blue">{row.persona_slug}</span>
+          {row.persona_handle ? <span className="small muted"> {row.persona_handle}</span> : null}
+        </h3>
+        <div className="row">
+          {row.connected ? <span className="tag green">connected</span> : <span className="tag">not connected</span>}
+          {row.revoked ? <span className="tag red">revoked</span> : null}
+          <span className={row.live ? "tag red" : "tag green"}>{modeLabel}</span>
+          {row.verified ? <span className="tag green">verified</span> : null}
+        </div>
+      </div>
+      <div className="grid cols-4" style={{ marginTop: 10 }}>
+        <div className="small"><span className="muted">IG user id</span><br />{row.ig_user_id || "—"}</div>
+        <div className="small"><span className="muted">Scopes</span><br />{row.scope_mask || "—"}</div>
+        <div className="small"><span className="muted">Owner</span><br />{row.owner || "—"}</div>
+        <div className="small"><span className="muted">Token age</span><br />{row.token_age_days == null ? "—" : `${row.token_age_days} day(s)`}</div>
+      </div>
+      <p className="small muted" style={{ margin: "8px 0" }}>
+        Last verify: {row.last_verify_result || "never verified"}
+        {row.last_verify_at ? ` · ${row.last_verify_at}` : ""}
+        {row.created_at ? ` · stored ${row.created_at}` : ""}
+      </p>
+      <div className="row" style={{ flexWrap: "wrap" }}>
+        <button className="btn sm secondary" disabled={busy || !row.has_credential} onClick={() => onVerify?.(row)}>
+          Verify credential
+        </button>
+        <button className="btn sm secondary" disabled={busy || !row.has_credential || row.revoked} onClick={() => onMode?.(row)}>
+          {row.live ? "Switch to dry-run" : "Enable live mode"}
+        </button>
+        <button className="btn sm danger" disabled={busy || !row.has_credential || row.revoked} onClick={() => onAskConfirm?.(`${key}:revoke`)}>
+          Revoke credential
+        </button>
+        <button className="btn sm secondary" onClick={() => onToggleHistory?.(row)}>
+          {historyOpen ? "Hide publish history" : "Publish history"}
+        </button>
+      </div>
+      {confirmRevoke ? (
+        <div className="card" role="alertdialog" aria-label={`Confirm revoke for ${key}`} style={{ marginTop: 10, borderColor: "var(--bad)" }}>
+          <p className="small">
+            Confirm revoke for @{row.persona_handle || key}? This disables publishing until a new credential is stored.
+          </p>
+          <div className="row">
+            <button className="btn sm secondary" disabled={busy} onClick={() => onCancelConfirm?.()}>Cancel</button>
+            <button className="btn sm danger" disabled={busy} onClick={() => onRevoke?.(row)}>Confirm revoke</button>
+          </div>
+        </div>
+      ) : null}
+      {confirmMode ? (
+        <div className="card" role="alertdialog" aria-label={`Confirm mode change for ${key}`} style={{ marginTop: 10 }}>
+          <p className="small">
+            Confirm {row.live ? "dry-run" : "live"} mode for @{row.persona_handle || key}?
+            {row.live ? " Live API calls stop." : " Publishing will use the official Graph API after explicit approval."}
+          </p>
+          <div className="row">
+            <button className="btn sm secondary" disabled={busy} onClick={() => onCancelConfirm?.()}>Cancel</button>
+            <button className="btn sm" disabled={busy} onClick={() => onMode?.(row, true)}>Confirm mode change</button>
+          </div>
+        </div>
+      ) : null}
+      {historyOpen ? (
+        <div style={{ marginTop: 10 }}>
+          {history.length === 0 ? <div className="empty small">No publish attempts recorded yet.</div> : (
+            <table>
+              <thead><tr><th>when</th><th>mode</th><th>sent</th><th>status</th><th>published as</th><th>result</th></tr></thead>
+              <tbody>{history.map((h) => (
+                <tr key={h.id ?? `${h.ts}-${h.content_item_id}`}>
+                  <td className="small">{h.ts}</td>
+                  <td className="small">{h.mode === "live" ? <span className="tag red">live</span> : <span className="tag green">dry-run</span>}</td>
+                  <td className="small">{h.sent ? "yes" : "no"}</td>
+                  <td className="small">{h.status || "—"}</td>
+                  <td className="small">{h.published_as || "—"}</td>
+                  <td className="small">{h.error || (h.caption || "").slice(0, 60) || "—"}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+const jsonFetch = async (path, options) => {
+  const res = await fetch(path, options);
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.detail || `${res.status} ${res.statusText}`);
+  return body;
+};
+
 function Accounts({ personas, notify }) {
   const [rows, setRows] = useState([]);
   const [slug, setSlug] = useState(personas[0]?.slug || "");
   const [form, setForm] = useState({ ig_user_id: "", token: "", dry_run_only: true });
+  const [busy, setBusy] = useState(false);
+  const [confirmAction, setConfirmAction] = useState(null);
+  const [historyOpen, setHistoryOpen] = useState(null);
+  const [history, setHistory] = useState({});
+
   const load = useCallback(async () => {
-    try { setRows(await management.accounts()); } catch (e) { notify(`accounts failed: ${e.message}`); }
+    try { setRows(await management.accounts()); }
+    catch (e) { notify(`accounts failed: ${e.message}`); }
   }, [notify]);
   useEffect(() => { load(); }, [load]);
-  const run = async (fn, ok) => {
-    try { const r = await fn(); notify(`${ok}: ${JSON.stringify(r).slice(0, 160)}`); await load(); }
-    catch (e) { notify(`${ok} failed: ${e.message}`); }
+
+  const verify = async (row) => {
+    setBusy(true);
+    try {
+      const r = await management.verifyCredential(row.persona_slug, true);
+      notify(`verify ${row.persona_slug}: ${r.result || r.note || "ok"}`);
+      await load();
+    } catch (e) { notify(`verify ${row.persona_slug} failed: ${e.message}`); }
+    finally { setBusy(false); }
   };
+
+  const changeMode = async (row, confirmed = false) => {
+    if (!confirmed) { setConfirmAction(`${row.persona_slug}:mode`); return; }
+    setBusy(true);
+    try {
+      await management.credentialLive(row.persona_slug, !row.live);
+      notify(`${row.persona_slug}: ${row.live ? "dry-run" : "live"} mode enabled`);
+      setConfirmAction(null);
+      await load();
+    } catch (e) { notify(`mode change failed: ${e.message}`); }
+    finally { setBusy(false); }
+  };
+
+  const revoke = async (row) => {
+    setBusy(true);
+    try {
+      await jsonFetch(`/api/accounts/${encodeURIComponent(row.persona_slug)}/revoke`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirm: true }),
+      });
+      notify(`${row.persona_slug}: credential revoked`);
+      setConfirmAction(null);
+      await load();
+    } catch (e) { notify(`revoke failed: ${e.message}`); }
+    finally { setBusy(false); }
+  };
+
+  const toggleHistory = async (row) => {
+    const key = row.persona_slug;
+    if (historyOpen === key) { setHistoryOpen(null); return; }
+    setHistoryOpen(key);
+    if (history[key]) return;
+    try {
+      const items = await jsonFetch(`/api/accounts/${encodeURIComponent(key)}/publish-history?limit=50`);
+      setHistory((h) => ({ ...h, [key]: items }));
+    } catch (e) { notify(`publish history failed: ${e.message}`); }
+  };
+
+  const store = async () => {
+    setBusy(true);
+    try {
+      await management.storeCredential(slug, form);
+      notify(`credential stored for ${slug}`);
+      setForm({ ig_user_id: "", token: "", dry_run_only: true }); // never keep the token in the DOM
+      await load();
+    } catch (e) { notify(`credential store failed: ${e.message}`); }
+    finally { setBusy(false); }
+  };
+
   return (
     <>
-      <div className="card">
-        <h3>Connected accounts</h3>
+      <div className="grid cols-2">
         {rows.length === 0 && <div className="empty">No personas found.</div>}
-        <table>
-          <thead><tr><th>persona</th><th>IG user id</th><th>mode</th><th>scopes</th><th>status</th><th></th></tr></thead>
-          <tbody>{rows.map((r) => (
-            <tr key={r.persona_slug}>
-              <td>{r.persona_name} <span className="small muted">{r.persona_slug}</span></td>
-              <td className="small">{r.ig_user_id || "—"}</td>
-              <td>{r.dry_run_only ? <span className="tag green">dry-run</span> : <span className="tag red">LIVE</span>}</td>
-              <td className="small">{r.scopes?.join(", ") || "—"}</td>
-              <td className="small">{r.revoked_at ? <span className="tag red">revoked</span> : "active"}</td>
-              <td className="row">
-                <button className="btn sm secondary" onClick={() => run(() => management.verifyCredential(r.persona_slug, true), "dry-run verify")}>Verify</button>
-                <button className="btn sm secondary" onClick={() => run(() => management.credentialLive(r.persona_slug, r.dry_run_only), r.dry_run_only ? "enable live" : "back to dry-run")}>{r.dry_run_only ? "Enable live" : "Use dry-run"}</button>
-                <button className="btn sm danger" disabled={!r.ig_user_id} onClick={() => run(() => management.revokeCredential(r.persona_slug), "revoke")}>Revoke</button>
-              </td>
-            </tr>
-          ))}</tbody>
-        </table>
+        {rows.map((r) => (
+          <AccountCard
+            key={r.persona_slug}
+            row={r}
+            busy={busy}
+            confirmAction={confirmAction}
+            historyOpen={historyOpen === r.persona_slug}
+            history={history[r.persona_slug] || []}
+            onVerify={verify}
+            onMode={changeMode}
+            onRevoke={revoke}
+            onAskConfirm={setConfirmAction}
+            onCancelConfirm={() => setConfirmAction(null)}
+            onToggleHistory={toggleHistory}
+          />
+        ))}
       </div>
       <div className="card" style={{ marginTop: 12 }}>
         <h3>Store a credential</h3>
-        <p className="small muted">Encrypted at rest. Dry-run is the default; live publishing requires an explicit opt-in above.</p>
+        <p className="small muted">Encrypted at rest. Dry-run is the default; live publishing requires an explicit opt-in above. Never automate instagram.com — publishing uses the official Graph API only.</p>
         <div className="grid cols-2">
           <div><label>Persona</label><select value={slug} onChange={(e) => setSlug(e.target.value)}>{personas.map((p) => <option key={p.slug} value={p.slug}>{p.display_name}</option>)}</select></div>
           <div><label>Instagram user id</label><input value={form.ig_user_id} onChange={(e) => setForm({ ...form, ig_user_id: e.target.value })} /></div>
           <div><label>Access token</label><input type="password" value={form.token} onChange={(e) => setForm({ ...form, token: e.target.value })} /></div>
           <div className="row" style={{ alignItems: "flex-end" }}>
             <label><input type="checkbox" checked={form.dry_run_only} onChange={(e) => setForm({ ...form, dry_run_only: e.target.checked })} /> dry-run only</label>
-            <button className="btn ok" disabled={!form.token || !form.ig_user_id} onClick={() => run(() => management.storeCredential(slug, form), "credential stored")}>Store credential</button>
+            <button className="btn ok" disabled={busy || !form.token || !form.ig_user_id} onClick={store}>Store credential</button>
           </div>
         </div>
       </div>

@@ -9,16 +9,28 @@ ST-17: Identity kit viewer + matrix runner (Phase 3) — COMPLETE
 - Global kill switch and per-persona kill status are enforced (H5)
 - Frontend: Identity tab in Management UI with kit listing and run matrix button
 - Audit rows recorded per job run
+
+ST-19: Accounts tab (Phase 4) — account cards + publish history
+- GET /api/accounts: masked connection cards (handle, scope mask, live flag,
+  last verify result, token age). No token or ciphertext is ever returned.
+- POST /api/accounts/{slug}/verify: records the verification result in the audit chain,
+  so the card can show it immediately on the next read.
+- GET /api/accounts/{slug}/publish-history: dry-run/live publish records reconstructed
+  from the append-only audit log plus the current ContentItem state.
 """
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+from typing import Any, cast
+
 from fastapi import APIRouter, HTTPException, Request
+from sqlalchemy import desc
 from sqlmodel import Session, select
 
 from ..audit import append_audit
 from ..db import get_engine
-from ..models import AccountCredential, ContentItem, IdentityKit, Persona
+from ..models import AccountCredential, AuditLog, ContentItem, IdentityKit, Persona
 from ..schemas import (ActivityItem, ConnectionListOut, GuidanceItem, PersonaDetailOut,
                        PersonaOut, PersonaUpdate, PlaybookItem, IdentityKitOut)
 from ..services import credentials as cred_svc
@@ -153,22 +165,74 @@ def update_persona(slug: str, body: PersonaUpdate):
 # Accounts (consolidated credential lifecycle)
 # ------------------------------------------------------------------------
 
-@router.get("/accounts", response_model=list[ConnectionListOut], summary="List connected accounts")
+def _mask_account_id(value: str) -> str:
+    """Show just enough of an IG user id to recognise the account, never a secret."""
+    if not value or len(value) <= 8:
+        return "••••"
+    return f"{value[:4]}…{value[-4:]}"
+
+
+def _scope_mask(scopes: list[str] | None) -> str:
+    if not scopes:
+        return "—"
+    if len(scopes) == 1:
+        return str(scopes[0])
+    return f"{scopes[0]} (+{len(scopes) - 1})"
+
+
+def _age_days(created_at: datetime | None) -> int | None:
+    if created_at is None:
+        return None
+    if created_at.tzinfo is None:
+        created_at = created_at.replace(tzinfo=timezone.utc)
+    return max(0, (datetime.now(timezone.utc) - created_at).days)
+
+
+def _last_verify(session: Session, credential_id: str | None) -> tuple[str, str | None]:
+    """Latest verification outcome for a credential, from the append-only audit chain."""
+    if not credential_id:
+        return "never verified", None
+    row = session.exec(
+        select(AuditLog)
+        .where(AuditLog.action == "credential_verify",
+               AuditLog.subject_type == "account_credential",
+               AuditLog.subject_id == credential_id)
+        .order_by(desc(cast(Any, AuditLog.id)))
+    ).first()
+    if not row:
+        return "never verified", None
+    return (row.detail.get("result") or "verified (no detail)", row.ts.isoformat())
+
+
+@router.get("/accounts", response_model=list[dict], summary="List connected accounts")
 def list_accounts():
-    """List all connected Instagram accounts (masked)."""
+    """List all personas with a masked connection card (no token/ciphertext fields)."""
     with Session(_engine()) as session:
         personas = session.exec(select(Persona)).all()
         out = []
         for p in personas:
             cred = session.exec(select(AccountCredential).where(AccountCredential.persona_id == p.id)).first()
-            out.append(ConnectionListOut(
-                persona_slug=p.slug, persona_name=p.display_name, persona_handle=p.account_handle,
-                ig_user_id=cred.ig_user_id if cred else "", dry_run_only=cred.dry_run_only if cred else True,
-                scopes=cred.scopes if cred else [], owner=cred.owner if cred else "",
-                created_at=cred.created_at.isoformat() if cred else "",
-                revoked_at=cred.revoked_at.isoformat() if cred and cred.revoked_at else None,
-                verified=False,
-            ))
+            result, verify_at = _last_verify(session, cred.id if cred else None)
+            out.append({
+                "persona_slug": p.slug,
+                "persona_name": p.display_name,
+                "persona_handle": p.account_handle,
+                "ig_user_id": _mask_account_id(cred.ig_user_id) if cred else "",
+                "has_credential": bool(cred),
+                "connected": bool(cred and cred.revoked_at is None),
+                "revoked": bool(cred and cred.revoked_at is not None),
+                "live": bool(cred and not cred.dry_run_only and cred.revoked_at is None),
+                "dry_run_only": cred.dry_run_only if cred else True,
+                "scopes": cred.scopes if cred else [],
+                "scope_mask": _scope_mask(cred.scopes if cred else None),
+                "owner": cred.owner if cred else "",
+                "created_at": cred.created_at.isoformat() if cred else "",
+                "revoked_at": cred.revoked_at.isoformat() if cred and cred.revoked_at else None,
+                "token_age_days": _age_days(cred.created_at) if cred else None,
+                "last_verify_result": result,
+                "last_verify_at": verify_at,
+                "verified": verify_at is not None and not result.lower().startswith("failed"),
+            })
         return out
 
 
@@ -214,7 +278,11 @@ def set_credential_live(slug: str, body: dict):
 
 @router.post("/accounts/{slug}/verify", response_model=dict, summary="Verify credential via Graph API")
 def verify_credential(slug: str, dry_run: bool = True):
-    """Verify a credential via Graph API debug_token (opt-in, audited)."""
+    """Verify a credential (dry-run by default) and persist the outcome for the account card.
+
+    The audit row stores only the result string — never the token, ciphertext or full
+    Graph response. CredentialError messages are passed through unchanged.
+    """
     with Session(_engine()) as session:
         persona = session.exec(select(Persona).where(Persona.slug == slug)).first()
         if not persona:
@@ -223,19 +291,39 @@ def verify_credential(slug: str, dry_run: bool = True):
             token_str = cred_svc.get_token(session, persona.id)
         except cred_svc.CredentialError as exc:
             raise HTTPException(400, str(exc))
+        cred = session.exec(
+            select(AccountCredential).where(AccountCredential.persona_id == persona.id)
+        ).first()
+        if not cred:
+            raise HTTPException(400, "no credential for persona")
+
+        def record(mode: str, verified: bool, result: str) -> None:
+            append_audit(
+                session, actor="user", action="credential_verify",
+                subject_type="account_credential", subject_id=cred.id,
+                payload={"mode": mode},
+                detail={"mode": mode, "verified": verified, "result": result},
+            )
+            session.commit()
+
         if dry_run:
-            return {"mode": "dry_run", "verified": False, "note": "dry-run mode; no live API call"}
-        # Live verify
+            result = "dry-run: no live API call"
+            record("dry_run", False, result)
+            return {"mode": "dry_run", "verified": False, "result": result,
+                    "note": "dry-run mode; no live API call"}
+
         from ..netguard import sync_client
         try:
             url = "https://graph.instagram.com/debug_token"
             with sync_client(allow_external=True, timeout=30) as client:
                 r = client.post(url, data={"access_token": token_str})
             if r.status_code != 200:
-                raise HTTPException(400, f"Graph API error: {r.status_code}")
+                raise RuntimeError(f"Graph API error: {r.status_code}")
             data = r.json()
+            result = "live: verified"
+            record("live", True, result)
             return {
-                "mode": "live", "verified": True,
+                "mode": "live", "verified": True, "result": result,
                 "data": {
                     "ig_user_id": data.get("data", {}).get("user_id", ""),
                     "scopes": data.get("data", {}).get("scopes", []),
@@ -243,15 +331,17 @@ def verify_credential(slug: str, dry_run: bool = True):
                 },
             }
         except Exception as e:
-            append_audit(session, actor="user", action="credential_verify",
-                         subject_type="account_credential", subject_id=persona.id,
-                         payload={"error": str(e)})
-            raise HTTPException(500, f"verify failed: {e}")
+            message = str(e).replace(token_str, "***") if token_str else str(e)
+            result = f"failed: {message[:200]}"
+            record("live", False, result)
+            raise HTTPException(500, f"verify failed: {message}")
 
 
 @router.post("/accounts/{slug}/revoke", response_model=dict, summary="Revoke credential")
-def revoke_credential(slug: str):
-    """Revoke a credential."""
+def revoke_credential(slug: str, body: dict | None = None):
+    """Revoke a credential, but only after an explicit confirmation step (H4)."""
+    if not body or body.get("confirm") is not True:
+        raise HTTPException(400, "revoke requires explicit confirmation")
     with Session(_engine()) as session:
         persona = session.exec(select(Persona).where(Persona.slug == slug)).first()
         if not persona:
@@ -262,6 +352,58 @@ def revoke_credential(slug: str):
             return {"revoked": True, "id": cred.id}
         except cred_svc.CredentialError as exc:
             raise HTTPException(400, str(exc))
+
+
+@router.get("/accounts/{slug}/publish-history", response_model=list[dict],
+            summary="Publish history for one account")
+def publish_history(slug: str, limit: int = 50):
+    """Dry-run and live publish records for a persona, newest first.
+
+    The audit chain is the source of truth for attempts; ContentItem supplies the
+    per-item status. The Graph payload echo is rebuilt locally (no token involved).
+    """
+    with Session(_engine()) as session:
+        persona = session.exec(select(Persona).where(Persona.slug == slug)).first()
+        if not persona:
+            return []
+        items = session.exec(select(ContentItem).where(ContentItem.persona_id == persona.id)).all()
+        by_id = {i.id: i for i in items}
+        if not by_id:
+            return []
+        audit_actions = ("dryrun_publish", "publish_dry_run", "publish")
+        rows = session.exec(
+            select(AuditLog)
+            .where(cast(Any, AuditLog.action).in_(audit_actions),
+                   cast(Any, AuditLog.subject_id).in_(list(by_id)))
+            .order_by(desc(cast(Any, AuditLog.id)))
+            .limit(max(1, min(limit, 200)))
+        ).all()
+        from ..services.publisher import build_graph_payload
+
+        out = []
+        for row in rows:
+            item = by_id.get(row.subject_id)
+            if not item:
+                continue
+            mode = "dry_run" if row.action in ("dryrun_publish", "publish_dry_run") else "live"
+            out.append({
+                "id": row.id,
+                "ts": row.ts.isoformat(),
+                "action": row.action,
+                "persona": persona.slug,
+                "mode": mode,
+                "sent": mode == "live",
+                "actor": row.actor,
+                "content_item_id": item.id,
+                "status": item.status,
+                "published_as": item.published_as,
+                "caption": item.caption,
+                "disclosure": item.disclosure,
+                "asset_path": item.payload_path,
+                "payload": build_graph_payload(item, persona),
+                "error": (row.detail or {}).get("error"),
+            })
+        return out
 
 
 # ------------------------------------------------------------------------
