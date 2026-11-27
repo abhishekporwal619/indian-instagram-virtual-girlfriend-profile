@@ -205,14 +205,15 @@ def edit_content_caption(content_id: str, body: EditCaptionRequest):
     GUARDRAILS H3/H4: This is an edit action, not a publish action. The edited item
     must still pass disclosure and approval gates before publishing.
     """
-    from app.db import get_engine
-
     # One session for the whole operation: the new row, its audit entry and its
     # approval-queue row commit atomically. Never commit a detached object here.
-    with Session(get_engine()) as session:
-        new_item = ContentService().edit_caption(content_id, body.caption, actor="user",
-                                                 session=session)
-        session.commit()
+    with Session(_engine()) as session:
+        try:
+            new_item = ContentService().edit_caption(content_id, body.caption, actor="user",
+                                                     session=session)
+            session.commit()
+        except approval_svc.ApprovalError as exc:
+            raise HTTPException(404, str(exc)) from exc
         return {"id": new_item.id, "status": new_item.status,
                 "caption": new_item.caption, "edited_from_id": new_item.edited_from_id,
                 "edit_count": new_item.edit_count}
@@ -225,7 +226,7 @@ def get_content_lineage(content_id: str):
     Returns all versions of the content item, showing the evolution from the original
     through all edits. The original item is always at the root (edited_from_id is null).
     """
-    with Session(get_engine()) as session:
+    with Session(_engine()) as session:
         current = session.get(ContentItem, content_id)
         if not current:
             raise HTTPException(404, "content item not found")
@@ -238,7 +239,21 @@ def get_content_lineage(content_id: str):
             seen.add(node.id)
             chain.append(node)
             node = session.get(ContentItem, node.edited_from_id) if node.edited_from_id else None
-        versions = list(reversed(chain))
+        # Collect the whole family, not just ancestors: querying the original must
+        # show every edit made from it, including later versions in the chain.
+        children_by_parent: dict[str | None, list[ContentItem]] = {}
+        for row in session.exec(select(ContentItem)).all():
+            children_by_parent.setdefault(row.edited_from_id, []).append(row)
+        family = {root_item.id: root_item for root_item in chain}
+        frontier = [chain[-1]]  # chain[-1] is the lineage root
+        while frontier:
+            parent = frontier.pop(0)
+            for child in children_by_parent.get(parent.id, []):
+                if child.id not in family:
+                    family[child.id] = child
+                    frontier.append(child)
+        versions = sorted(family.values(),
+                          key=lambda i: (i.edit_count, i.created_at, i.id))
 
         def version_out(item: ContentItem) -> dict:
             detail = item.detail or {}

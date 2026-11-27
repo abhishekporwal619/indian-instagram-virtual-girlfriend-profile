@@ -22,12 +22,16 @@ export default function ReviewDrawer({ content, onClose, onDecide }) {
   const [lineage, setLineage] = useState(null);
   const [toast, setToast] = useState("");
 
+  // The queue endpoint exposes `content_item_id` (and `queue_id`); the content
+  // endpoint exposes `id`. Accept either so the drawer works from both places.
+  const contentId = content?.content_item_id ?? content?.id ?? null;
+
   useEffect(() => {
-    if (content) {
+    if (contentId) {
       // Load lineage when content changes
       const loadLineage = async () => {
         try {
-          const lineageData = await api.contentLineage(content.id);
+          const lineageData = await api.contentLineage(contentId);
           setLineage(lineageData);
           // Select the most recent version (last in versions array)
           if (lineageData.versions && lineageData.versions.length > 0) {
@@ -44,7 +48,7 @@ export default function ReviewDrawer({ content, onClose, onDecide }) {
       };
       loadLineage();
     }
-  }, [content]);
+  }, [contentId]);
 
   const notify = (msg) => {
     setToast(msg);
@@ -58,21 +62,15 @@ export default function ReviewDrawer({ content, onClose, onDecide }) {
 
   const handleApprove = async () => {
     if (!selectedVersion) {
-      notify("No version selected for approval");
+      notify("No version selected");
       return;
     }
+    setBusy(true);
     try {
-      setBusy(true);
-      await api.decide({
-        content_item_id: selectedVersion.id,
-        decision: "approve",
-        note: "",
-      });
-      notify("Approved");
-      onDecide?.(content.id, "approve");
-      onClose?.();
-    } catch (e) {
-      notify(`Approve failed: ${e.message}`);
+      // App owns the decision (single API call); the drawer only supplies the
+      // selected version id, so approving a superseded version is refused.
+      const ok = await onDecide?.(selectedVersion.id, "approve");
+      if (ok !== false) onClose?.();
     } finally {
       setBusy(false);
     }
@@ -80,21 +78,13 @@ export default function ReviewDrawer({ content, onClose, onDecide }) {
 
   const handleReject = async () => {
     if (!selectedVersion) {
-      notify("No version selected for rejection");
+      notify("No version selected");
       return;
     }
+    setBusy(true);
     try {
-      setBusy(true);
-      await api.decide({
-        content_item_id: selectedVersion.id,
-        decision: "reject",
-        note: "",
-      });
-      notify("Rejected");
-      onDecide?.(content.id, "reject");
-      onClose?.();
-    } catch (e) {
-      notify(`Reject failed: ${e.message}`);
+      const ok = await onDecide?.(selectedVersion.id, "reject");
+      if (ok !== false) onClose?.();
     } finally {
       setBusy(false);
     }
@@ -107,10 +97,11 @@ export default function ReviewDrawer({ content, onClose, onDecide }) {
     }
     try {
       setBusy(true);
-      const result = await api.contentEdit(content.id, editCaption);
+      const result = await api.contentEdit(contentId, editCaption);
       notify(`Caption edited (new version: ${result.id})`);
       // Reload content to get the new version
-      await onDecide?.(content.id, "edit");
+      await onDecide?.(contentId, "edit");
+      onClose?.();
     } catch (e) {
       notify(`Edit failed: ${e.message}`);
     } finally {
@@ -207,7 +198,7 @@ export default function ReviewDrawer({ content, onClose, onDecide }) {
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <h3>Draft Review — {content.persona_id?.slice(0, 8)}…</h3>
+          <h3>Draft Review — {content.persona_slug || content.persona_id?.slice(0, 8) || "unknown"}…</h3>
           <button className="btn sm secondary" onClick={onClose}>
             Close
           </button>
@@ -238,18 +229,19 @@ export default function ReviewDrawer({ content, onClose, onDecide }) {
           {/* Disclosure label */}
           <div className="disclosure-section">
             <div className="sub">Disclosure Label</div>
-            {content.disclosure_label_path ? (
-              <span className="tag green">
-                <img
-                  src={assetUrl(content.disclosure_label_path)}
-                  alt="AI disclosure label"
-                  className="disclosure-thumb"
-                  onError={(e) => {
-                    e.currentTarget.style.display = "none";
-                    return <span className="tag muted">label missing</span>;
-                  }}
-                />
-              </span>
+            {content.disclosure_label_path || content.disclosure ? (
+              content.disclosure_label_path ? (
+                <span className="tag green">
+                  <img
+                    src={assetUrl(content.disclosure_label_path)}
+                    alt="AI disclosure label"
+                    className="disclosure-thumb"
+                    onError={(e) => {
+                      e.currentTarget.style.display = "none";
+                    }}
+                  />
+                </span>
+              ) : <span className="tag green">AI disclosure set (H3)</span>
             ) : (
               <span className="tag red">missing</span>
             )}

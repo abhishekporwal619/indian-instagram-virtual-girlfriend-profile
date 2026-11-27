@@ -162,8 +162,10 @@ export default function App() {
       await api.decide({ content_item_id: id, decision });
       notify(`${decision}d`);
       await refresh();
+      return true;
     } catch (e) {
       notify(`${decision} failed: ${e.message}`);
+      return false;
     }
   };
 

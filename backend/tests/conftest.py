@@ -21,6 +21,10 @@ def studio_env(tmp_path_factory):
     os.environ["STUDIO_MODELS_DIR"] = str(root / "models")
     os.environ["STUDIO_DRY_RUN"] = "true"
     os.environ["STUDIO_FEATURE_VIDEO"] = "false"
+    # The deterministic pHash fallback is opt-in in production. The hermetic suite
+    # explicitly enables it so tests stay offline; test_st15_edit_lineage.py also
+    # verifies the fail-closed path when the flag is absent.
+    os.environ["STUDIO_ALLOW_HASH_EMBEDDER"] = "1"
 
     from app.config import reload_settings
 

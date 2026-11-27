@@ -140,4 +140,11 @@ def get_embedder() -> FaceEmbedder:
     s = get_settings()
     if s.models_dir.joinpath("insightface").exists():
         return InsightFaceEmbedder()
-    return HashEmbedder()
+    if s.allow_hash_embedder:
+        # Explicitly opted in; scores from this embedder are labelled via ``name``
+        # and are test-only, never proof of the rubric threshold (§5).
+        return HashEmbedder()
+    raise EmbeddingError(
+        "InsightFace models unavailable and STUDIO_ALLOW_HASH_EMBEDDER is not set; "
+        "refusing a silent fallback scorer (docs/CONSISTENCY_RUBRIC.md §5)"
+    )

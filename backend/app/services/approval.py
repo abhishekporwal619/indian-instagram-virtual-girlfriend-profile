@@ -51,6 +51,7 @@ def pending_items(session: Session, persona_slug: str | None = None) -> list[dic
             "caption": item.caption,
             "consistency_score": item.consistency_score,
             "disclosure": item.disclosure,
+            "disclosure_label_path": item.disclosure_label_path,
             "payload_path": item.payload_path,
             "requested_at": queue.requested_at.isoformat(),
             "expires_at": expires_at.isoformat() if expires_at else None,

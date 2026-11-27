@@ -37,6 +37,9 @@ class Settings(BaseSettings):
     global_kill_switch: bool = False     # global halt
     max_retries: int = 3                 # bounded consistency retries
     consistency_threshold: float = 0.62  # docs/CONSISTENCY_RUBRIC.md
+    # Labelled pHash fallback is opt-in only (docs/CONSISTENCY_RUBRIC.md §5). Production
+    # must fail closed when InsightFace is unavailable; tests opt in explicitly.
+    allow_hash_embedder: bool = False
 
     # --- safety filter (GUARDRAILS H5) ---
     # Local ViT classifier (onnxruntime, CPU). `required=true` fails CLOSED: if the filter
