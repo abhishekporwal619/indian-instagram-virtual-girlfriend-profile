@@ -38,8 +38,11 @@ export const api = {
   batch: (payload) => http.post("/batch-approve", payload).then((r) => r.data),
   publish: (id) => http.post(`/publish/${id}`).then((r) => r.data),
   killSwitch: (payload) => http.post("/kill-switch", payload).then((r) => r.data),
-  audit: (limit = 200) => http.get("/audit", { params: { limit } }).then((r) => r.data),
+  audit: (params = {}) => http.get("/audit", {
+    params: typeof params === "number" ? { limit: params } : params,
+  }).then((r) => r.data),
   auditVerify: () => http.get("/audit/verify").then((r) => r.data),
+  auditExport: (payload) => http.post("/audit/export", payload, { responseType: "blob" }).then((r) => r.data),
   metrics: () => http.get("/metrics").then((r) => r.data),
   inbox: (persona) => http.get("/inbox", { params: { persona_slug: persona } }).then((r) => r.data),
   suggestReply: (persona, text) =>

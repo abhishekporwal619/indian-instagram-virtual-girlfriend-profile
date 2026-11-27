@@ -46,6 +46,10 @@ export default function App() {
   const [metrics, setMetrics] = useState([]);
   const [audit, setAudit] = useState([]);
   const [auditVerify, setAuditVerify] = useState(null);
+  const [auditFilters, setAuditFilters] = useState({
+    action: "", persona: "", actor: "", since: "", until: "", limit: 200,
+  });
+  const [auditExporting, setAuditExporting] = useState(false);
   const [inbox, setInbox] = useState([]);
   const [selected, setSelected] = useState(null);
   const [toast, setToast] = useState("");
@@ -247,9 +251,33 @@ export default function App() {
     notify(r.ok ? `audit chain OK (${r.rows} rows)` : `AUDIT CHAIN BROKEN at row ${r.first_bad_id}`);
   };
 
+  const auditParams = useCallback(() => Object.fromEntries(
+    Object.entries(auditFilters).filter(([, value]) => value !== "" && value != null),
+  ), [auditFilters]);
+
   const loadAudit = async () => {
-    setAudit(await api.audit(300));
+    setAudit(await api.audit(auditParams()));
     await verifyAudit();
+  };
+
+  const exportAudit = async (format) => {
+    setAuditExporting(true);
+    try {
+      const blob = await api.auditExport({ ...auditParams(), format });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `audit-export.${format}`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      notify(`exported ${audit.length} ${format.toUpperCase()} rows`);
+    } catch (e) {
+      notify(`audit export failed: ${e.message}`);
+    } finally {
+      setAuditExporting(false);
+    }
   };
 
   const loadInbox = async () => {
@@ -496,6 +524,31 @@ export default function App() {
                 <button className="btn sm secondary" onClick={verifyAudit}>Verify chain</button>
               </div>
             </div>
+            <div className="grid cols-3" style={{ marginBottom: 12 }}>
+              <label>Action <input placeholder="generate" value={auditFilters.action}
+                onChange={(e) => setAuditFilters({ ...auditFilters, action: e.target.value })} /></label>
+              <label>Persona <select value={auditFilters.persona}
+                onChange={(e) => setAuditFilters({ ...auditFilters, persona: e.target.value })}>
+                <option value="">all personas</option>
+                {personas.map((p) => <option key={p.slug} value={p.slug}>{p.display_name || p.slug}</option>)}
+              </select></label>
+              <label>Actor <input placeholder="user" value={auditFilters.actor}
+                onChange={(e) => setAuditFilters({ ...auditFilters, actor: e.target.value })} /></label>
+              <label>From <input type="datetime-local" value={auditFilters.since}
+                onChange={(e) => setAuditFilters({ ...auditFilters, since: e.target.value })} /></label>
+              <label>To <input type="datetime-local" value={auditFilters.until}
+                onChange={(e) => setAuditFilters({ ...auditFilters, until: e.target.value })} /></label>
+              <label>Max rows <input type="number" min="1" max="10000" value={auditFilters.limit}
+                onChange={(e) => setAuditFilters({ ...auditFilters, limit: Number(e.target.value) })} /></label>
+            </div>
+            <div className="row" style={{ marginBottom: 10 }}>
+              <button className="btn sm" onClick={loadAudit}>Apply filters</button>
+              <button className="btn sm secondary" disabled={auditExporting}
+                onClick={() => exportAudit("csv")}>Export CSV</button>
+              <button className="btn sm secondary" disabled={auditExporting}
+                onClick={() => exportAudit("json")}>Export JSON</button>
+              <span className="small muted">{audit.length} matching rows · export downloads exactly these rows</span>
+            </div>
             <table>
               <thead>
                 <tr><th>#</th><th>time</th><th>actor</th><th>action</th><th>subject</th><th>payload hash</th></tr>
@@ -507,7 +560,7 @@ export default function App() {
                     <td className="mono">{new Date(a.ts).toLocaleString()}</td>
                     <td>{a.actor}</td>
                     <td><span className="tag blue">{a.action}</span></td>
-                    <td className="mono">{a.subject_type}:{a.subject_id.slice(0, 8)}</td>
+                    <td className="mono">{a.subject_type}:{String(a.subject_id || "").slice(0, 8)}</td>
                     <td className="mono">{a.payload_hash.slice(0, 12)}…</td>
                   </tr>
                 ))}

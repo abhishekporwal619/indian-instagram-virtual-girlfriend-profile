@@ -10,7 +10,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Request
 from sqlmodel import Session, select
 
-from ..audit import append_audit, verify_chain
+from ..audit import append_audit
 from ..config import get_settings, reload_settings
 from ..db import persist_kill_switch, read_kill_switch
 from ..models import ApprovalQueue, AuditLog, ContentItem, Persona
@@ -394,22 +394,8 @@ def suggest_reply(persona_slug: str, text: str):
 
 
 # --------------------------------------------------------------------------- audit
-@router.get("/audit")
-def audit(limit: int = 200):
-    with Session(_engine()) as session:
-        rows = session.exec(select(AuditLog).order_by(AuditLog.id.desc()).limit(limit)).all()
-        return [{
-            "id": r.id, "ts": r.ts.isoformat(), "actor": r.actor, "action": r.action,
-            "subject_type": r.subject_type, "subject_id": r.subject_id,
-            "payload_hash": r.payload_hash, "row_hash": r.row_hash, "detail": r.detail,
-        } for r in rows]
-
-
-@router.get("/audit/verify")
-def audit_verify():
-    with Session(_engine()) as session:
-        ok, count, bad = verify_chain(session)
-        return {"ok": ok, "rows": count, "first_bad_id": bad}
+# Audit explorer routes (list / export / verify) live in api/audit.py. Kept here as a
+# pointer so the metrics count below stays close to its original context.
 
 
 @router.get("/provenance")
