@@ -445,3 +445,176 @@ def metrics():
                       value=float(sum(1 for q in queued if q.status == "pending"))).model_dump(),
             MetricRow(metric="audit_rows", value=float(audit_rows)).model_dump(),
         ]
+
+
+# =============================================================================
+# Schedule Cadence API (Phase 4)
+# =============================================================================
+
+from datetime import datetime, timedelta, timezone
+
+
+def _cadence(persona):
+    """Normalise a persona's cadence JSON into (enabled, every_days, HH:MM)."""
+    from ..services.scheduler import DEFAULT_EVERY_DAYS
+
+    cadence = persona.cadence or {}
+    try:
+        days = int(cadence.get("every_days", DEFAULT_EVERY_DAYS))
+    except (TypeError, ValueError):
+        days = DEFAULT_EVERY_DAYS
+    days = max(1, days)
+    hhmm = str(cadence.get("time", "09:00"))
+    try:
+        datetime.strptime(hhmm, "%H:%M")
+    except ValueError:
+        hhmm = "09:00"
+    return bool(cadence.get("enabled", True)), days, hhmm
+
+
+def _next_run(days: int, hhmm: str, *, now=None) -> str:
+    """Server-computed next slot for the cadence (no client-side guessing)."""
+    now = now or datetime.now(timezone.utc)
+    hour, minute = (int(part) for part in hhmm.split(":"))
+    candidate = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    if candidate <= now:
+        candidate += timedelta(days=1)
+    while candidate.toordinal() % days != 0:
+        candidate += timedelta(days=1)
+    return candidate.isoformat()
+
+
+def _schedule_out(persona) -> dict:
+    enabled, days, hhmm = _cadence(persona)
+    return {
+        "slug": persona.slug,
+        "display_name": persona.display_name,
+        "enabled": enabled,
+        "every_days": days,
+        "time": hhmm,
+        "next_run": _next_run(days, hhmm) if enabled else None,
+    }
+
+
+def _validated_cadence_changes(body: dict) -> dict:
+    if not isinstance(body, dict):
+        raise HTTPException(422, "cadence body must be a JSON object")
+    changes = {}
+    if "enabled" in body:
+        if not isinstance(body["enabled"], bool):
+            raise HTTPException(422, "enabled must be a boolean")
+        changes["enabled"] = body["enabled"]
+    if "every_days" in body:
+        try:
+            days = int(body["every_days"])
+        except (TypeError, ValueError):
+            raise HTTPException(422, "every_days must be an integer between 1 and 30")
+        if not 1 <= days <= 30:
+            raise HTTPException(422, "every_days must be between 1 and 30")
+        changes["every_days"] = days
+    if "time" in body:
+        hhmm = str(body["time"])
+        try:
+            datetime.strptime(hhmm, "%H:%M")
+        except ValueError:
+            raise HTTPException(422, "time must be HH:MM (24-hour)")
+        changes["time"] = hhmm
+    return changes
+
+
+def _active_persona(session, slug: str):
+    return session.exec(select(Persona).where(Persona.slug == slug)).first()
+
+
+@router.get("/schedules")
+def get_schedules():
+    """Cadence + server-computed next-run preview for active personas."""
+    with Session(_engine()) as session:
+        personas = session.exec(
+            select(Persona).where(Persona.status == "active")
+        ).all()
+        return [_schedule_out(p) for p in personas]
+
+
+@router.get("/schedules/{slug}")
+def get_schedule(slug: str):
+    with Session(_engine()) as session:
+        persona = _active_persona(session, slug)
+        if not persona or persona.status != "active":
+            raise HTTPException(404, f"Persona {slug} not found or not active")
+        return _schedule_out(persona)
+
+
+@router.patch("/schedules/{slug}")
+def update_schedule(slug: str, body: dict):
+    changes = _validated_cadence_changes(body)
+    with Session(_engine()) as session:
+        persona = _active_persona(session, slug)
+        if not persona or persona.status != "active":
+            raise HTTPException(404, f"Persona {slug} not found or not active")
+        persona.cadence = {**(persona.cadence or {}), **changes}
+        session.add(persona)
+        session.commit()
+        session.refresh(persona)
+        return _schedule_out(persona)
+
+
+@router.post("/schedule/run")
+def run_schedule_now(request: Request):
+    """Manual scheduler pass. Creates drafts only; never publishes."""
+    from ..config import get_settings
+
+    if get_settings().global_kill_switch:
+        raise HTTPException(403, "Generation halted: global kill switch is active (H1/H5)")
+
+    scheduler = request.app.state.scheduler
+    with Session(_engine()) as session:
+        personas = session.exec(
+            select(Persona).where(Persona.status == "active")
+        ).all()
+        slugs = [p.slug for p in personas]
+
+    runs = []
+    for slug in slugs:
+        try:
+            scheduler.run_now(slug)
+            runs.append({
+                "slug": slug,
+                "status": "queued",
+                "message": "Draft job executed; drafts only, no publishing.",
+            })
+        except Exception as exc:
+            runs.append({
+                "slug": slug,
+                "status": "error",
+                "message": f"{type(exc).__name__}: {exc}",
+            })
+    return {
+        "runs": runs,
+        "message": "Schedule run initiated. Drafts only - no publishing.",
+    }
+
+
+@router.get("/schedule/runs")
+def get_schedule_runs():
+    """Run history from ScheduleRun (newest first, bounded)."""
+    from ..models import ScheduleRun
+
+    with Session(_engine()) as session:
+        runs = session.exec(
+            select(ScheduleRun).order_by(ScheduleRun.started_at.desc())
+        ).all()[:50]
+        return [
+            {
+                "id": run.id,
+                "persona_id": run.persona_id,
+                "job_id": run.job_id,
+                "trigger": run.trigger,
+                "started_at": run.started_at.isoformat() if run.started_at else None,
+                "finished_at": run.finished_at.isoformat() if run.finished_at else None,
+                "items_created": run.items_created,
+                "ok": run.ok,
+                "error": run.error,
+            }
+            for run in runs
+        ]

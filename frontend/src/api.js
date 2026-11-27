@@ -41,6 +41,11 @@ export const api = {
   inbox: (persona) => http.get("/inbox", { params: { persona_slug: persona } }).then((r) => r.data),
   suggestReply: (persona, text) =>
     http.post("/inbox/suggest-reply", null, { params: { persona_slug: persona, text } }).then((r) => r.data),
+  // Phase 4: Schedule cadence endpoints
+  schedules: () => http.get("/schedules").then((r) => r.data),
+  updateSchedule: (slug, body) => http.patch(`/schedules/${slug}`, body).then((r) => r.data),
+  runSchedule: () => http.post("/schedule/run").then((r) => r.data),
+  scheduleRuns: () => http.get("/schedule/runs").then((r) => r.data),
 };
 
 export const assetUrl = (p) => (p ? `/assets/${p.replace(/^\/?assets\//, "")}` : "");

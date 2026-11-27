@@ -5,7 +5,7 @@ import JobMonitor from "./JobMonitor.jsx";
 import ReviewDrawer from "./ReviewDrawer.jsx";
 
 const TABS = ["Overview", "Personas", "Approval queue", "Content", "Inbox", "Audit log",
-  "Persona detail", "Accounts", "Activity", "Guidance", "Playbook", "Identity"];
+  "Persona detail", "Accounts", "Activity", "Guidance", "Playbook", "Identity", "Schedule"];
 
 function Score({ value, threshold }) {
   if (value == null) return <span className="muted small">—</span>;
@@ -59,17 +59,20 @@ export default function App() {
   const [showThemeDropdown, setShowThemeDropdown] = useState(false);
   const [reviewContent, setReviewContent] = useState(null);  // For ReviewDrawer
   const [activeJobId, setActiveJobId] = useState(null);  // JobMonitor focus
+  const [schedules, setSchedules] = useState([]);  // NEW: schedule configurations
+  const [scheduleRuns, setScheduleRuns] = useState([]);  // NEW: run history
 
   const refresh = useCallback(async () => {
     try {
-      const [h, p, q, c, m] = await Promise.all([
-        api.health(), api.personas(), api.queue(), api.content(), api.metrics(),
+      const [h, p, q, c, m, s] = await Promise.all([
+        api.health(), api.personas(), api.queue(), api.content(), api.metrics(), api.schedules(),
       ]);
       setHealth(h);
       setPersonas(p);
       setQueue(q);
       setContent(c);
       setMetrics(m);
+      setSchedules(s);  // NEW: update schedule display
       // Keep expired rows visible but non-actionable; apply the persona filter
       // uniformly to both fresh and expired rows.
       setFilteredQueue(personaFilter === "all" ? q : q.filter((item) => item.persona_slug === personaFilter));
@@ -77,6 +80,36 @@ export default function App() {
       setToast(`backend unreachable: ${e.message}`);
     }
   }, [personaFilter]);
+
+  const updateSchedule = useCallback(async (slug, body) => {
+    try {
+      const r = await api.updateSchedule(slug, body);
+      setToast(`schedule updated for ${slug}`);
+      await refresh();
+    } catch (e) {
+      setToast(`schedule update failed: ${e.message}`);
+    }
+  }, []);
+
+  const runScheduleNow = useCallback(async () => {
+    try {
+      const r = await api.runSchedule();
+      setToast(`run now initiated: ${r.message}`);
+      await refresh();
+    } catch (e) {
+      setToast(`run now failed: ${e.message}`);
+    }
+  }, []);
+
+  const loadScheduleRuns = useCallback(async () => {
+    try {
+      const runs = await api.scheduleRuns();
+      setScheduleRuns(runs);
+      setToast(`loaded ${runs.length} runs`);
+    } catch (e) {
+      setToast(`load runs failed: ${e.message}`);
+    }
+  }, []);
 
   useEffect(() => {
     refresh();
@@ -474,6 +507,121 @@ export default function App() {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {tab === "Schedule" && (
+          <div className="card">
+            <h3>Persona Schedule Configuration</h3>
+            <p className="small muted">Configure posting cadence for each persona. Changes persist immediately.</p>
+            
+            <div className="grid cols-2" style={{ marginTop: 16 }}>
+              {schedules.map((s) => (
+                <div className="card" key={s.slug} style={{ border: "1px solid #e5e7eb", padding: 12 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
+                    <h4 style={{ margin: 0 }}>{s.display_name} ({s.slug})</h4>
+                    <div style={{ display: "flex", gap: 8 }}>
+                      <button 
+                        className={`btn sm ${s.enabled ? "ok" : "danger"}`}
+                        onClick={() => updateSchedule(s.slug, { enabled: !s.enabled })}
+                      >
+                        {s.enabled ? "Enabled" : "Disabled"}
+                      </button>
+                    </div>
+                  </div>
+                  
+                  <div style={{ marginTop: 12 }}>
+                    <label>Cadence:</label>
+                    <div className="row" style={{ marginTop: 4 }}>
+                      <span className="small muted">Every:</span>
+                      <select 
+                        value={s.every_days} 
+                        onChange={(e) => updateSchedule(s.slug, { every_days: parseInt(e.target.value) })}
+                        style={{ marginLeft: 8, width: 80 }}
+                      >
+                        <option value={1}>daily</option>
+                        <option value={2}>every 2 days</option>
+                        <option value={3}>every 3 days</option>
+                        <option value={7}>weekly</option>
+                      </select>
+                    </div>
+                  </div>
+                  
+                  <div style={{ marginTop: 8 }}>
+                    <label>Time:</label>
+                    <input
+                      type="time"
+                      value={s.time}
+                      onChange={(e) => updateSchedule(s.slug, { time: e.target.value })}
+                      style={{ marginLeft: 8, width: 120 }}
+                    />
+                  </div>
+                  
+                  <div style={{ marginTop: 8 }}>
+                    <label>Status:</label>
+                    <span className={`tag ${s.enabled ? "green" : "red"}`}>
+                      {s.enabled ? "Active" : "Inactive"}
+                    </span>
+                  </div>
+                  
+                  <div style={{ marginTop: 8 }}>
+                    <label>Next run:</label>
+                    <span className="small mono">{s.next_run || "—"}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+            
+            <div style={{ marginTop: 16, padding: "12px", background: "#f9fafb", borderRadius: 6 }}>
+              <strong>Run History</strong>
+              <button 
+                className="btn sm secondary" 
+                style={{ marginTop: 8, float: "right" }}
+                onClick={() => loadScheduleRuns()}
+              >
+                Refresh
+              </button>
+              <table style={{ marginTop: 8, fontSize: 13 }}>
+                <thead>
+                  <tr>
+                    <th>Time</th>
+                    <th>Trigger</th>
+                    <th>Items</th>
+                    <th>Status</th>
+                    <th>Error</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {scheduleRuns.length === 0 ? (
+                    <tr><td colSpan={5} className="muted">No runs yet</td></tr>
+                  ) : (
+                    scheduleRuns.slice(0, 10).map((run) => (
+                      <tr key={run.id}>
+                        <td>{run.started_at ? new Date(run.started_at).toLocaleString() : "—"}</td>
+                        <td><span className="tag blue">{run.trigger}</span></td>
+                        <td>{run.items_created || 0}</td>
+                        <td>{run.ok ? <span className="tag green">ok</span> : <span className="tag red">error</span>}</td>
+                        <td className="small muted">{run.error || "—"}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+            
+            <div style={{ marginTop: 16 }}>
+              <button 
+                className="btn" 
+                onClick={() => runScheduleNow()}
+                style={{ width: "100%" }}
+              >
+                ▶ Run now (drafts only)
+              </button>
+              <p className="small muted">
+                Trigger a scheduler pass immediately. Creates draft items only — never publishes.
+              </p>
+            </div>
+            
           </div>
         )}
       </main>

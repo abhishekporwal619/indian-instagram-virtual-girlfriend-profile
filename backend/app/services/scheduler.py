@@ -78,7 +78,7 @@ class SchedulerService:
         except Exception:
             pass
 
-    def _run_job(self, slug: str) -> None:
+    def _run_job(self, slug: str, trigger: str = "cron") -> None:
         """Run a draft job and persist both a durable Job and a ScheduleRun row."""
         s = get_settings()
         if s.global_kill_switch:
@@ -135,7 +135,7 @@ class SchedulerService:
                 id=f"schedule:{slug}:{finished.timestamp()}",
                 persona_id=persona_id,
                 job_id=job_id,
-                trigger="cron",
+                trigger=trigger,
                 started_at=started,
                 finished_at=finished,
                 items_created=items_created,
@@ -144,6 +144,10 @@ class SchedulerService:
             ))
             session.commit()
         log.info("scheduler: run %s ok=%s items=%s job=%s", slug, ok, items_created, job_id)
+
+    def run_now(self, slug: str) -> None:
+        """Run one immediate draft pass from the UI (trigger=manual)."""
+        self._run_job(slug, trigger="manual")
 
     def start(self) -> None:
         if self._started:
