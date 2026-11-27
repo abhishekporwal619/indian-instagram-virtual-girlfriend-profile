@@ -20,6 +20,9 @@ export const management = {
   playbook: () => http.get("/playbook").then((r) => r.data),
   listIdentityKits: () => http.get("/identity-kits").then((r) => r.data),
   runIdentityKitMatrix: (kitId) => http.post(`/identity-kits/${kitId}/run`).then((r) => r.data),
+  library: (params) => http.get("/library", { params }).then((r) => r.data),
+  libraryFile: (key) => http.get(`/library/${key}`).then((r) => r.data),
+  librarySave: (key, content) => http.put(`/library/${key}`, { content }).then((r) => r.data),
 };
 
 export const api = {

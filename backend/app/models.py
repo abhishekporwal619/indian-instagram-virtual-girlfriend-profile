@@ -132,6 +132,23 @@ class SystemState(SQLModel, table=True):
     value: str = Field(default="")
 
 
+class LibraryEntry(SQLModel, table=True):
+    """Phase 5 library: DB-backed mirror of content/voices, prompts and calendars.
+
+    Files remain the on-disk source for the renderer; this table is the API-facing
+    source of truth for the Library UI and Studio prefill. Every mutation is audited.
+    """
+    key: str = Field(primary_key=True)  # e.g. "voices/ananya-iyer.md"
+    kind: str = Field(index=True)       # voices | prompts | calendars
+    title: str
+    persona_slug: str = Field(default="", index=True)
+    scene: str = Field(default="")
+    content: str
+    sha256: str
+    updated_at: datetime = Field(default_factory=_now)
+    updated_by: str = "user"
+
+
 # --- Phase 2: Durable job system tables (additive migration) ---
 
 class Job(SQLModel, table=True):

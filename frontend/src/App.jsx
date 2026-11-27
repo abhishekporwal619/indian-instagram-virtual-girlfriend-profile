@@ -5,7 +5,7 @@ import JobMonitor from "./JobMonitor.jsx";
 import ReviewDrawer from "./ReviewDrawer.jsx";
 
 const TABS = ["Overview", "Personas", "Approval queue", "Content", "Inbox", "Audit log",
-  "Persona detail", "Accounts", "Activity", "Guidance", "Playbook", "Identity", "Schedule"];
+  "Persona detail", "Accounts", "Activity", "Guidance", "Playbook", "Identity", "Schedule", "Library"];
 
 function Score({ value, threshold }) {
   if (value == null) return <span className="muted small">—</span>;
@@ -61,6 +61,7 @@ export default function App() {
   const [activeJobId, setActiveJobId] = useState(null);  // JobMonitor focus
   const [schedules, setSchedules] = useState([]);  // NEW: schedule configurations
   const [scheduleRuns, setScheduleRuns] = useState([]);  // NEW: run history
+  const [briefPrefill, setBriefPrefill] = useState(null);  // Phase 5: library → Studio
 
   const refresh = useCallback(async () => {
     try {
@@ -310,8 +311,13 @@ export default function App() {
       </nav>
 
       <main>
-        {(["Persona detail", "Accounts", "Activity", "Guidance", "Playbook"].includes(tab)) && (
-          <Management surface={tab} personas={personas} notify={notify} onNavigate={setTab} />
+        {(["Persona detail", "Accounts", "Activity", "Guidance", "Playbook", "Library"].includes(tab)) && (
+          <Management surface={tab} personas={personas} notify={notify} onNavigate={setTab}
+            onPrefill={(p) => {
+              setBriefPrefill({ ...p, nonce: Date.now() });
+              setTab("Overview");
+              notify(`loaded brief from ${p.source}`);
+            }} />
         )}
         {tab === "Overview" && (
           <>
@@ -328,7 +334,7 @@ export default function App() {
             <div className="grid cols-2">
               <div className="card">
                 <h3>Generate a draft</h3>
-                <GenerateForm personas={personas} busy={busy}
+                <GenerateForm personas={personas} busy={busy} prefill={briefPrefill}
                   featureVideo={Boolean(health?.feature_video)} onGenerate={generate} />
               </div>
               <div className="card">
@@ -677,7 +683,7 @@ export default function App() {
   );
 }
 
-function GenerateForm({ personas, busy, featureVideo, onGenerate }) {
+function GenerateForm({ personas, busy, featureVideo, onGenerate, prefill }) {
   const [slug, setSlug] = useState(personas[0]?.slug || "");
   const [kind, setKind] = useState("image");
   // Personas load asynchronously; seed the selection once they arrive.
@@ -685,6 +691,12 @@ function GenerateForm({ personas, busy, featureVideo, onGenerate }) {
     if (!slug && personas.length) setSlug(personas[0].slug);
   }, [personas, slug]);
   const [prompt, setPrompt] = useState("");
+  // Phase 5: selecting a library brief preloads the Studio form immediately.
+  useEffect(() => {
+    if (!prefill) return;
+    if (prefill.slug) setSlug(prefill.slug);
+    setPrompt(prefill.prompt);
+  }, [prefill]);
   return (
     <div>
       <label>Persona</label>

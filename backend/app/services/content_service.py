@@ -18,7 +18,7 @@ from sqlmodel import Session, select
 from ..audit import append_audit
 from ..config import PROJECT_ROOT, get_settings
 from ..models import (APPROVAL_STATUS, CONTENT_STATUS, PERSONA_STATUS, ApprovalQueue,
-                      ContentItem, IdentityKit, Persona)
+                      ContentItem, IdentityKit, LibraryEntry, Persona)
 from .approval import ApprovalError
 from .consistency import (EmbeddingError, ReferenceNotFound, get_embedder, phash_hamming,
                           phash_of, score_against_reference)
@@ -51,6 +51,160 @@ class PromptRenderer:
 
     def render(self, template_name: str, **vars) -> str:
         return self.env.get_template(template_name).render(**vars)
+
+
+# --------------------------------------------------------------------------- library
+# Phase 5 (M-I): content files are the creative source. The DB mirror makes them
+# browsable/editable through the API without letting the SPA write files directly.
+LIBRARY_KINDS = ("voices", "prompts", "calendars")
+_SCENE_PERSONA = {"ananya": "ananya-iyer", "meera": "meera-sharma", "zoya": "zoya-khan"}
+_H6_PHRASES = ("don't leave me", "you're the only one", "reply or i'll delete this",
+               "limited time", "only one who", "hurry up", "before it's too late")
+_H6_NEGATIONS = ("no ", "not ", "never", "don't", "do not", "without", "avoid",
+                 "refuse", "reject", "ban", "prohibit", "dark patterns", "don't use")
+
+
+class LibraryError(ValueError):
+    """Invalid library key or guardrail-violating edit."""
+
+
+def _sha256(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def safe_library_path(key: str) -> Path:
+    """Resolve an API library key inside content/, rejecting traversal and unknown trees."""
+    parts = Path(key).parts
+    if len(parts) != 2 or parts[0] not in LIBRARY_KINDS:
+        raise LibraryError(f"invalid library key {key!r}")
+    if Path(key).suffix not in {".md", ".jinja"}:
+        raise LibraryError("only .md and .jinja library files are editable")
+    root = get_settings().content_dir.resolve()
+    path = (root / key).resolve()
+    if root not in path.parents or not path.is_file():
+        raise LibraryError(f"library file not found: {key}")
+    return path
+
+
+def _library_meta(kind: str, filename: str, text: str) -> tuple[str, str, str]:
+    title = filename
+    for line in text.splitlines():
+        if line.startswith("#"):
+            title = line.lstrip("# ").replace("`", "").strip()
+            break
+    if kind in ("voices", "calendars"):
+        return title, Path(filename).stem, "voice" if kind == "voices" else "calendar"
+    stem = Path(filename).stem
+    persona = ""
+    scene = stem
+    if stem.startswith("scene_"):
+        scene = "scene card"
+        for name, slug in _SCENE_PERSONA.items():
+            if name in stem.lower():
+                persona = slug
+                break
+    return title, persona, scene
+
+
+def library_briefs(entry: LibraryEntry) -> list[str]:
+    """Studio-pickable briefs derived from a library entry's current text."""
+    if entry.kind == "calendars":
+        slots = []
+        for line in entry.content.splitlines():
+            if not line.startswith("|") or set(line.strip()) <= set("| -") or "Week" in line:
+                continue
+            cells = [c.strip().replace("**", "") for c in line.strip().strip("|").split("|")]
+            if len(cells) >= 3:
+                slots.append(f"{cells[0]}: {cells[1]} — {cells[2]}")
+        return slots or [entry.title]
+    lines = [ln.strip() for ln in entry.content.splitlines()
+             if ln.strip() and not ln.startswith("#") and not ln.startswith("|")
+             and not ln.startswith("{#") and not ln.startswith("---")]
+    return [" ".join(lines)[:900]] if lines else [entry.title]
+
+
+def _guardrail_violations(kind: str, text: str) -> list[str]:
+    """H3/H6 screen for library edits (prohibitions naming a phrase are allowed)."""
+    violations: list[str] = []
+    low = text.lower()
+    has_disclosure = "ai-generated" in low or "disclosure_line" in low or "🤖" in text
+    if not has_disclosure:
+        violations.append("H3: text carries no AI disclosure marker")
+    for line in text.splitlines():
+        l = line.strip().lower()
+        if not l or any(neg in l for neg in _H6_NEGATIONS):
+            continue
+        for phrase in _H6_PHRASES:
+            if phrase in l:
+                violations.append(f"H6: engagement-bait phrasing ({phrase})")
+    return sorted(set(violations))
+
+
+def seed_library(session: Session) -> int:
+    """Mirror on-disk content files into the DB. Idempotent; never overwrites a DB edit."""
+    s = get_settings()
+    count = 0
+    for kind in LIBRARY_KINDS:
+        folder = s.content_dir / kind
+        if not folder.is_dir():
+            continue
+        for path in sorted(folder.iterdir()):
+            if not path.is_file() or path.suffix not in {".md", ".jinja"}:
+                continue
+            key = f"{kind}/{path.name}"
+            if session.get(LibraryEntry, key):
+                continue
+            text = path.read_text(encoding="utf-8")
+            title, persona, scene = _library_meta(kind, path.name, text)
+            session.add(LibraryEntry(key=key, kind=kind, title=title, persona_slug=persona,
+                                     scene=scene, content=text, sha256=_sha256(text),
+                                     updated_by="seed"))
+            count += 1
+    session.commit()
+    return count
+
+
+def update_library(session: Session, key: str, content: str,
+                   actor: str = "user") -> LibraryEntry:
+    """Update one library file (DB + on-disk mirror) with an old→new hash audit row."""
+    if not isinstance(content, str) or not content.strip():
+        raise LibraryError("content must be non-empty text")
+    path = safe_library_path(key)
+    violations = _guardrail_violations(key.split("/", 1)[0], content)
+    if violations:
+        raise LibraryError("; ".join(violations))
+    row = session.get(LibraryEntry, key)
+    if row is None:
+        seed_library(session)
+        row = session.get(LibraryEntry, key)
+    if row is None:
+        raise LibraryError(f"library file not indexed: {key}")
+    old_hash, new_hash = row.sha256, _sha256(content)
+    if old_hash == new_hash:
+        return row
+    previous = path.read_text(encoding="utf-8")
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    try:
+        tmp.write_text(content, encoding="utf-8")
+        tmp.replace(path)
+        row.content = content
+        row.sha256 = new_hash
+        row.updated_at = datetime.now(timezone.utc)
+        row.updated_by = actor
+        session.add(row)
+        append_audit(session, actor=actor, action="library_update", subject_type="library_file",
+                     subject_id=key,
+                     payload={"old_sha256": old_hash, "new_sha256": new_hash,
+                              "kind": row.kind, "title": row.title},
+                     detail={"old_sha256": old_hash, "new_sha256": new_hash,
+                             "kind": row.kind, "title": row.title})
+        session.commit()
+    except Exception:
+        path.write_text(previous, encoding="utf-8")
+        tmp.unlink(missing_ok=True)
+        session.rollback()
+        raise
+    return row
 
 
 def _persona_by_slug(session: Session, slug: str) -> Persona:

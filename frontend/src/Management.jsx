@@ -417,6 +417,128 @@ function Accounts({ personas, notify }) {
   );
 }
 
+function Library({ personas, notify, onPrefill }) {
+  const [rows, setRows] = useState([]);
+  const [kind, setKind] = useState("all");
+  const [personaSlug, setPersonaSlug] = useState("all");
+  const [selectedKey, setSelectedKey] = useState(null);
+  const [entry, setEntry] = useState(null);
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [briefIndex, setBriefIndex] = useState({});
+
+  const load = useCallback(async () => {
+    try {
+      const params = {};
+      if (kind !== "all") params.kind = kind;
+      if (personaSlug !== "all") params.persona_slug = personaSlug;
+      setRows(await management.library(params));
+    } catch (e) { notify(`library load failed: ${e.message}`); }
+  }, [kind, personaSlug, notify]);
+  useEffect(() => { load(); }, [load]);
+
+  const open = useCallback(async (key) => {
+    setBusy(true);
+    try {
+      const file = await management.libraryFile(key);
+      setEntry(file);
+      setSelectedKey(key);
+      setDraft(file.content);
+    } catch (e) { notify(`library read failed: ${e.message}`); }
+    finally { setBusy(false); }
+  }, [notify]);
+
+  const save = async () => {
+    if (!selectedKey) return;
+    setBusy(true);
+    try {
+      const saved = await management.librarySave(selectedKey, draft);
+      setEntry(saved);
+      setDraft(saved.content);
+      notify(`saved ${selectedKey} (audit ${saved.sha256.slice(0, 8)})`);
+      await load();
+    } catch (e) { notify(`library save failed: ${e.message}`); }
+    finally { setBusy(false); }
+  };
+
+  const prefill = (brief, index = 0) => {
+    if (!entry) return;
+    const slug = entry.persona_slug || personas[0]?.slug || "";
+    const prompt = entry.kind === "calendars"
+      ? `Calendar slot for ${slug || entry.title}: ${brief}`
+      : `Library brief from ${entry.key} — ${entry.title}\n${brief}`;
+    setBriefIndex((m) => ({ ...m, [entry.key]: index }));
+    onPrefill({ slug, prompt, source: entry.key });
+  };
+
+  const shown = rows.filter((r) => (kind === "all" || r.kind === kind) &&
+    (personaSlug === "all" || r.persona_slug === personaSlug));
+  return (
+    <div className="grid cols-2">
+      <div className="card">
+        <h3>Content library</h3>
+        <p className="small muted">Voices, prompt packs and calendars are DB-backed mirrors of the files in <code>content/</code>. Edits are audited with an old→new hash and mirrored to disk for the next generation.</p>
+        <div className="row" style={{ flexWrap: "wrap", marginBottom: 10 }}>
+          <label className="small muted">Tree</label>
+          <select value={kind} onChange={(e) => setKind(e.target.value)}>
+            <option value="all">all</option><option value="voices">voices</option>
+            <option value="prompts">prompts</option><option value="calendars">calendars</option>
+          </select>
+          <label className="small muted">Persona</label>
+          <select value={personaSlug} onChange={(e) => setPersonaSlug(e.target.value)}>
+            <option value="all">all</option>
+            {personas.map((p) => <option key={p.slug} value={p.slug}>{p.display_name}</option>)}
+          </select>
+        </div>
+        {shown.length === 0 && <div className="empty">No library files match this filter.</div>}
+        <table>
+          <thead><tr><th>tree</th><th>file</th><th>feeds</th><th></th></tr></thead>
+          <tbody>
+            {shown.map((r) => (
+              <tr key={r.key}>
+                <td><span className="tag blue">{r.kind}</span></td>
+                <td className="small">{r.key}<div className="muted">{r.title}</div></td>
+                <td className="small">{r.persona_slug || "all"} / {r.scene || "shared"}</td>
+                <td><button className="btn sm secondary" disabled={busy}
+                  onClick={() => open(r.key)}>Open</button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="card">
+        <h3>{entry ? entry.key : "Select a file"}</h3>
+        {entry ? (
+          <>
+            <p className="small muted">Feeds {entry.persona_slug || "all personas"} · {entry.scene} · updated by {entry.updated_by} at {entry.updated_at}. SHA-256 {entry.sha256.slice(0, 12)}…</p>
+            <label>Edit text</label>
+            <textarea rows={16} style={{ width: "100%" }} value={draft}
+                      onChange={(e) => setDraft(e.target.value)} />
+            <div className="row" style={{ marginTop: 10 }}>
+              <button className="btn ok" disabled={busy || draft === entry.content}
+                      onClick={save}>Save edit</button>
+            </div>
+            <h4 style={{ marginTop: 16 }}>Studio prefill</h4>
+            {entry.briefs?.length ? (
+              <>
+                <select value={briefIndex[entry.key] || 0}
+                        onChange={(e) => setBriefIndex((m) => ({ ...m, [entry.key]: Number(e.target.value) }))}>
+                  {entry.briefs.map((b, i) => <option key={i} value={i}>{b.slice(0, 110)}</option>)}
+                </select>
+                <div className="row" style={{ marginTop: 8 }}>
+                  <button className="btn sm" onClick={() => prefill(entry.briefs[briefIndex[entry.key] || 0])}>
+                    Use in Studio
+                  </button>
+                </div>
+              </>
+            ) : <p className="small muted">No briefs available.</p>}
+          </>
+        ) : <div className="empty">Open a file from the tree to read or edit it.</div>}
+      </div>
+    </div>
+  );
+}
+
 function Activity({ personas, notify }) {
   const [rows, setRows] = useState([]);
   const [persona, setPersona] = useState("all");
@@ -611,7 +733,7 @@ function Identity({ personas, notify, onNavigate }) {
   );
 }
 
-export default function Management({ surface, personas, notify, onNavigate }) {
+export default function Management({ surface, personas, notify, onNavigate, onPrefill }) {
   switch (surface) {
     case "Persona detail": return <PersonaDetail personas={personas} notify={notify} />;
     case "Accounts": return <Accounts personas={personas} notify={notify} />;
@@ -619,6 +741,7 @@ export default function Management({ surface, personas, notify, onNavigate }) {
     case "Guidance": return <Guidance notify={notify} onNavigate={onNavigate} />;
     case "Playbook": return <Playbook notify={notify} />;
     case "Identity": return <Identity personas={personas} notify={notify} onNavigate={onNavigate} />;
+    case "Library": return <Library personas={personas} notify={notify} onPrefill={onPrefill} />;
     default: return null;
   }
 }
