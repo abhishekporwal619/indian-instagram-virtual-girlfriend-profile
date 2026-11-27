@@ -19,6 +19,7 @@ from ..audit import append_audit
 from ..config import PROJECT_ROOT, get_settings
 from ..models import (APPROVAL_STATUS, CONTENT_STATUS, PERSONA_STATUS, ApprovalQueue,
                       ContentItem, IdentityKit, Persona)
+from .approval import ApprovalError
 from .consistency import (EmbeddingError, ReferenceNotFound, get_embedder, phash_hamming,
                           phash_of, score_against_reference)
 from .image_client import ImageClient, ImageError
@@ -392,6 +393,66 @@ class ContentService:
         session.flush()
         append_audit(session, actor=actor, action="queue", subject_type="approval_queue",
                      subject_id=q.id, payload={"content_item_id": item.id, "expires": expires.isoformat()})
+
+    def edit_caption(self, content_item_id: str, caption: str, actor: str = "user",
+                     session: Session | None = None) -> ContentItem:
+        """Create a new caption version without mutating the original item.
+
+        The new row carries lineage (edited_from_id, edit_count), starts as a
+        ``draft`` and is enqueued for approval. It passes disclosure/approval
+        gates before it can ever be published. When ``session`` is supplied the
+        caller owns the transaction; otherwise this method commits its own.
+        """
+        if session is not None:
+            return self._edit_caption_in(session, content_item_id, caption, actor)
+        with Session(_engine()) as own_session:
+            item = self._edit_caption_in(own_session, content_item_id, caption, actor)
+            own_session.commit()
+            return item
+
+    def _edit_caption_in(self, session: Session, content_item_id: str, caption: str,
+                         actor: str) -> ContentItem:
+        original = session.get(ContentItem, content_item_id)
+        if not original:
+            raise ApprovalError(f"unknown content item {content_item_id!r}")
+        persona = session.get(Persona, original.persona_id)
+        if not persona:
+            raise ApprovalError(f"unknown persona {original.persona_id!r}")
+
+        new_item = ContentItem(
+            persona_id=original.persona_id,
+            kind=original.kind,
+            status="draft",  # Edited captions must be approved again.
+            payload_path=original.payload_path,
+            caption=caption,
+            disclosure=original.disclosure,
+            disclosure_label_path=original.disclosure_label_path,
+            seed=original.seed,
+            full_prompt=original.full_prompt,
+            model_hash=original.model_hash,
+            consistency_score=original.consistency_score,
+            dedupe_phash=original.dedupe_phash,
+            c2pa_path=original.c2pa_path,
+            published_as=original.published_as,
+            detail={},
+            edited_from_id=original.id,
+            edit_count=original.edit_count + 1,
+        )
+        session.add(new_item)
+        session.flush()  # Generate ID before referencing it in queue/audit rows.
+
+        expires = datetime.now(timezone.utc) + timedelta(days=7)
+        q = ApprovalQueue(content_item_id=new_item.id, status="pending", expires_at=expires)
+        session.add(q)
+        session.flush()
+        append_audit(session, actor=actor, action="content_edit", subject_type="content_item",
+                     subject_id=new_item.id,
+                     payload={"original_id": original.id, "new_id": new_item.id,
+                              "edit_count": new_item.edit_count,
+                              "edited_from_id": new_item.edited_from_id},
+                     detail={"kind": original.kind, "status": "draft",
+                             "queue_id": q.id, "disclosure_preserved": original.disclosure})
+        return new_item
 
 
 def _engine():

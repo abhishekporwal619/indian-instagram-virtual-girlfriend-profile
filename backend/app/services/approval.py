@@ -84,6 +84,19 @@ def decide(session: Session, content_item_id: str, decision: str, *,
     if decision == "approve" and not item.disclosure:
         raise ApprovalError("cannot approve: AI disclosure is not set (H3)")
 
+    # A superseded version cannot be approved: once an item has been edited, only
+    # the latest version in its edit lineage is actionable (ST-15 Phase 3).
+    newer = None
+    if decision == "approve":
+        newer = session.exec(
+            select(ContentItem).where(ContentItem.edited_from_id == content_item_id)
+        ).first()
+    if newer:
+        raise ApprovalError(
+            f"cannot approve: content item {content_item_id!r} has been superseded "
+            f"by a newer edit ({newer.id}); approve the latest version instead"
+        )
+
     queue = _latest_pending(session, content_item_id)
     if not queue:
         raise ApprovalError("no pending approval row for this content item")

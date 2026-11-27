@@ -26,6 +26,8 @@ export const api = {
   generate: (payload) => http.post("/generate", payload).then((r) => r.data),
   job: (id) => http.get(`/jobs/${id}`).then((r) => r.data),
   content: (params = {}) => http.get("/content", { params }).then((r) => r.data),
+  contentEdit: (id, caption) => http.post(`/content/${id}/edit`, { caption }).then((r) => r.data),
+  contentLineage: (id) => http.get(`/content/${id}/lineage`).then((r) => r.data),
   queue: (persona) => http.get("/approval-queue", { params: { persona_slug: persona } }).then((r) => r.data),
   decide: (payload) => http.post("/approve", payload).then((r) => r.data),
   batch: (payload) => http.post("/batch-approve", payload).then((r) => r.data),

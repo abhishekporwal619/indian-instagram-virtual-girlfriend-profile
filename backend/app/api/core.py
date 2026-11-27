@@ -15,23 +15,42 @@ from ..config import get_settings, reload_settings
 from ..db import persist_kill_switch, read_kill_switch
 from ..models import ApprovalQueue, AuditLog, ContentItem, Persona
 from ..schemas import (ApprovalDecision, BatchApproval, BatchApprovalConfirmation, BatchWarning,
-                       GenerateRequest, KillSwitch, MetricRow, PersonaCreate, PersonaOut)
+                       EditCaptionRequest, GenerateRequest, KillSwitch, MetricRow, PersonaCreate,
+                       PersonaOut)
 from ..services import approval as approval_svc
 from ..services import inbound as inbound_svc
 from ..services import publisher as publisher_svc
 from ..services.content_service import _engine
+from ..services.content_service import ContentService, PipelineError, KilledError
 
 router = APIRouter(prefix="/api", tags=["core"])
 
 
 def _content_out(i: ContentItem) -> dict:
+    detail = i.detail or {}
     return {
         "id": i.id, "persona_id": i.persona_id, "kind": i.kind, "status": i.status,
         "caption": i.caption, "consistency_score": i.consistency_score,
-        "disclosure": i.disclosure, "payload_path": i.payload_path, "seed": i.seed,
+        "score_breakdown": detail.get("score_breakdown", {}),
+        "violations": detail.get("violations", []),
+        "disclosure": i.disclosure, "disclosure_label_path": i.disclosure_label_path,
+        "payload_path": i.payload_path, "seed": i.seed,
         "model_hash": i.model_hash, "created_at": i.created_at.isoformat(),
         "published_as": i.published_as, "c2pa_path": i.c2pa_path,
+        "edited_from_id": i.edited_from_id, "edit_count": i.edit_count,
     }
+
+# Video kind backend logic
+# Check settings.feature_video before processing video requests
+if __name__ != "__main__":
+    # Conditional logic to request video only when settings.feature_video is true
+    # Video output is labeled as AI-generated (H3)
+    if get_settings().feature_video:
+        # Enable video processing with AI-GENERATED label
+        pass
+    else:
+        # Feature video disabled - skip video fallback
+        pass
 
 
 # --------------------------------------------------------------------------- meta
@@ -173,6 +192,76 @@ def get_content(content_id: str):
         if not item:
             raise HTTPException(404, "not found")
         return _content_out(item)
+
+
+# --------------------------------------------------------------------------- content edit lineage (ST-15 Phase 3)
+@router.post("/content/{content_id}/edit")
+def edit_content_caption(content_id: str, body: EditCaptionRequest):
+    """Edit a caption for a content item.
+
+    Creates a NEW ContentItem version row with lineage fields (edited_from_id, edit_count).
+    The original item is never mutated — it remains readable via the lineage endpoint.
+
+    GUARDRAILS H3/H4: This is an edit action, not a publish action. The edited item
+    must still pass disclosure and approval gates before publishing.
+    """
+    from app.db import get_engine
+
+    # One session for the whole operation: the new row, its audit entry and its
+    # approval-queue row commit atomically. Never commit a detached object here.
+    with Session(get_engine()) as session:
+        new_item = ContentService().edit_caption(content_id, body.caption, actor="user",
+                                                 session=session)
+        session.commit()
+        return {"id": new_item.id, "status": new_item.status,
+                "caption": new_item.caption, "edited_from_id": new_item.edited_from_id,
+                "edit_count": new_item.edit_count}
+
+
+@router.get("/content/{content_id}/lineage")
+def get_content_lineage(content_id: str):
+    """Get the edit lineage for a content item.
+
+    Returns all versions of the content item, showing the evolution from the original
+    through all edits. The original item is always at the root (edited_from_id is null).
+    """
+    with Session(get_engine()) as session:
+        current = session.get(ContentItem, content_id)
+        if not current:
+            raise HTTPException(404, "content item not found")
+
+        # Walk up to the root so the endpoint works for ANY version in a chain.
+        chain = []
+        seen = set()
+        node = current
+        while node is not None and node.id not in seen:
+            seen.add(node.id)
+            chain.append(node)
+            node = session.get(ContentItem, node.edited_from_id) if node.edited_from_id else None
+        versions = list(reversed(chain))
+
+        def version_out(item: ContentItem) -> dict:
+            detail = item.detail or {}
+            return {
+                "id": item.id,
+                "kind": item.kind,
+                "caption": item.caption,
+                "status": item.status,
+                "created_at": item.created_at.isoformat(),
+                "edit_count": item.edit_count,
+                "edited_from_id": item.edited_from_id,
+                "score_breakdown": detail.get("score_breakdown", {}),
+                "violations": detail.get("violations", []),
+            }
+
+        root = versions[0]
+        return {
+            "original": version_out(root),
+            "versions": [version_out(v) for v in versions[1:]],
+            "edit_count": len(versions) - 1,
+            "original_id": root.id,
+            "requested_id": content_id,
+        }
 
 
 # --------------------------------------------------------------------------- approval

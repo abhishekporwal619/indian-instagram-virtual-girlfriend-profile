@@ -144,6 +144,10 @@ class ApprovalDecision(BaseModel):
     batch_id: str | None = None
 
 
+class EditCaptionRequest(BaseModel):
+    caption: str
+
+
 class BatchApproval(BaseModel):
     content_item_ids: list[str]
     decision: str

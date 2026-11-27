@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { api, assetUrl } from "./api.js";
 import Management from "./Management.jsx";
+import JobMonitor from "./JobMonitor.jsx";
+import ReviewDrawer from "./ReviewDrawer.jsx";
 
 const TABS = ["Overview", "Personas", "Approval queue", "Content", "Inbox", "Audit log",
   "Persona detail", "Accounts", "Activity", "Guidance", "Playbook"];
@@ -55,6 +57,7 @@ export default function App() {
   const [showConfirmDialog, setShowConfirmDialog] = useState(false);
   const [confirmPreview, setConfirmPreview] = useState(null);
   const [showThemeDropdown, setShowThemeDropdown] = useState(false);
+  const [reviewContent, setReviewContent] = useState(null);  // For ReviewDrawer
 
   const refresh = useCallback(async () => {
     try {
@@ -391,7 +394,7 @@ export default function App() {
                       <div className="row">
                         <button className="btn sm ok" disabled={q.expired} onClick={() => decide(q.content_item_id, "approve")}>Approve</button>
                         <button className="btn sm danger" disabled={q.expired} onClick={() => decide(q.content_item_id, "reject")}>Reject</button>
-                        <button className="btn sm secondary" onClick={() => setSelected(q)}>Compare</button>
+                        <button className="btn sm secondary" onClick={() => setReviewContent(q)}>Compare</button>
                       </div>
                     </td>
                   </tr>
@@ -523,6 +526,7 @@ export default function App() {
       )}
 
       <Toast message={toast} onClose={() => setToast("")} />
+      {reviewContent && <ReviewDrawer content={reviewContent} onClose={() => setReviewContent(null)} onDecide={(id, action) => action === "edit" ? refresh() : decide(id, action)} />}
     </>
   );
 }

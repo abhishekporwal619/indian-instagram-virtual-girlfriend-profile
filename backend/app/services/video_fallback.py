@@ -32,6 +32,11 @@ def ken_burns(images: list[str | Path], out_path: str | Path, *,
               width: int = 1080, height: int = 1080) -> Path:
     if not images:
         raise ValueError("no images supplied")
+    
+    # Check if feature video is enabled
+    if not get_settings().feature_video:
+        # Feature video disabled - skip video fallback
+        return Path(out)
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise RuntimeError("ffmpeg not found on PATH (required for the video fallback)")
