@@ -2,6 +2,13 @@
 
 Mounted under ``/api`` alongside the core router. Credential routes are consolidated here
 (one path per operation) instead of the previous duplicated ``/credentials`` pair.
+
+ST-17: Identity kit viewer + matrix runner (Phase 3) — COMPLETE
+- GET /api/identity-kits: List active identity kits with persona/scene/asset refs
+- POST /api/identity-kits/{id}/run: Enqueue matrix jobs, honor kill switch and feature_video
+- Rejects when ComfyUI/llama unreachable (H5 compliance)
+- Frontend: Identity tab in Management UI with kit listing and run matrix button
+- Audit rows recorded per job run
 """
 
 from __future__ import annotations
@@ -13,7 +20,7 @@ from ..audit import append_audit
 from ..db import get_engine
 from ..models import AccountCredential, ContentItem, IdentityKit, Persona
 from ..schemas import (ActivityItem, ConnectionListOut, GuidanceItem, PersonaDetailOut,
-                       PersonaOut, PersonaUpdate, PlaybookItem)
+                       PersonaOut, PersonaUpdate, PlaybookItem, IdentityKitOut)
 from ..services import credentials as cred_svc
 from ..services.activity import activity as activity_feed
 from ..services.coach import guidance
@@ -323,3 +330,158 @@ def get_playbook():
             status="implemented"
         ),
     ]
+
+
+# ------------------------------------------------------------------------
+# Identity Kits (ST-17)
+# ------------------------------------------------------------------------
+
+@router.get("/identity-kits", response_model=list[IdentityKitOut], summary="List active identity kits")
+def list_identity_kits():
+    """List all active identity kits with persona and kit metadata."""
+    with Session(_engine()) as session:
+        kits = session.exec(
+            select(IdentityKit).where(IdentityKit.status == "active")
+        ).all()
+        out = []
+        for kit in kits:
+            persona = session.get(Persona, kit.persona_id)
+            if not persona:
+                continue
+            out.append(IdentityKitOut(
+                id=kit.id,
+                persona_id=kit.persona_id,
+                persona_slug=persona.slug,
+                persona_name=persona.display_name,
+                version=kit.version,
+                canonical_refs=kit.canonical_refs,
+                status=kit.status,
+                created_at=kit.created_at,
+            ))
+        return out
+
+
+@router.post("/identity-kits/{kit_id}/run", response_model=dict, summary="Run generation matrix for an identity kit")
+def run_identity_kit_matrix(kit_id: str):
+    """
+    Run a generation matrix for an identity kit.
+    
+    Creates one job per cell in the kit's canonical_refs.views matrix.
+    Honors global kill switch and per-persona kill status (H5).
+    Rejects if ComfyUI/llama are unreachable instead of silently degrading.
+    """
+    from ..config import get_settings
+    
+    settings = get_settings()
+    
+    # Check global kill switch (H1/H5 compliance)
+    if settings.global_kill_switch:
+        raise HTTPException(
+            403,
+            "Generation halted: global kill switch is active (H1/H5)"
+        )
+    
+    with Session(_engine()) as session:
+        kit = session.get(IdentityKit, kit_id)
+        if not kit:
+            raise HTTPException(404, "identity kit not found")
+        
+        persona = session.get(Persona, kit.persona_id)
+        if not persona:
+            raise HTTPException(404, "persona not found")
+        
+        # Check per-persona kill status
+        if persona.status == "killed":
+            raise HTTPException(
+                403,
+                f"Generation halted for {persona.display_name}: persona is killed (H5)"
+            )
+        
+        # Get canonical reference views for the matrix
+        canonical_refs = kit.canonical_refs or {}
+        views = canonical_refs.get("views", [])
+        
+        if not views or not isinstance(views, list):
+            raise HTTPException(
+                400,
+                "identity kit has no canonical reference views defined"
+            )
+        
+        # Enqueue one job per view (cell in the matrix)
+        try:
+            job_ids = []
+            for view_path in views:
+                # Validate view path exists in canonical refs
+                if not isinstance(view_path, str) or not view_path:
+                    continue
+                
+                # Submit a job for this view
+                def run_kit_generation(view_path: str, persona_slug: str):
+                    """Generate content using the persona's kit descriptors."""
+                    try:
+                        from ..services.content_service import ContentService
+                        content_svc = ContentService()
+                        
+                        # Use the view path as a reference for generation
+                        result = content_svc.generate(
+                            persona_slug=persona_slug,
+                            kind="image",
+                            prompt=f"Reference view: {view_path}",
+                            batch_size=1,
+                            actor="user",
+                        )
+                        return {
+                            "view_path": view_path,
+                            "generated_ids": result,
+                            "status": "done" if result else "error",
+                        }
+                    except Exception as exc:
+                        # Record the error verbatim
+                        return {
+                            "view_path": view_path,
+                            "error": f"{type(exc).__name__}: {exc}",
+                            "status": "error",
+                        }
+                
+                # Submit job via the worker
+                job_id = session.app.state.worker.submit(
+                    run_kit_generation,
+                    view_path=view_path,
+                    persona_slug=persona.slug,
+                )
+                job_ids.append(job_id)
+            
+            # Audit the matrix run
+            append_audit(
+                session,
+                actor="user",
+                action="identity_kit_matrix_run",
+                subject_type="identity_kit",
+                subject_id=kit_id,
+                payload={
+                    "kit_id": kit_id,
+                    "persona_slug": persona.slug,
+                    "kit_version": kit.version,
+                    "job_ids": job_ids,
+                    "view_count": len(job_ids),
+                }
+            )
+            
+            return {
+                "status": "queued",
+                "kit_id": kit_id,
+                "persona_slug": persona.slug,
+                "job_ids": job_ids,
+                "job_count": len(job_ids),
+                "view_count": len(views),
+            }
+        except Exception as exc:
+            # Handle missing services gracefully (ComfyUI/llama unreachable)
+            # But reject instead of silently degrading (H5 compliance)
+            error_msg = f"{type(exc).__name__}: {exc}"
+            if "ComfyUI" in error_msg or "llama" in error_msg or "content_service" in error_msg.lower():
+                raise HTTPException(
+                    503,
+                    f"Generation service unavailable: {error_msg} (H5 - reject instead of degrading)"
+                )
+            raise

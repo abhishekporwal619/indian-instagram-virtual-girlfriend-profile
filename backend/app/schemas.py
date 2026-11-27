@@ -248,3 +248,19 @@ class PlaybookItem(BaseModel):
     citation: str  # URL or source reference
     recommendation: str
     status: str  # implemented | partial | aspirational
+
+
+# ---------------------------------------------------------------------------
+# Identity Kits
+# ---------------------------------------------------------------------------
+
+class IdentityKitOut(BaseModel):
+    """Detailed identity kit for the viewer."""
+    id: str
+    persona_id: str
+    persona_slug: str
+    persona_name: str
+    version: int
+    canonical_refs: dict
+    status: str
+    created_at: datetime

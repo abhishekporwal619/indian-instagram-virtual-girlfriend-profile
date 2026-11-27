@@ -5,7 +5,7 @@ import JobMonitor from "./JobMonitor.jsx";
 import ReviewDrawer from "./ReviewDrawer.jsx";
 
 const TABS = ["Overview", "Personas", "Approval queue", "Content", "Inbox", "Audit log",
-  "Persona detail", "Accounts", "Activity", "Guidance", "Playbook"];
+  "Persona detail", "Accounts", "Activity", "Guidance", "Playbook", "Identity"];
 
 function Score({ value, threshold }) {
   if (value == null) return <span className="muted small">—</span>;

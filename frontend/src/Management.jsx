@@ -343,6 +343,103 @@ function Playbook({ notify }) {
   );
 }
 
+function Identity({ personas, notify, onNavigate }) {
+  const [kits, setKits] = useState([]);
+  const [selectedKit, setSelectedKit] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [jobs, setJobs] = useState([]);
+
+  const loadKits = useCallback(async () => {
+    try {
+      const data = await management.listIdentityKits();
+      setKits(data);
+    } catch (e) { notify(`identity kits failed: ${e.message}`); }
+  }, [notify]);
+
+  useEffect(() => { loadKits(); }, [loadKits]);
+
+  const runMatrix = async (kitId) => {
+    try {
+      setLoading(true);
+      const result = await management.runIdentityKitMatrix(kitId);
+      notify(`matrix queued for ${kitId}: ${result.job_count} jobs`);
+      setJobs(result.job_ids || []);
+    } catch (e) { notify(`matrix run failed: ${e.message}`); }
+    finally { setLoading(false); }
+  };
+
+  return (
+    <div className="card">
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <h3>Identity Kits</h3>
+        <span className="small muted">View and run generation matrices for persona identity kits</span>
+      </div>
+      
+      {kits.length === 0 ? (
+        <div className="empty">No identity kits found. Kits are created when personas are seeded.</div>
+      ) : (
+        <table style={{ width: "100%" }}>
+          <thead>
+            <tr>
+              <th>Persona</th>
+              <th>Kit Version</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {kits.map((kit) => (
+              <tr key={kit.id}>
+                <td>
+                  {kit.persona_name} <br />
+                  <span className="small muted">{kit.persona_slug}</span>
+                </td>
+                <td>v{kit.version}</td>
+                <td>
+                  <span className={`tag ${kit.status === "active" ? "green" : "blue"}`}>{kit.status}</span>
+                </td>
+                <td className="row">
+                  <button 
+                    className="btn sm" 
+                    onClick={() => runMatrix(kit.id)} 
+                    disabled={loading}
+                  >
+                    Run matrix
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+
+      {jobs.length > 0 && (
+        <div className="card" style={{ marginTop: 16 }}>
+          <h3>Matrix Jobs ({jobs.length})</h3>
+          <table>
+            <thead>
+              <tr>
+                <th>Job ID</th>
+                <th>Status</th>
+                <th>View Path</th>
+              </tr>
+            </thead>
+            <tbody>
+              {jobs.map((jobId, i) => (
+                <tr key={i}>
+                  <td className="small muted">{String(jobId).slice(0, 12)}</td>
+                  <td><span className="tag green">queued</span></td>
+                  <td className="small muted">—</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function Management({ surface, personas, notify, onNavigate }) {
   switch (surface) {
     case "Persona detail": return <PersonaDetail personas={personas} notify={notify} />;
@@ -350,6 +447,7 @@ export default function Management({ surface, personas, notify, onNavigate }) {
     case "Activity": return <Activity personas={personas} notify={notify} />;
     case "Guidance": return <Guidance notify={notify} onNavigate={onNavigate} />;
     case "Playbook": return <Playbook notify={notify} />;
+    case "Identity": return <Identity personas={personas} notify={notify} onNavigate={onNavigate} />;
     default: return null;
   }
 }

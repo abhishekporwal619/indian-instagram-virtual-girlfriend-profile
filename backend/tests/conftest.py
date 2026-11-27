@@ -63,7 +63,7 @@ def persona(db_init):
     from sqlmodel import Session, select
 
     from app.db import get_engine
-    from app.models import Persona
+    from app.models import Persona, IdentityKit
 
     with Session(get_engine()) as s:
         p = s.exec(select(Persona)).first()

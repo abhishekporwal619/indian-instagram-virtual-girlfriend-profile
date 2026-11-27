@@ -18,6 +18,8 @@ export const management = {
   activity: (limit = 50, personaSlug) => http.get("/activity", { params: { limit, persona_slug: personaSlug } }).then((r) => r.data),
   guidance: () => http.get("/guidance").then((r) => r.data),
   playbook: () => http.get("/playbook").then((r) => r.data),
+  listIdentityKits: () => http.get("/identity-kits").then((r) => r.data),
+  runIdentityKitMatrix: (kitId) => http.post(`/identity-kits/${kitId}/run`).then((r) => r.data),
 };
 
 export const api = {
