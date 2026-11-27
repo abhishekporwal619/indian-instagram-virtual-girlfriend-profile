@@ -134,6 +134,7 @@ export default function App() {
 
   const notify = (m) => setToast(m);
   const scoreThreshold = health?.consistency_threshold ?? 0.62;
+  const currentTheme = window.__studio_theme?.current || "day";
 
   // Handle checkbox selection
   const handleSelect = (id, checked) => {
@@ -358,23 +359,27 @@ export default function App() {
 
       {/* Theme switcher */}
       <div className="theme-switcher">
-        <button className="theme-toggle" onClick={() => setShowThemeDropdown(!showThemeDropdown)}>
-          🎨 {window.__studio_theme?.current || "day"}
+        <button className="theme-toggle"
+                aria-label={`Color theme: ${currentTheme}. Change theme`}
+                aria-haspopup="menu"
+                aria-expanded={showThemeDropdown}
+                onClick={() => setShowThemeDropdown(!showThemeDropdown)}>
+          🎨 {currentTheme}
           <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
             <path d="M6 1L11 6L6 11L1 6L6 1Z" fill="currentColor"/>
           </svg>
         </button>
         {showThemeDropdown && (
-          <div className="theme-dropdown" onClick={(e) => e.stopPropagation()}>
-            <button className="theme-option" onClick={() => {
+          <div className="theme-dropdown" role="menu" aria-label="Color themes" onClick={(e) => e.stopPropagation()}>
+            <button className="theme-option" role="menuitem" onClick={() => {
               window.__studio_theme?.set("day");
               setShowThemeDropdown(false);
             }}>Day (default)</button>
-            <button className="theme-option" onClick={() => {
+            <button className="theme-option" role="menuitem" onClick={() => {
               window.__studio_theme?.set("night");
               setShowThemeDropdown(false);
             }}>Night</button>
-            <button className="theme-option" onClick={() => {
+            <button className="theme-option" role="menuitem" onClick={() => {
               window.__studio_theme?.set("glass");
               setShowThemeDropdown(false);
             }}>Glass</button>
@@ -382,9 +387,11 @@ export default function App() {
         )}
       </div>
 
-      <nav className="tabs">
+      <nav className="tabs" aria-label="Studio sections">
         {TABS.map((t) => (
-          <button key={t} className={tab === t ? "active" : ""} onClick={() => {
+          <button key={t} className={tab === t ? "active" : ""}
+                  aria-current={tab === t ? "page" : undefined}
+                  onClick={() => {
             setTab(t);
             if (t === "Audit log") loadAudit();
             if (t === "System") loadSystem();
