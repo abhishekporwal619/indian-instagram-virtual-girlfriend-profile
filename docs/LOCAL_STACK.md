@@ -135,6 +135,13 @@ caption + disclosure overlay) into an MP4. No model weights, no VRAM, determinis
 `video` module is registered behind `FEATURE_VIDEO=on` and is **off** unless the audit's verdict
 changes; `Persona`/pipeline code refuses to schedule video jobs while the flag is off.
 
+**UI (ST-16):** the Generate tab exposes `kind=video` only when `/api/health` reports
+`feature_video=true` (env `STUDIO_FEATURE_VIDEO=1`). `frontend/src/JobMonitor.jsx` polls `GET
+/api/jobs` and `GET /api/jobs/{id}` on a self-scheduling timeout, so the UI never blocks on a
+model job. A produced MP4 returns `label: AI-GENERATED` and is burned-in with the disclosure;
+failures keep the worker's verbatim reason (egress block, VRAM, ffmpeg) in both the row and the
+selected-job panel.
+
 ---
 
 ## 6. Support models

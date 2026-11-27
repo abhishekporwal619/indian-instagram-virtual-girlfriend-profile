@@ -40,19 +40,6 @@ def _content_out(i: ContentItem) -> dict:
         "edited_from_id": i.edited_from_id, "edit_count": i.edit_count,
     }
 
-# Video kind backend logic
-# Check settings.feature_video before processing video requests
-if __name__ != "__main__":
-    # Conditional logic to request video only when settings.feature_video is true
-    # Video output is labeled as AI-generated (H3)
-    if get_settings().feature_video:
-        # Enable video processing with AI-GENERATED label
-        pass
-    else:
-        # Feature video disabled - skip video fallback
-        pass
-
-
 # --------------------------------------------------------------------------- meta
 @router.get("/health")
 def health(request: Request):
@@ -134,13 +121,51 @@ def set_kill_switch(body: KillSwitch):
 # --------------------------------------------------------------------------- generate
 @router.post("/generate")
 def generate(body: GenerateRequest, request: Request):
+    """Queue generation as a durable job; never block the request on model work."""
+    settings = get_settings()
+    if body.kind == "video" and not settings.feature_video:
+        raise HTTPException(
+            status_code=400,
+            detail="video module is disabled (FEATURE_VIDEO off; docs/LOCAL_STACK.md §5)",
+        )
+
     worker = request.app.state.worker
     content_svc = request.app.state.content_svc
-    job_id = worker.submit(
-        content_svc.generate,
-        persona_slug=body.persona_slug, kind=body.kind,
-        prompt=body.prompt, batch_size=body.batch_size, actor="user",
-    )
+
+    if body.kind == "video":
+        def run_video(persona_slug: str, kind: str, prompt: str | None,
+                      batch_size: int, actor: str) -> dict:
+            """D2: Ken-Burns fallback as kind `video`, produced from a local still."""
+            from ..services.video_fallback import ken_burns
+
+            ids = content_svc.generate(persona_slug, "image", prompt, batch_size=1, actor=actor)
+            if not ids:
+                raise RuntimeError("video generation failed: no source image was produced")
+            with Session(_engine()) as session:
+                item = session.get(ContentItem, ids[0])
+                if item is None or not item.payload_path:
+                    raise RuntimeError("video generation failed: source image has no asset path")
+                caption, payload_path = item.caption or "", item.payload_path
+            source = settings.assets_dir.parent / payload_path
+            if not source.exists():
+                raise RuntimeError(f"source image missing on disk: {source}")
+
+            out_dir = settings.assets_dir / "personas" / persona_slug / "generated"
+            out_dir.mkdir(parents=True, exist_ok=True)
+            out = out_dir / f"{ids[0]}_video.mp4"
+            video = ken_burns([source], out, caption=caption, label="AI-GENERATED")
+            return {"video_path": str(video), "label": "AI-GENERATED", "source_ids": ids}
+
+        job_id = worker.submit(
+            run_video, persona_slug=body.persona_slug, kind="video",
+            prompt=body.prompt, batch_size=body.batch_size, actor="user",
+        )
+    else:
+        job_id = worker.submit(
+            content_svc.generate,
+            persona_slug=body.persona_slug, kind=body.kind,
+            prompt=body.prompt, batch_size=body.batch_size, actor="user",
+        )
     return {"job_id": job_id, "status": "queued"}
 
 

@@ -33,10 +33,12 @@ def ken_burns(images: list[str | Path], out_path: str | Path, *,
     if not images:
         raise ValueError("no images supplied")
     
-    # Check if feature video is enabled
+    # D2: the fallback is additive and off by default. Fail loudly rather than
+    # returning a path to a file that was never written (and referencing `out`
+    # before it is assigned). The caller's job record keeps this reason verbatim.
     if not get_settings().feature_video:
-        # Feature video disabled - skip video fallback
-        return Path(out)
+        raise RuntimeError(
+            "video module is disabled (FEATURE_VIDEO off; docs/LOCAL_STACK.md §5)")
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise RuntimeError("ffmpeg not found on PATH (required for the video fallback)")
@@ -60,14 +62,19 @@ def ken_burns(images: list[str | Path], out_path: str | Path, *,
     filters.append(f"{concat_in}concat=n={len(images)}:v=1:a=0[vcat]")
 
     if font:
-        cap = caption.replace(":", "\\:").replace("'", "")
+        # ffmpeg filtergraph separators must be escaped even inside single quotes;
+        # on Windows the drive colon in a font path otherwise breaks the graph.
+        def _esc(value: str) -> str:
+            return value.replace("\\", "\\\\").replace(":", "\\:").replace("'", "")
+
+        font_esc, cap, lab = _esc(font), _esc(caption), _esc(label)
         filters.append(
-            f"[vcat]drawtext=fontfile='{font}':text='{cap}':x=(w-text_w)/2:y=h-140:"
-            f"fontsize=34:fontcolor=white:box=1:boxcolor=black@0.55[vcap]"
+            f"[vcat]drawtext=fontfile='{font_esc}':text='{cap}':x=(w-text_w)/2:y=h-140:"
+            f"fontsize=34:fontcolor=white:box=1:boxcolor=black@0.55:expansion=none[vcap]"
         )
         filters.append(
-            f"[vcap]drawtext=fontfile='{font}':text='{label}':x=24:y=h-70:"
-            f"fontsize=30:fontcolor=white:box=1:boxcolor=black@0.6[vout]"
+            f"[vcap]drawtext=fontfile='{font_esc}':text='{lab}':x=24:y=h-70:"
+            f"fontsize=30:fontcolor=white:box=1:boxcolor=black@0.6:expansion=none[vout]"
         )
         last = "[vout]"
     else:

@@ -58,6 +58,7 @@ export default function App() {
   const [confirmPreview, setConfirmPreview] = useState(null);
   const [showThemeDropdown, setShowThemeDropdown] = useState(false);
   const [reviewContent, setReviewContent] = useState(null);  // For ReviewDrawer
+  const [activeJobId, setActiveJobId] = useState(null);  // JobMonitor focus
 
   const refresh = useCallback(async () => {
     try {
@@ -133,29 +134,18 @@ export default function App() {
     setShowConfirmDialog(false);
   };
 
-  // Job polling until terminal state
-  const pollJob = async (jobId) => {
-    try {
-      const interval = setInterval(async () => {
-        try {
-          const job = await api.job(jobId);
-          // Worker terminal states are "done" and "error" (see backend/app/worker.py).
-          if (job.status === "done") {
-            clearInterval(interval);
-            notify(`job done: ${Array.isArray(job.result) ? `${job.result.length} item(s)` : "ok"}`);
-          } else if (job.status === "error") {
-            clearInterval(interval);
-            notify(`job failed: ${job.error || "unknown error"}`);
-          }
-        } catch (e) {
-          clearInterval(interval);
-          notify(`job polling failed: ${e.message}`);
-        }
-      }, 1000);
-    } catch (e) {
-      notify(`job polling failed: ${e.message}`);
+  // JobMonitor owns polling; this callback only surfaces the terminal result.
+  const handleJobTerminal = useCallback((job) => {
+    if (job.status === "done") {
+      const result = Array.isArray(job.result)
+        ? `${job.result.length} item(s)`
+        : JSON.stringify(job.result ?? {}).slice(0, 120);
+      setToast(`job done: ${result}`);
+    } else {
+      setToast(`job failed: ${job.error || "unknown error"}`);
     }
-  };
+    refresh();
+  }, [refresh]);
 
   const decide = async (id, decision) => {
     try {
@@ -170,14 +160,18 @@ export default function App() {
   };
 
   const generate = async (slug, kind, prompt) => {
+    if (kind === "video" && !health?.feature_video) {
+      notify("generate failed: video module is disabled (FEATURE_VIDEO off)");
+      return;
+    }
     setBusy(true);
     try {
       const { job_id } = await api.generate({ persona_slug: slug, kind, prompt });
+      setActiveJobId(job_id);
       notify(`queued ${kind} for ${slug} → job ${job_id}`);
-      pollJob(job_id);
       await refresh();
     } catch (e) {
-      notify(`generate failed: ${e.message}`);
+      notify(`generate failed: ${e.response?.data?.detail || e.message}`);
     } finally {
       setBusy(false);
     }
@@ -301,7 +295,8 @@ export default function App() {
             <div className="grid cols-2">
               <div className="card">
                 <h3>Generate a draft</h3>
-                <GenerateForm personas={personas} busy={busy} onGenerate={generate} />
+                <GenerateForm personas={personas} busy={busy}
+                  featureVideo={Boolean(health?.feature_video)} onGenerate={generate} />
               </div>
               <div className="card">
                 <h3>Controls</h3>
@@ -320,6 +315,7 @@ export default function App() {
                 </p>
               </div>
             </div>
+            <JobMonitor jobId={activeJobId} onTerminal={handleJobTerminal} />
           </>
         )}
 
@@ -533,9 +529,13 @@ export default function App() {
   );
 }
 
-function GenerateForm({ personas, busy, onGenerate }) {
+function GenerateForm({ personas, busy, featureVideo, onGenerate }) {
   const [slug, setSlug] = useState(personas[0]?.slug || "");
   const [kind, setKind] = useState("image");
+  // Personas load asynchronously; seed the selection once they arrive.
+  useEffect(() => {
+    if (!slug && personas.length) setSlug(personas[0].slug);
+  }, [personas, slug]);
   const [prompt, setPrompt] = useState("");
   return (
     <div>
@@ -549,14 +549,21 @@ function GenerateForm({ personas, busy, onGenerate }) {
         <option value="caption">caption</option>
         <option value="story">story</option>
         <option value="reply">reply (draft)</option>
+        <option value="video" disabled={!featureVideo}>
+          {featureVideo ? "video (AI-generated)" : "video (disabled: FEATURE_VIDEO off)"}
+        </option>
       </select>
       <label>Brief (optional)</label>
       <textarea rows={3} value={prompt} onChange={(e) => setPrompt(e.target.value)}
                 placeholder="e.g. the 6 am market run, a rejected sketch, a quiet monologue" />
       <div style={{ marginTop: 12 }}>
-        <button className="btn" disabled={busy || !slug} onClick={() => onGenerate(slug, kind, prompt)}>
+        <button className="btn" disabled={busy || !slug || (kind === "video" && !featureVideo)}
+          onClick={() => onGenerate(slug, kind, prompt)}>
           {busy ? "Queuing…" : "Generate draft"}
         </button>
+        {!featureVideo && (
+          <span className="small muted">Video is additive and off by default (D2 / FEATURE_VIDEO).</span>
+        )}
       </div>
     </div>
   );
