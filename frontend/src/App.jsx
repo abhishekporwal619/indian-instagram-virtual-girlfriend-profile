@@ -5,7 +5,7 @@ import JobMonitor from "./JobMonitor.jsx";
 import ReviewDrawer from "./ReviewDrawer.jsx";
 
 const TABS = ["Overview", "Personas", "Approval queue", "Content", "Inbox", "Audit log",
-  "Persona detail", "Accounts", "Activity", "Guidance", "Playbook", "Identity", "Schedule", "Library"];
+  "System", "Persona detail", "Accounts", "Activity", "Guidance", "Playbook", "Identity", "Schedule", "Library"];
 
 function Score({ value, threshold }) {
   if (value == null) return <span className="muted small">—</span>;
@@ -50,6 +50,16 @@ export default function App() {
     action: "", persona: "", actor: "", since: "", until: "", limit: 200,
   });
   const [auditExporting, setAuditExporting] = useState(false);
+  const [systemHealth, setSystemHealth] = useState(null);
+  const [systemSettings, setSystemSettings] = useState(null);
+  const [systemLogs, setSystemLogs] = useState([]);
+  const [logService, setLogService] = useState("");
+  const [logLines, setLogLines] = useState(60);
+  const [backups, setBackups] = useState([]);
+  const [restoreName, setRestoreName] = useState("");
+  const [restoreConfirmed, setRestoreConfirmed] = useState(false);
+  const [restoreForce, setRestoreForce] = useState(false);
+  const [systemBusy, setSystemBusy] = useState(false);
   const [inbox, setInbox] = useState([]);
   const [selected, setSelected] = useState(null);
   const [toast, setToast] = useState("");
@@ -280,6 +290,53 @@ export default function App() {
     }
   };
 
+  const loadSystem = async (opts = {}) => {
+    const params = {};
+    if (opts.service !== undefined) params.service = opts.service === "all" ? "" : opts.service;
+    if (opts.lines !== undefined) params.lines = opts.lines;
+    const [h, cfg, list, logResult] = await Promise.all([
+      api.systemHealth(), api.systemSettings(), api.systemBackups(),
+      api.systemLogs({ service: params.service || undefined, lines: opts.lines ?? logLines }),
+    ]);
+    setSystemHealth(h);
+    setSystemSettings(cfg);
+    setBackups(list.backups || []);
+    setSystemLogs(logResult.files || []);
+    if (!restoreName && list.backups?.length) setRestoreName(list.backups[0].name);
+  };
+
+  const backupNow = async () => {
+    setSystemBusy(true);
+    try {
+      const result = await api.systemBackup({ reason: "operator UI" });
+      notify(`backup ${result.name} created`);
+      await loadSystem();
+    } catch (e) {
+      notify(`backup failed: ${e.message}`);
+    } finally {
+      setSystemBusy(false);
+    }
+  };
+
+  const restoreBackup = async () => {
+    if (!restoreName) return notify("select a backup first");
+    if (!restoreConfirmed) return notify("confirm the restore before proceeding");
+    setSystemBusy(true);
+    try {
+      const result = await api.systemRestore({
+        name: restoreName, confirm: true, force: restoreForce,
+      });
+      notify(`restored ${result.name}; DB sha256 ${result.db_sha256}`);
+      setRestoreConfirmed(false);
+      setRestoreForce(false);
+      await Promise.all([loadSystem(), refresh()]);
+    } catch (e) {
+      notify(`restore refused: ${e.message}`);
+    } finally {
+      setSystemBusy(false);
+    }
+  };
+
   const loadInbox = async () => {
     setInbox(await api.inbox());
   };
@@ -330,6 +387,7 @@ export default function App() {
           <button key={t} className={tab === t ? "active" : ""} onClick={() => {
             setTab(t);
             if (t === "Audit log") loadAudit();
+            if (t === "System") loadSystem();
             if (t === "Inbox") loadInbox();
           }}>
             {t}
@@ -683,6 +741,130 @@ export default function App() {
             
           </div>
         )}
+        {tab === "System" && (
+          <div className="card">
+            <div className="row" style={{ justifyContent: "space-between", marginBottom: 12 }}>
+              <h3 style={{ margin: 0 }}>System / diagnostics</h3>
+              <div className="row">
+                <button className="btn sm secondary" onClick={() => loadSystem()} disabled={systemBusy}>Refresh</button>
+                <button className="btn sm" onClick={backupNow} disabled={systemBusy}>Backup now</button>
+              </div>
+            </div>
+
+            {!systemHealth ? (
+              <p className="muted">Loading system status…</p>
+            ) : (
+              <>
+                <div className="grid">
+                  {Object.entries(systemHealth.services || {}).map(([name, svc]) => (
+                    <div key={name} style={{ padding: 12, background: "#f9fafb", borderRadius: 6 }}>
+                      <div className="row" style={{ justifyContent: "space-between" }}>
+                        <strong>{name}</strong>
+                        <span className={`tag ${String(svc.http) === "down" || String(svc.http) === "unsafe-config" ? "red" : "green"}`}>
+                          {svc.http}
+                        </span>
+                      </div>
+                      <div className="small mono muted" style={{ marginTop: 6 }}>{svc.endpoint}</div>
+                      {svc.db && <div className="small muted">DB: {svc.db}</div>}
+                    </div>
+                  ))}
+                </div>
+
+                <div className="row" style={{ gap: 16, marginTop: 14, flexWrap: "wrap" }}>
+                  <span className={`tag ${systemHealth.healthy ? "green" : "red"}`}>
+                    {systemHealth.healthy ? "overall healthy" : "unhealthy"}
+                  </span>
+                  <span className="small">DB: {systemHealth.db?.ok ? "ok" : "error"} ({systemHealth.db?.database})</span>
+                  <span className="small">Disk free: {systemHealth.disk?.free_gb} / {systemHealth.disk?.total_gb} GB</span>
+                  <span className="small">GPU: {systemHealth.gpu?.name || "none"} · free {systemHealth.gpu?.free_mib ?? "n/a"} MiB</span>
+                  <span className="small">ffmpeg: {systemHealth.ffmpeg?.available ? "available" : "missing"}</span>
+                  <span className="small">Scheduler: {systemHealth.scheduler?.running ? "running" : "stopped"}</span>
+                  <button
+                    className={`btn sm ${systemHealth.global_kill_switch ? "danger" : "secondary"}`}
+                    onClick={async () => {
+                      await api.killSwitch({ enabled: !systemHealth.global_kill_switch });
+                      notify(`global kill switch ${systemHealth.global_kill_switch ? "disabled" : "enabled"}`);
+                      await loadSystem();
+                    }}
+                  >
+                    {systemHealth.global_kill_switch ? "Resume generations" : "Pause all generations"}
+                  </button>
+                </div>
+
+                {systemSettings && (
+                  <div className="small muted" style={{ marginTop: 10 }}>
+                    Config: dry_run={String(systemSettings.dry_run)} · model={systemSettings.llm_model} ·
+                    threshold={systemSettings.consistency_threshold} · retries={systemSettings.max_retries} ·
+                    llm_timeout={systemSettings.timeouts_s?.llm}s · comfy_timeout={systemSettings.timeouts_s?.comfy}s ·
+                    database={systemSettings.storage?.database} · content={systemSettings.storage?.content_dir}
+                  </div>
+                )}
+
+                <div style={{ marginTop: 18 }}>
+                  <div className="row" style={{ justifyContent: "space-between" }}>
+                    <strong>Logs (redacted)</strong>
+                    <div className="row">
+                      <select value={logService} onChange={(e) => {
+                        setLogService(e.target.value);
+                        loadSystem({ service: e.target.value || "all", lines: logLines });
+                      }}>
+                        <option value="">all services</option>
+                        {systemLogs.map((f) => <option key={f.service} value={f.service}>{f.service}</option>)}
+                      </select>
+                      <select value={logLines} onChange={(e) => {
+                        const n = Number(e.target.value);
+                        setLogLines(n);
+                        loadSystem({ service: logService || "all", lines: n });
+                      }}>
+                        <option value={25}>25</option><option value={60}>60</option><option value={200}>200</option>
+                      </select>
+                    </div>
+                  </div>
+                  <pre className="mono" style={{ background: "#f9fafb", padding: 10, borderRadius: 6, maxHeight: 220, overflow: "auto" }}>
+                    {systemLogs.length === 0 ? "no logs" : systemLogs.map((f) =>
+                      `[${f.service}]\n${f.lines.join("\n")}`
+                    ).join("\n\n")}
+                  </pre>
+                </div>
+
+                <div style={{ marginTop: 18 }}>
+                  <strong>Backups</strong>
+                  <table style={{ marginTop: 8 }}>
+                    <thead><tr><th>Name</th><th>Created</th><th>Reason</th><th>Size</th></tr></thead>
+                    <tbody>
+                      {backups.length === 0 ? (
+                        <tr><td colSpan={4} className="muted">No backups yet</td></tr>
+                      ) : backups.map((b) => (
+                        <tr key={b.name}>
+                          <td className="mono small">{b.name}</td>
+                          <td className="small">{b.created_at || "—"}</td>
+                          <td className="small muted">{b.reason || "—"}</td>
+                          <td className="small">{Math.round((b.bytes || 0) / 1024)} KB</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  <div className="row" style={{ marginTop: 10, flexWrap: "wrap", gap: 8 }}>
+                    <select value={restoreName} onChange={(e) => setRestoreName(e.target.value)}>
+                      <option value="">select backup…</option>
+                      {backups.map((b) => <option key={b.name} value={b.name}>{b.name}</option>)}
+                    </select>
+                    <label className="small">
+                      <input type="checkbox" checked={restoreConfirmed} onChange={(e) => setRestoreConfirmed(e.target.checked)} /> I understand this overwrites the live DB
+                    </label>
+                    <label className="small">
+                      <input type="checkbox" checked={restoreForce} onChange={(e) => setRestoreForce(e.target.checked)} /> force (allow newer data loss)
+                    </label>
+                    <button className="btn sm danger" onClick={restoreBackup} disabled={systemBusy || !restoreName || !restoreConfirmed}>
+                      Restore
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
       </main>
 
       {selected && (

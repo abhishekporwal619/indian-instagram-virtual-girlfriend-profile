@@ -104,7 +104,7 @@ fi
 if [[ $HAVE_GPU -eq 0 ]]; then
   command -v rocm-smi >/dev/null 2>&1 && wr "AMD GPU (ROCm) - CUDA stack not applicable"
   command -v xpu-smi  >/dev/null 2>&1 && wr "Intel GPU (oneAPI) - CUDA stack not applicable"
-  ko "No NVIDIA GPU found via nvidia-smi (image generation would be CPU-only)"
+  wr "No NVIDIA GPU found via nvidia-smi (CPU-only image path; services may still be healthy)"
 fi
 
 # ---- 4. Disk ----------------------------------------------------------------
@@ -218,6 +218,7 @@ else
   ko "safety classifier missing/truncated — run scripts/bootstrap_models.sh (generation will be blocked)"
 fi
 # Local model service endpoints (started separately; WARN if down)
+SERVICES_UP=0
 for spec in "llm:127.0.0.1:18435" "hermes-llm:127.0.0.1:18434" "image:127.0.0.1:8188"; do
   name="${spec%%:*}"; addr="${spec#*:}"; host="${addr%:*}"; port="${addr##*:}"
   if command -v curl >/dev/null 2>&1; then
@@ -225,8 +226,10 @@ for spec in "llm:127.0.0.1:18435" "hermes-llm:127.0.0.1:18434" "image:127.0.0.1:
     [[ -z "$code" ]] && code="000"
     if [[ "$code" != "000" && "$code" != "401" && "$code" != "404" ]]; then
       ok "${name} service responding on ${host}:${port} (HTTP ${code})"
+      SERVICES_UP=$((SERVICES_UP+1))
     elif [[ "$code" == "401" || "$code" == "404" ]]; then
       ok "${name} service responding on ${host}:${port} (HTTP ${code} — up, auth/route expected)"
+      SERVICES_UP=$((SERVICES_UP+1))
     else
       wr "${name} service not responding on ${host}:${port} (start it before generation)"
     fi
@@ -242,11 +245,25 @@ if [[ $HAVE_GPU -eq 1 && -n "$VRAM_FREE_MIB" ]]; then
   if   [[ "$VRAM_FREE_MIB" -ge 9000 ]]; then ok "Free VRAM ${VRAM_FREE_MIB}MiB: SDXL fp16 fully on-GPU (fast)"
   elif [[ "$VRAM_FREE_MIB" -ge 6000 ]]; then ok "Free VRAM ${VRAM_FREE_MIB}MiB: SDXL fp16 fits with headroom"
   elif [[ "$VRAM_FREE_MIB" -ge 3000 ]]; then ok "Free VRAM ${VRAM_FREE_MIB}MiB: SDXL runs with offload (slower; close GPU-heavy apps for speed)"
-  elif [[ "$VRAM_FREE_MIB" -ge $MIN_VRAM_MIB_FREE ]]; then ok "Free VRAM ${VRAM_FREE_MIB}MiB: SDXL runs with heavy offload (slow; close GPU-heavy apps)"
-  else ko "Free VRAM ${VRAM_FREE_MIB}MiB: below the offload floor — close desktop GPU apps (Wallpaper Engine / NVIDIA Broadcast / browsers)"
+  elif [[ "$VRAM_FREE_MIB" -ge $MIN_VRAM_MIB_FREE ]]; then
+    if [[ $SERVICES_UP -gt 0 ]]; then
+      wr "Free VRAM ${VRAM_FREE_MIB}MiB: heavy offload (services already healthy; startup allowed, generation slow)"
+    else
+      ko "Free VRAM ${VRAM_FREE_MIB}MiB: below the offload floor — close desktop GPU apps (Wallpaper Engine / NVIDIA Broadcast / browsers)"
+    fi
+  else
+    if [[ $SERVICES_UP -gt 0 ]]; then
+      wr "Free VRAM ${VRAM_FREE_MIB}MiB: below the offload floor (services already healthy; startup allowed, generation blocked)"
+    else
+      ko "Free VRAM ${VRAM_FREE_MIB}MiB: below the offload floor — close desktop GPU apps (Wallpaper Engine / NVIDIA Broadcast / browsers)"
+    fi
   fi
 else
-  ko "Cannot compute VRAM budget (no NVIDIA free-VRAM reading)"
+  if [[ $SERVICES_UP -gt 0 ]]; then
+    wr "Cannot compute VRAM budget (no NVIDIA free-VRAM reading); services already healthy"
+  else
+    ko "Cannot compute VRAM budget (no NVIDIA free-VRAM reading)"
+  fi
 fi
 
 # ---- 8. Verdict -------------------------------------------------------------

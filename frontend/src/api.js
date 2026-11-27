@@ -43,6 +43,12 @@ export const api = {
   }).then((r) => r.data),
   auditVerify: () => http.get("/audit/verify").then((r) => r.data),
   auditExport: (payload) => http.post("/audit/export", payload, { responseType: "blob" }).then((r) => r.data),
+  systemHealth: () => http.get("/system/health").then((r) => r.data),
+  systemLogs: (params = {}) => http.get("/system/logs", { params }).then((r) => r.data),
+  systemSettings: () => http.get("/system/settings").then((r) => r.data),
+  systemBackups: () => http.get("/system/backups").then((r) => r.data),
+  systemBackup: (payload = {}) => http.post("/system/backup", payload).then((r) => r.data),
+  systemRestore: (payload) => http.post("/system/restore", payload).then((r) => r.data),
   metrics: () => http.get("/metrics").then((r) => r.data),
   inbox: (persona) => http.get("/inbox", { params: { persona_slug: persona } }).then((r) => r.data),
   suggestReply: (persona, text) =>

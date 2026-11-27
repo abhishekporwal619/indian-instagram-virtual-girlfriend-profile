@@ -7,12 +7,25 @@ module-level objects in app.main before the app starts.
 
 from __future__ import annotations
 
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import urllib.error
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import urlparse
+
 from fastapi import APIRouter, HTTPException, Request
-from sqlmodel import Session, select
+from sqlalchemy import desc
+from sqlmodel import Session, col, select
 
 from ..audit import append_audit
 from ..config import get_settings, reload_settings
-from ..db import persist_kill_switch, read_kill_switch
+from ..db import get_engine, persist_kill_switch, read_kill_switch
 from ..models import ApprovalQueue, AuditLog, ContentItem, Persona
 from ..schemas import (ApprovalDecision, BatchApproval, BatchApprovalConfirmation, BatchWarning,
                        EditCaptionRequest, GenerateRequest, KillSwitch, MetricRow, PersonaCreate,
@@ -24,6 +37,24 @@ from ..services.content_service import _engine
 from ..services.content_service import ContentService, PipelineError, KilledError
 
 router = APIRouter(prefix="/api", tags=["core"])
+
+ROOT = Path(__file__).resolve().parents[3]
+LOGS_DIR = ROOT / "logs"
+BACKUPS_DIR = ROOT / "backups"
+SAFE_BACKUP_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$")
+_REDACT_KV = re.compile(
+    r"(?i)(api[_-]?key|token|secret|password|passwd|credential|authorization)"
+    r"(\s*[:=]\s*[\"']?)([^\s,;\"'}]+)"
+)
+_REDACT_BEARER = re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]+")
+_REDACT_USERINFO = re.compile(r"(?i)(://)[^/@\s:]+:[^/@\s]+@")
+
+
+def _redact(text: str) -> str:
+    """Never render a credential value in the System log viewer (H2/H4)."""
+    text = _REDACT_BEARER.sub("Bearer [REDACTED]", text)
+    text = _REDACT_KV.sub(r"\1\2[REDACTED]", text)
+    return _REDACT_USERINFO.sub(r"\1[REDACTED]@", text)
 
 
 def _content_out(i: ContentItem) -> dict:
@@ -61,6 +92,349 @@ def health(request: Request):
 def reload():
     reload_settings()
     return {"ok": True}
+
+
+# --------------------------------------------------------------------------- system (M-L)
+def _public_url(url: str) -> str:
+    """Strip userinfo/query/fragment so a configured secret is never rendered."""
+    try:
+        p = urlparse(url)
+    except Exception:
+        return "[REDACTED]"
+    if not p.scheme or not p.hostname:
+        return "[REDACTED]"
+    port = p.port or (443 if p.scheme == "https" else 80)
+    base = f"{p.scheme}://{p.hostname}:{port}{p.path or '/'}"
+    return base
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None  # never follow a loopback probe off-box
+
+
+def _loopback_origin(url: str) -> str | None:
+    """Return `scheme://host:port` only for loopback URLs; never probe the internet."""
+    try:
+        p = urlparse(url)
+    except Exception:
+        return None
+    if p.scheme not in ("http", "https"):
+        return None
+    if (p.hostname or "").lower() not in {"127.0.0.1", "localhost", "::1"}:
+        return None
+    port = p.port or (443 if p.scheme == "https" else 80)
+    return f"{p.scheme}://{p.hostname}:{port}"
+
+
+def _probe(origin: str, path: str = "/") -> str:
+    opener = urllib.request.build_opener(_NoRedirect)
+    try:
+        with opener.open(origin + path, timeout=2) as r:
+            return str(r.status)
+    except urllib.error.HTTPError as e:
+        return str(e.code)  # up: auth/route/redirect response is still a healthy listener
+    except Exception:
+        return "down"
+
+
+def _checkpoint_db() -> None:
+    """Fold the SQLite WAL into the main file before hashing/copying it."""
+    with get_engine().connect() as conn:
+        conn.exec_driver_sql("PRAGMA wal_checkpoint(TRUNCATE)")
+
+
+def _db_stats() -> dict:
+    with Session(get_engine()) as s:
+        max_audit = s.exec(select(AuditLog.id).order_by(desc(col(AuditLog.id)))).first()
+        content_rows = len(s.exec(select(ContentItem.id)).all())
+    return {"max_audit_id": int(max_audit or 0), "content_rows": content_rows}
+
+
+def _content_hashes(root: Path) -> dict[str, str]:
+    out: dict[str, str] = {}
+    if not root.is_dir():
+        return out
+    for p in sorted(root.rglob("*")):
+        if p.is_file() and not p.is_symlink():
+            out[p.relative_to(root).as_posix()] = hashlib.sha256(p.read_bytes()).hexdigest()
+    return out
+
+
+def _safe_backup_name(name: str) -> str:
+    if not SAFE_BACKUP_NAME.fullmatch(name) or ".." in name or name in {".", ".."}:
+        raise HTTPException(400, "invalid backup name")
+    return name
+
+
+def _backup_dir(name: str) -> Path:
+    path = (BACKUPS_DIR / _safe_backup_name(name)).resolve()
+    if path.parent != BACKUPS_DIR.resolve():
+        raise HTTPException(400, "backup must live under backups/")
+    if not path.is_dir():
+        raise HTTPException(404, f"backup {name} not found")
+    return path
+
+
+def _gpu_info() -> dict:
+    try:
+        out = subprocess.run(
+            ["nvidia-smi", "--query-gpu=name,memory.total,memory.free", "--format=csv,noheader"],
+            capture_output=True, text=True, timeout=3,
+        ).stdout.strip().splitlines()
+        if out:
+            parts = [p.strip() for p in out[0].split(",")]
+            return {
+                "name": parts[0],
+                "total_mib": int(re.sub(r"[^0-9]", "", parts[1]) or 0),
+                "free_mib": int(re.sub(r"[^0-9]", "", parts[2]) or 0),
+            }
+    except Exception:
+        pass
+    return {"name": None, "total_mib": None, "free_mib": None, "note": "nvidia-smi unavailable"}
+
+
+@router.get("/system/health")
+def system_health(request: Request):
+    """Read-only service/disk/GPU probes. All model endpoints are loopback-only."""
+    s = get_settings()
+    llm_origin = _loopback_origin(s.llm_base_url)
+    comfy_origin = _loopback_origin(s.comfy_base_url)
+    backend_origin = "http://127.0.0.1:8000"
+    services = {
+        "llm": {"endpoint": _public_url(s.llm_base_url), "http": _probe(llm_origin) if llm_origin else "unsafe-config"},
+        "comfy": {"endpoint": _public_url(s.comfy_base_url), "http": _probe(comfy_origin) if comfy_origin else "unsafe-config"},
+        "backend": {"endpoint": backend_origin, "http": _probe(backend_origin, "/api/health")},
+    }
+    db_ok = True
+    try:
+        with Session(get_engine()) as session:
+            session.connection().exec_driver_sql("SELECT 1")
+    except Exception:
+        db_ok = False
+    usage = shutil.disk_usage(str(ROOT))
+    services["backend"]["db"] = "ok" if db_ok else "error"
+    healthy = db_ok and all(
+        v["http"] not in {"down", "unsafe-config"} for v in services.values()
+    )
+    return {
+        "healthy": healthy,
+        "services": services,
+        "db": {"ok": db_ok, "database": Path(s.db_path).name},
+        "disk": {"total_gb": round(usage.total / 2**30, 1), "free_gb": round(usage.free / 2**30, 1)},
+        "gpu": _gpu_info(),
+        "ffmpeg": {"available": shutil.which("ffmpeg") is not None},
+        "scheduler": request.app.state.scheduler.status(),
+        "global_kill_switch": read_kill_switch(),
+    }
+
+
+@router.get("/system/logs")
+def system_logs(service: str | None = None, lines: int = 100):
+    """Tail logs/*.log with credential values redacted. Read-only."""
+    if service is not None and not re.fullmatch(r"[A-Za-z0-9_-]+", service or ""):
+        raise HTTPException(400, "invalid service name")
+    lines = max(1, min(int(lines), 500))
+    if not LOGS_DIR.is_dir():
+        return {"files": []}
+    files = sorted(
+        (p for p in LOGS_DIR.glob("*.log") if service is None or p.stem == service),
+        key=lambda p: p.name,
+    )
+    out = []
+    for p in files:
+        tail = p.read_text(errors="replace").splitlines()[-lines:]
+        out.append({"service": p.stem, "lines": [_redact(line) for line in tail]})
+    return {"files": out}
+
+
+@router.get("/system/settings")
+def system_settings(request: Request):
+    """Read-only settings view. Credentials and secret values are never included."""
+    s = get_settings()
+    return {
+        "llm_base_url": _public_url(s.llm_base_url),
+        "llm_model": s.llm_model,
+        "comfy_base_url": _public_url(s.comfy_base_url),
+        "dry_run": s.dry_run,
+        "feature_video": s.feature_video,
+        "global_kill_switch": read_kill_switch(),
+        "consistency_threshold": s.consistency_threshold,
+        "max_retries": s.max_retries,
+        "allow_hash_embedder": s.allow_hash_embedder,
+        "timeouts_s": {"llm": s.llm_timeout_s, "comfy": s.comfy_timeout_s},
+        "storage": {
+            "database": Path(s.db_path).name,
+            "content_dir": Path(s.content_dir).name,
+            "assets_dir": Path(s.assets_dir).name,
+        },
+        "scheduler": request.app.state.scheduler.status(),
+        "edit_note": "Settings are read-only here; edit .env then POST /api/admin/reload.",
+    }
+
+
+@router.get("/system/backups")
+def system_backups():
+    BACKUPS_DIR.mkdir(parents=True, exist_ok=True)
+    out = []
+    for p in sorted(BACKUPS_DIR.iterdir()):
+        if not p.is_dir() or not SAFE_BACKUP_NAME.fullmatch(p.name):
+            continue
+        meta_file = p / "meta.json"
+        if not meta_file.is_file():
+            continue
+        try:
+            meta = json.loads(meta_file.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        out.append({
+            "name": p.name,
+            "created_at": meta.get("created_at"),
+            "reason": meta.get("reason", ""),
+            "db_sha256": meta.get("db_sha256", ""),
+            "bytes": sum(f.stat().st_size for f in p.rglob("*") if f.is_file()),
+        })
+    return {"backups": out}
+
+
+@router.post("/system/backup")
+def system_backup(body: dict | None = None):
+    """Copy the DB + content tree into backups/<timestamp>/ and record it in the audit chain."""
+    reason = str((body or {}).get("reason") or "")[:200]
+    s = get_settings()
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    name = f"backup-{stamp}-{os.urandom(3).hex()}"
+    if not SAFE_BACKUP_NAME.fullmatch(name):
+        raise HTTPException(400, "invalid generated backup name")
+    BACKUPS_DIR.mkdir(parents=True, exist_ok=True)
+    dst = BACKUPS_DIR / name
+    with Session(get_engine()) as session:
+        append_audit(session, actor="user", action="system_backup", subject_type="system",
+                     subject_id=name, detail={"reason": reason})
+        session.commit()
+    _checkpoint_db()
+    staging = BACKUPS_DIR / f".{name}.tmp"
+    if staging.exists():
+        shutil.rmtree(staging)
+    staging.mkdir(parents=True)
+    try:
+        shutil.copy2(s.db_path, staging / "studio.db")
+        content_root = Path(s.content_dir)
+        if content_root.is_dir():
+            shutil.copytree(content_root, staging / "content", symlinks=True)
+        manifest = _content_hashes(content_root)
+        (staging / "content_manifest.json").write_text(
+            json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8"
+        )
+        db_sha = hashlib.sha256((staging / "studio.db").read_bytes()).hexdigest()
+        meta = {
+            "name": name,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "reason": reason,
+            "db_sha256": db_sha,
+            "stats": _db_stats(),
+            "content_files": len(manifest),
+        }
+        (staging / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+        os.replace(staging, dst)
+    except Exception as exc:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise HTTPException(500, f"backup failed: {type(exc).__name__}: {exc}")
+    return {"ok": True, **meta}
+
+
+@router.post("/system/restore")
+def system_restore(body: dict):
+    """Restore only from a validated backup dir. Never silently overwrite newer data."""
+    if body.get("confirm") is not True:
+        raise HTTPException(400, "restore requires confirm=true (explicit user action)")
+    name = str(body.get("name") or "")
+    force = body.get("force") is True
+    src = _backup_dir(name)
+    meta_file = src / "meta.json"
+    db_file = src / "studio.db"
+    if not meta_file.is_file() or not db_file.is_file():
+        raise HTTPException(400, "backup is incomplete (meta.json / studio.db missing)")
+    try:
+        meta = json.loads(meta_file.read_text(encoding="utf-8"))
+        manifest = json.loads((src / "content_manifest.json").read_text(encoding="utf-8"))
+    except Exception as exc:
+        raise HTTPException(400, f"backup metadata unreadable: {type(exc).__name__}")
+
+    db_sha = hashlib.sha256(db_file.read_bytes()).hexdigest()
+    if db_sha != meta.get("db_sha256"):
+        raise HTTPException(409, "backup DB failed its sha256 check; refusing restore")
+
+    # Verify every backed-up content file before touching live state.
+    content_src = src / "content"
+    for rel, expected in manifest.items():
+        rel_path = Path(rel)
+        if rel_path.is_absolute() or ".." in rel_path.parts:
+            raise HTTPException(400, f"unsafe entry in backup manifest: {rel}")
+        candidate = content_src / rel_path
+        if not candidate.is_file() or hashlib.sha256(candidate.read_bytes()).hexdigest() != expected:
+            raise HTTPException(409, f"backup content failed its sha256 check: {rel}")
+
+    s = get_settings()
+    live = _db_stats()
+    backup_stats = meta.get("stats") or {}
+    live_content = _content_hashes(Path(s.content_dir))
+    reasons = []
+    if int(live["max_audit_id"]) > int(backup_stats.get("max_audit_id", 0)):
+        reasons.append(f"audit row {live['max_audit_id']} is newer than backup row {backup_stats.get('max_audit_id', 0)}")
+    if int(live["content_rows"]) > int(backup_stats.get("content_rows", 0)):
+        reasons.append(f"live DB has {live['content_rows']} content rows vs backup {backup_stats.get('content_rows', 0)}")
+    if live_content != manifest:
+        reasons.append("content files changed since the backup")
+    if reasons and not force:
+        raise HTTPException(409, "refusing restore: " + "; ".join(reasons) + ". Use force=true only after reviewing the newer data.")
+
+    # Stage content beside the live tree (same volume), then swap atomically.
+    content_root = Path(s.content_dir)
+    nonce = os.urandom(4).hex()
+    staging_content = content_root.parent / f".{content_root.name}.restore-{nonce}"
+    old_content = content_root.parent / f".{content_root.name}.restore-old-{nonce}"
+    staging_db = Path(s.db_path).with_name(Path(s.db_path).name + f".restore-{nonce}")
+    try:
+        if content_src.is_dir():
+            shutil.copytree(content_src, staging_content, symlinks=True)
+        else:
+            staging_content.mkdir(parents=True)
+        for rel, expected in manifest.items():
+            candidate = staging_content / rel
+            if hashlib.sha256(candidate.read_bytes()).hexdigest() != expected:
+                raise HTTPException(409, f"staged content hash mismatch: {rel}")
+        shutil.copy2(db_file, staging_db)
+        if hashlib.sha256(staging_db.read_bytes()).hexdigest() != db_sha:
+            raise HTTPException(409, "staged DB hash mismatch")
+        _checkpoint_db()
+        get_engine().dispose()  # close pooled handles before replacing the file
+        os.replace(staging_db, s.db_path)
+        get_engine().dispose()  # next connection reads the restored file
+        if content_root.exists():
+            os.replace(content_root, old_content)
+        try:
+            os.replace(staging_content, content_root)
+        except Exception:
+            if old_content.exists():
+                os.replace(old_content, content_root)
+            raise
+        if old_content.exists():
+            shutil.rmtree(old_content, ignore_errors=True)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(500, f"restore failed: {type(exc).__name__}: {exc}")
+
+    reload_settings()
+    # A restore replaces the DB verbatim (so its sha256 round-trips). Record the
+    # operation beside the backups instead of appending to the restored chain.
+    with (BACKUPS_DIR / "restore-log.jsonl").open("a", encoding="utf-8") as f:
+        f.write(json.dumps({
+            "ts": datetime.now(timezone.utc).isoformat(),
+            "name": name, "force": force, "db_sha256": db_sha,
+        }) + "\n")
+    return {"ok": True, "name": name, "db_sha256": db_sha, "force": force}
 
 
 # --------------------------------------------------------------------------- personas
