@@ -18,7 +18,7 @@ from sqlmodel import Session, select
 
 from ..audit import append_audit
 from ..config import get_settings
-from ..db import read_automation_mode
+from ..db import read_automation_mode, read_scheduler_armed
 from ..models import Job, Persona, ScheduleRun
 from .content_service import ContentService, KilledError, PipelineError, _engine
 
@@ -47,6 +47,16 @@ def next_clock_slot(hour: int, minute: int, now: datetime | None = None) -> date
     return slot
 
 
+def scheduler_armed() -> bool:
+    """Effective arming switch (decision C7).
+
+    The operator's persisted choice wins; ``STUDIO_ARM_SCHEDULER`` is only the shipped
+    default. Callers must use this instead of reading the setting directly, or the
+    Arm button in the Schedule tab would disagree with what the jobs actually do.
+    """
+    return read_scheduler_armed(bool(get_settings().arm_scheduler))
+
+
 class SchedulerService:
     def __init__(self):
         self.scheduler = BackgroundScheduler(timezone="UTC")
@@ -62,14 +72,16 @@ class SchedulerService:
         A job only exists when the persona is ``active`` *and* its cadence is
         enabled — ``enabled: false`` used to be cosmetic, so disabling a cadence
         changed nothing once a job was armed. Jobs are registered paused
-        (``next_run_time=None``) unless ``STUDIO_ARM_SCHEDULER=true``; when armed
-        they first fire at the persona's configured ``time`` (UTC), not at
-        whatever clock time the process happened to start on.
+        (``next_run_time=None``) unless the operator has armed the scheduler
+        (``POST /api/system/scheduler {armed: true, confirm: true}``, or
+        ``STUDIO_ARM_SCHEDULER=true`` as the shipped default); when armed they first
+        fire at the persona's configured ``time`` (UTC), not at whatever clock time
+        the process happened to start on.
         """
         own = session is None
         if own:
             session = Session(_engine())
-        arm = bool(get_settings().arm_scheduler)
+        arm = scheduler_armed()
         try:
             personas = session.exec(select(Persona)).all()
             wanted = set()

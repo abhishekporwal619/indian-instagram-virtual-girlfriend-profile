@@ -77,6 +77,8 @@ export default function App() {
   const [schedules, setSchedules] = useState([]);  // NEW: schedule configurations
   const [scheduleRuns, setScheduleRuns] = useState([]);  // NEW: run history
   const [automationMode, setAutomationMode] = useState(null);  // manual | assisted
+  const [schedulerCtl, setSchedulerCtl] = useState(null);  // C7 arming switch + live job state
+  const [armChecked, setArmChecked] = useState(false);  // explicit checkbox before arming
   const [briefPrefill, setBriefPrefill] = useState(null);  // Phase 5: library → Studio
   const [blender, setBlender] = useState(null);  // local .blend scenes + capability
   const [blenderScene, setBlenderScene] = useState("");
@@ -109,6 +111,30 @@ export default function App() {
       setToast(`backend unreachable: ${e.message}`);
     }
   }, [personaFilter]);
+
+  // Decision C7: the arming switch is an operator action, so it is read and written
+  // explicitly rather than inferred from the cadence cards.
+  const loadSchedulerState = useCallback(async () => {
+    try {
+      setSchedulerCtl(await api.schedulerState());
+    } catch {
+      setSchedulerCtl(null);  // older backend / offline: the card degrades to "unknown"
+    }
+  }, []);
+
+  const changeSchedulerArm = useCallback(async (armed) => {
+    try {
+      const r = await api.setSchedulerArm(armed);
+      setSchedulerCtl(r);
+      setArmChecked(false);
+      setToast(armed
+        ? `Scheduler armed — drafts every cadence slot, approval still manual (${r.armed_jobs} job(s) waiting to fire)`
+        : "Scheduler disarmed — nothing runs on a timer");
+      await refresh();
+    } catch (e) {
+      setToast(`scheduler ${armed ? "arm" : "disarm"} failed: ${e.response?.data?.detail || e.message}`);
+    }
+  }, [refresh]);
 
   const changeAutomationMode = useCallback(async (mode) => {
     try {
@@ -203,11 +229,14 @@ export default function App() {
       .then((s) => {
         if (s.required && !sessionStorage.getItem("studio_pin")) { setPinRequired(true); return; }
         refresh();
+        loadSchedulerState();
       })
-      .catch(() => refresh());
-    const t = setInterval(() => { if (!pinRequiredRef.current) refresh(); }, 8000);
+      .catch(() => { refresh(); loadSchedulerState(); });
+    const t = setInterval(() => {
+      if (!pinRequiredRef.current) { refresh(); loadSchedulerState(); }
+    }, 8000);
     return () => { clearInterval(t); window.removeEventListener("studio-pin-required", onPin); };
-  }, [refresh]);
+  }, [refresh, loadSchedulerState]);
   useEffect(() => { pinRequiredRef.current = pinRequired; }, [pinRequired]);
 
   const notify = (m) => setToast(m);
@@ -862,6 +891,67 @@ export default function App() {
           <div className="card">
             <h3>Persona Schedule Configuration</h3>
             <p className="small muted">Configure posting cadence for each persona. Changes persist immediately.</p>
+
+            <div className="card" style={{ marginTop: 12, padding: 12, border: "1px solid #e5e7eb" }}>
+              <div className="row" style={{ justifyContent: "space-between" }}>
+                <strong>Automatic draft generation</strong>
+                <span className={`tag ${schedulerCtl?.switch_armed ? "green" : "red"}`}>
+                  {schedulerCtl === null
+                    ? "unknown"
+                    : schedulerCtl.switch_armed ? "armed" : "disarmed"}
+                </span>
+              </div>
+              <p className="small muted" style={{ marginTop: 6 }}>
+                This is the on/off switch the cadence cards check. Armed, each active persona's
+                job fires at its configured time and creates drafts only — it never publishes,
+                replies or comments, and approval is still yours. Disarmed, nothing runs on a
+                timer and you start every pass with "Run now".
+              </p>
+              {schedulerCtl && (
+                <p className="small mono" style={{ marginTop: 4 }}>
+                  jobs registered: {schedulerCtl.registered_jobs} · armed: {schedulerCtl.armed_jobs} ·{" "}
+                  will fire: {schedulerCtl.will_fire ? "yes" : "no"} · mode: {schedulerCtl.automation_mode}
+                </p>
+              )}
+              {schedulerCtl?.automation_mode === "manual" && schedulerCtl?.switch_armed && (
+                <p className="small muted" style={{ marginTop: 4 }}>
+                  Operating mode is Manual, so even an armed job is skipped at fire time.
+                  Switch to Assisted above to let it run.
+                </p>
+              )}
+              <div className="row" style={{ gap: 8, marginTop: 8, alignItems: "center" }}>
+                {schedulerCtl?.switch_armed ? (
+                  <button className="btn sm danger" onClick={() => changeSchedulerArm(false)}>
+                    Disarm scheduler
+                  </button>
+                ) : (
+                  <>
+                    <label className="small" style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                      <input
+                        type="checkbox"
+                        checked={armChecked}
+                        onChange={(e) => setArmChecked(e.target.checked)}
+                        aria-label="Confirm arming the scheduler"
+                      />
+                      I understand drafts will be generated on a timer
+                    </label>
+                    <button
+                      className="btn sm"
+                      disabled={!armChecked || !schedulerCtl}
+                      onClick={() => changeSchedulerArm(true)}
+                    >
+                      Arm scheduler
+                    </button>
+                  </>
+                )}
+                <button className="btn sm secondary" onClick={() => loadSchedulerState()}>Refresh</button>
+              </div>
+              {schedulerCtl?.global_kill_switch && (
+                <p className="small muted" style={{ marginTop: 4 }}>
+                  Global kill switch is on — arming is refused until it is cleared.
+                </p>
+              )}
+            </div>
 
             <div className="card" style={{ marginTop: 12, padding: 12, border: "1px solid #e5e7eb" }}>
               <div className="row" style={{ justifyContent: "space-between" }}>

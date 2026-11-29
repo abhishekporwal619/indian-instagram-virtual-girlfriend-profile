@@ -29,6 +29,26 @@ vi.mock('../src/api.js', () => ({
     schedules: vi.fn(async () => []),
     automationMode: vi.fn(async () => ({ mode: 'assisted', options: ['manual', 'assisted'], scheduled_drafts_enabled: true, approval_required: true, unattended_publish: false })),
     setAutomationMode: vi.fn(async () => ({ ok: true, mode: 'manual' })),
+    schedulerState: vi.fn(async () => ({
+      switch_armed: false,
+      automation_mode: 'assisted',
+      global_kill_switch: false,
+      running: true,
+      armed_jobs: 0,
+      registered_jobs: 1,
+      will_fire: false,
+      jobs: [{ id: 'drafts:aria', next_run: null, armed: false }],
+    })),
+    setSchedulerArm: vi.fn(async (armed) => ({
+      switch_armed: armed,
+      automation_mode: 'assisted',
+      global_kill_switch: false,
+      running: true,
+      armed_jobs: armed ? 1 : 0,
+      registered_jobs: 1,
+      will_fire: armed,
+      jobs: [{ id: 'drafts:aria', next_run: armed ? '2026-11-30T09:00:00+00:00' : null, armed }],
+    })),
   },
 }));
 
@@ -87,6 +107,20 @@ describe('App dashboard smoke tests', () => {
     expect(screen.getByText(/no unattended-publish mode/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Manual' }));
     await waitFor(() => expect(api.setAutomationMode).toHaveBeenCalledWith('manual'));
+  });
+
+  it('requires an explicit confirmation before arming the draft scheduler', async () => {
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: /Schedule/ }));
+    expect(await screen.findByText('Automatic draft generation')).toBeInTheDocument();
+    const arm = await screen.findByRole('button', { name: 'Arm scheduler' });
+    expect(arm).toBeDisabled();
+    expect(api.setSchedulerArm).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByLabelText('Confirm arming the scheduler'));
+    await waitFor(() => expect(arm).not.toBeDisabled());
+    fireEvent.click(arm);
+    await waitFor(() => expect(api.setSchedulerArm).toHaveBeenCalledWith(true));
+    expect(await screen.findByRole('button', { name: 'Disarm scheduler' })).toBeInTheDocument();
   });
 
   it('routes the Identity tab to a visible kit view', async () => {

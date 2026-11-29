@@ -34,6 +34,7 @@ from ..db import (
     get_engine,
     persist_automation_mode,
     persist_kill_switch,
+    persist_scheduler_armed,
     read_automation_mode,
     read_kill_switch,
 )
@@ -52,6 +53,7 @@ from ..schemas import (
     MetricRow,
     PersonaCreate,
     PersonaOut,
+    SchedulerArmRequest,
 )
 from ..services import approval as approval_svc
 from ..services import guardrails as guardrails_svc
@@ -61,6 +63,7 @@ from ..services.content_service import (
     ContentService,
     _engine,
 )
+from ..services.scheduler import scheduler_armed
 
 log = logging.getLogger("studio.api")
 
@@ -193,9 +196,72 @@ def set_guardrails(body: GuardrailsRequest):
 
 
 @router.post("/admin/reload")
-def reload():
+def reload(request: Request):
+    """Apply `backend/.env` changes without a restart.
+
+    Reloading the settings cache is not enough on its own: the scheduler registers its
+    jobs at startup, so a changed arming switch (or cadence) would silently keep the
+    old state. Re-sync the jobs here and return the live scheduler state so the caller
+    can see what actually took effect.
+    """
     reload_settings()
-    return {"ok": True}
+    scheduler = getattr(request.app.state, "scheduler", None)
+    if scheduler is not None:
+        with Session(_engine()) as session:
+            scheduler.sync_jobs(session)
+    return {"ok": True, "scheduler": scheduler.status() if scheduler is not None else None}
+
+
+@router.get("/system/scheduler")
+def scheduler_state(request: Request):
+    """Arming switch + live APScheduler state for the draft scheduler (decision C7)."""
+    scheduler = getattr(request.app.state, "scheduler", None)
+    status = scheduler.status() if scheduler is not None else {
+        "running": False, "armed_jobs": 0, "registered_jobs": 0, "will_fire": False, "jobs": [],
+    }
+    return {
+        "switch_armed": scheduler_armed(),
+        "automation_mode": read_automation_mode(),
+        "global_kill_switch": read_kill_switch(),
+        **status,
+    }
+
+
+@router.post("/system/scheduler")
+def set_scheduler_arm(body: SchedulerArmRequest, request: Request):
+    """Arm or disarm the draft scheduler — an explicit operator action (C7).
+
+    Arming only registers DRAFT generation on each persona's cadence. Nothing is
+    published, replied to, or commented: approval stays manual and there is no
+    unattended-publish mode (H4). ``confirm`` must be true so this cannot be triggered
+    from an accidental click or a stray script.
+    """
+    if not body.confirm:
+        raise HTTPException(
+            422,
+            "confirm=true is required: arming makes the app generate drafts on a timer",
+        )
+    if body.armed and read_kill_switch():
+        raise HTTPException(
+            409, "global kill switch is ON — clear it before arming the scheduler"
+        )
+    previous = scheduler_armed()
+    persist_scheduler_armed(body.armed)
+    scheduler = getattr(request.app.state, "scheduler", None)
+    if scheduler is not None:
+        with Session(_engine()) as session:
+            scheduler.sync_jobs(session)
+    with Session(_engine()) as session:
+        append_audit(
+            session,
+            actor="user",
+            action="scheduler_arm_change",
+            subject_type="system",
+            subject_id="scheduler",
+            detail={"from": previous, "to": bool(body.armed)},
+        )
+        session.commit()
+    return scheduler_state(request)
 
 
 # --------------------------------------------------------------------------- system (M-L)
@@ -358,7 +424,10 @@ def system_health(request: Request):
         "disk": {"total_gb": round(usage.total / 2**30, 1), "free_gb": round(usage.free / 2**30, 1)},
         "gpu": _gpu_info(),
         "ffmpeg": {"available": shutil.which("ffmpeg") is not None},
-        "scheduler": request.app.state.scheduler.status(),
+        "scheduler": {
+            **request.app.state.scheduler.status(),
+            "switch_armed": scheduler_armed(),
+        },
         "worker": request.app.state.worker.status(),
         "global_kill_switch": read_kill_switch(),
     }
@@ -1106,9 +1175,10 @@ def _schedule_out(persona, scheduler=None) -> dict:
         if not state["exists"]:
             blocked_by.append("no_scheduler_job")
         elif state["paused"]:
-            # Two distinct causes: the process-level arming switch is off (the
-            # shipped default) vs. a job that was armed and then paused.
-            if not get_settings().arm_scheduler:
+            # Two distinct causes: the arming switch is off (the shipped default) vs. a
+            # job that was armed and then paused. The switch is the persisted operator
+            # choice, not the raw env default, or the UI would claim disarmed while armed.
+            if not scheduler_armed():
                 blocked_by.append("scheduler_disarmed")
             blocked_by.append("job_registered_paused")
         if read_automation_mode() == "manual":

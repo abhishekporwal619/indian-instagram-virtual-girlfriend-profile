@@ -62,7 +62,14 @@ Verify the restart actually landed by comparing a field you just changed in `cur
 
 `backend/app/services/scheduler.py` registers exactly one job per active persona with an enabled cadence. Three rules matter operationally:
 
-1. **Nothing fires unless `STUDIO_ARM_SCHEDULER=true`.** Default is `false`: jobs are registered *paused*, `next_run_time` is `null`, and `/api/schedules` reports `blocked_by: ["scheduler_disarmed", "job_registered_paused"]`. Arming is an owner action, decided per §9 of `docs/CTO_ASSESSMENT_AND_PLAN.md`.
+1. **Arming is an explicit operator action.** `STUDIO_ARM_SCHEDULER` is the shipped default and is `false`: jobs are registered *paused*, `next_run_time` is `null`, and `/api/schedules` reports `blocked_by: ["scheduler_disarmed", "job_registered_paused"]`. To arm, use the Schedule tab (checkbox + **Arm scheduler**) or:
+
+   ```bash
+   curl -s -X POST -H "Content-Type: application/json" \
+     -d '{"armed":true,"confirm":true}' http://127.0.0.1:8000/api/system/scheduler
+   ```
+
+   `confirm:true` is mandatory (422 without it) and the choice is persisted in SQLite, so it survives a restart and wins over the env default. Every change appends an audit row (`scheduler_arm_change`). `GET /api/system/scheduler` returns `switch_armed`, `armed_jobs`, `will_fire` and each job's `next_run`. Arming is refused (409) while the global kill switch is on.
 2. **The job only generates drafts.** `_run_job` writes text + image drafts into the approval queue and never publishes. Publishing still requires an explicit approved action through the Graph API path.
 3. **`cadence.enabled` and `cadence.time` are live.** `PATCH /api/schedules/{slug}` calls `sync_jobs` immediately (no restart): `enabled: false` removes the job, `time` sets the first fire slot (UTC `HH:MM`), `every_days` sets the interval. A cadence edit that does not change `/api/schedules` output is a bug, not a UI lag.
 
@@ -72,6 +79,7 @@ Verify the restart actually landed by comparing a field you just changed in `cur
 curl -s http://127.0.0.1:8000/api/health          # liveness/config
 curl -s http://127.0.0.1:8000/api/system/health   # deep health: DB/disk/GPU/ffmpeg/scheduler
 curl -s http://127.0.0.1:8000/api/system/settings # read-only effective settings
+curl -s http://127.0.0.1:8000/api/system/scheduler # arming switch + real next_run per job
 ```
 
 `GET /health` (without `/api`) is **not** a route and returns 404; use `/api/health`.
@@ -116,7 +124,7 @@ posting remains a human action with the visible AI label intact.
 ## 5. Tests and build gates
 
 ```bash
-./.venv/Scripts/python.exe -m pytest backend/tests -q   # 227 backend tests (including PIN + export-bundle gates)
+./.venv/Scripts/python.exe -m pytest backend/tests -q   # 236 backend tests (including PIN, export-bundle and scheduler-arming gates)
 cd frontend && npm test                                 # Vitest smoke tests
 cd frontend && npm run build                            # prebuild runs npm test, then Vite build
 ```

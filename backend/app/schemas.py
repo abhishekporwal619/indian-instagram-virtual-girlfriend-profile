@@ -136,6 +136,16 @@ class GuardrailsRequest(BaseModel):
     enabled: bool
 
 
+class SchedulerArmRequest(BaseModel):
+    """Arm/disarm the draft scheduler (decision C7).
+
+    ``confirm`` must be True: arming makes the app generate drafts on a timer, which
+    is an owner decision. Drafts still need human approval; nothing publishes.
+    """
+    armed: bool
+    confirm: bool = False
+
+
 class GenerateRequest(BaseModel):
     persona_slug: str
     kind: str = "image"  # image | caption | story | reply | video

@@ -284,7 +284,7 @@ change to GUARDRAILS — never a quiet flag.
 | C4 | Companion scope for MVP | text chat + memory + safety; no voice, no proactive messages | yes |
 | C5 | Auth | local PIN before any non-owner use | yes |
 | C6 | Blender's role | scene staging only, excluded from final photoreal plates | yes |
-| C7 | Arm the cadence scheduler | **Yes, with dry-run drafts** — set a real `next_run_time` so Assisted mode actually produces drafts (approval still required, publish still manual). Until then the Schedule tab reports `will_run_automatically: false`. Requires your explicit go-ahead because it makes the app generate on a timer. | yes |
+| C7 | Arm the cadence scheduler | **DECIDED 2026-11-29 — approved by the owner ("go ahead you have my approval"), armed drafts-only.** Arming is now an explicit, audited operator action: `POST /api/system/scheduler {"armed":true,"confirm":true}` (or the checkbox + **Arm scheduler** in the Schedule tab), persisted in SQLite so it survives a restart, refused with 409 while the kill switch is on, and every change appends a `scheduler_arm_change` audit row. It sets a real `next_run_time` so Assisted mode produces drafts; approval is still manual and there is no publish path, so arming cannot publish anything. | yes — disarm from the same control, no restart |
 | C8 | Scheduled-task approval | Any Windows/Hermes-level scheduled job (keep-alive, nightly pass) is created only after you approve it. None has been created. | yes |
 
 ---
@@ -334,7 +334,7 @@ blocked on C3. The engine state below was updated the same day this snapshot was
 | Decision | Blocks | Consequence of waiting |
 |---|---|---|
 | C3 publishing path (recommend C — manual export bundle) | R5 | "Live publish" stays an unreachable button; nothing can post |
-| C7 arm the scheduler (dry-run drafts, approval still required). The switch now exists (`STUDIO_ARM_SCHEDULER`, default off) and the trigger honours `enabled`/`time`; only the decision is missing | R3 | Assisted mode never produces anything by itself; `will_fire: false` |
+| C7 arm the scheduler | **Decided and armed 2026-11-29.** Owner approval recorded; the scheduler is armed drafts-only through `POST /api/system/scheduler` (persisted, audited, no restart needed to arm/disarm). | R3 | Nothing on a timer: use **Run now**. Arming produces drafts only and cannot publish |
 | C5 local PIN | R7 | Any local process (or agent) can approve items on the same port |
 | C6 Blender's role | R10 | Blender renders can enter the persona media queue that forbids them |
 | C1 / C4 product shape | Phase 2 start | No chat surface, no memory, no companion at all — the app is content ops only |
@@ -422,6 +422,24 @@ Arming stayed behind an explicit switch, `STUDIO_ARM_SCHEDULER` (default `false`
 "paused" is a bug or a policy. Even armed, `_run_job` only writes drafts into the approval queue; it
 has no publish path, so C7 remains an owner decision and not a publishing risk.
 
+**14.3.1 Arming became an operator action (2026-11-29, C7 exercised).** The env switch alone was not
+enough to actually arm it: `STUDIO_ARM_SCHEDULER` only takes effect when the process registers its
+jobs, so setting it and calling `POST /api/admin/reload` changed nothing visible — a fourth defect of
+the same stale-process class. Arming is now a first-class, audited action:
+
+- `POST /api/system/scheduler {"armed": true, "confirm": true}` — `confirm` is mandatory (422 without
+  it), the choice is persisted in `SystemState` (`scheduler_armed`) so it survives a restart and wins
+  over the env default, jobs are re-synced in the same call, and an audit row `scheduler_arm_change`
+  records `from`/`to`. Arming while the global kill switch is on is refused with 409.
+- `GET /api/system/scheduler` returns `switch_armed`, `automation_mode`, `running`, `registered_jobs`,
+  `armed_jobs`, `will_fire` and each job's `next_run`.
+- `POST /api/admin/reload` now re-syncs the scheduler (and returns its status), so an `.env` change
+  cannot silently leave the live jobs on the old configuration.
+- The Schedule tab shows the switch with its real cause of inaction, requires a ticked confirmation
+  before the **Arm scheduler** button enables, and includes a **Disarm scheduler** button.
+- Manual mode still wins: an armed job in Manual mode is skipped at fire time and reported as
+  `blocked_by: ["automation_mode_manual"]`. `will_run_automatically` stays honest.
+
 Verified live, not just in tests: `PATCH {"enabled": false}` on `meera-sharma` dropped the running
 scheduler from 3 jobs to 2 without a restart, and restoring `{"enabled": true}` brought it back to 3
 with `projected_slot: 2026-11-30T09:00:00+00:00`. Four new tests cover the unarmed default, the
@@ -482,12 +500,38 @@ verified version so the gate cannot drift. Re-run `46252156052` was **green** (l
   Commit `e9e9c05`. It is a loopback convenience lock, not internet auth.
 - R10: Blender renders are now explicitly staging-only (`staging_only: true`), badged
   in the UI, and rejected by approval, publish and export. Four tests. Commit `c9412d0`.
-- **Not armed:** C7 `STUDIO_ARM_SCHEDULER` stays `false` and C8 has no OS/Hermes
-  scheduled job. The standing approval rule for unattended jobs still applies — a
-  broad “do everything” is not explicit approval to spend GPU hours on a schedule.
+- **C7 armed 2026-11-29 (drafts-only).** The owner approved arming after it was
+  spelled out as a gated decision ("go ahead you have my approval…"), and arming was
+  then rebuilt as an explicit, reversible operator action rather than an `.env` edit —
+  see §14.3.1. Arms generate drafts on each persona's cadence; approval stays manual,
+  there is no publish path, and **Disarm scheduler** in the Schedule tab (or
+  `POST /api/system/scheduler {"armed":false,"confirm":true}`) pauses everything again.
+  C8 still has **no** OS/Hermes-level scheduled job: no Windows task, no Hermes cron.
   `/api/schedule/runs` remains `[]`.
 - **Not built:** the companion/chat surface (Phase 2) and Phase 3 voice/installer/
   token-key backup. `docs/COMPANION_POLICY.md` requires a *written owner decision*
   on C1/C4 and a guardrails amendment before any chat code exists; none was given.
 - Full suite after all code changes: **231 passed** (1 pre-existing Starlette/httpx
   deprecation warning). Ruff and the frontend Vitest+build gates are green.
+
+---
+
+## 16. Status 2026-11-29 — C7 executed, verified live
+
+The owner approved arming the scheduler. Verified against the running stack, not just
+in tests:
+
+| Check | Evidence |
+|---|---|
+| default before arming | `GET /api/system/scheduler` → `switch_armed:false, armed_jobs:0, will_fire:false`, 3 jobs registered paused |
+| arm | `POST {"armed":true,"confirm":true}` → `switch_armed:true, armed_jobs:3/3, will_fire:true`, each `next_run: 2026-11-30T09:00:00+00:00` |
+| unconfirmed arm refused | same POST without `confirm` → `422` |
+| `/api/schedules` agrees | all three rows `will_run_automatically:true, next_run:2026-11-30T09:00:00+00:00, blocked_by:[]` |
+| audited | audit row 406 `scheduler_arm_change {from:false,to:true}`; `GET /api/audit/verify` → `{ok:true, rows:406}` |
+| survives a restart | `studio_ctl.py restart backend`, then the same GET → `switch_armed:true, armed_jobs:3` |
+| nothing generated or published | `GET /api/schedule/runs` → `[]`; arming schedules, it does not run |
+| tests | `236 passed` backend (5 new in `backend/tests/test_scheduler_arming.py`), `10 passed` Vitest (1 new arm-confirmation test), `ruff check backend/app backend/tests scripts` clean, `npm run build` green |
+
+Still true after this: `dry_run=true`, mocked Graph API, no publish path, approval is
+manual, `STUDIO_PIN` off, `feature_video=false`. Disarming is one click or one POST and
+needs no restart.

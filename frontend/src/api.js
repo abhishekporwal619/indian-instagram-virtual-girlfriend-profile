@@ -78,6 +78,11 @@ export const api = {
   scheduleRuns: () => http.get("/schedule/runs").then((r) => r.data),
   automationMode: () => http.get("/system/mode").then((r) => r.data),
   setAutomationMode: (mode) => http.post("/system/mode", { mode }).then((r) => r.data),
+  // Decision C7: operator arm/disarm for the draft scheduler (drafts only, never publishes).
+  // `confirm: true` is sent because the backend rejects an unconfirmed arm action.
+  schedulerState: () => http.get("/system/scheduler").then((r) => r.data),
+  setSchedulerArm: (armed) =>
+    http.post("/system/scheduler", { armed, confirm: true }).then((r) => r.data),
   // Owner-authorized internal guardrail override (one toggle)
   guardrails: () => http.get("/guardrails").then((r) => r.data),
   setGuardrails: (enabled) => http.post("/guardrails", { enabled }).then((r) => r.data),

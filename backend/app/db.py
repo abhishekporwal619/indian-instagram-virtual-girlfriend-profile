@@ -129,6 +129,45 @@ def read_guardrails() -> bool:
         return True if row is None else str(row.value).lower() == "true"
 
 
+SCHEDULER_ARMED_KEY = "scheduler_armed"
+
+
+def persist_scheduler_armed(value: bool) -> bool:
+    """Persist the operator's draft-scheduler arming choice (decision C7).
+
+    Arming is an *operator action*, not a config file edit: it is recorded in SQLite so
+    the Schedule tab can arm/disarm it without restarting the backend, and so every
+    change is auditable. It is deliberately NOT part of the settings cache.
+    """
+    from .models import SystemState
+
+    with Session(get_engine()) as session:
+        row = session.get(SystemState, SCHEDULER_ARMED_KEY)
+        if row is None:
+            row = SystemState(key=SCHEDULER_ARMED_KEY, value="")
+        row.value = "true" if value else "false"
+        session.add(row)
+        session.commit()
+    return bool(value)
+
+
+def read_scheduler_armed(default: bool = False) -> bool:
+    """Effective arming switch: the persisted operator choice, else the env default.
+
+    ``STUDIO_ARM_SCHEDULER`` remains the shipped default (off). Once the operator has
+    pressed Arm or Disarm in the Schedule tab, the persisted value wins — otherwise
+    the UI button would appear to work and have no effect after a restart.
+    """
+    from .models import SystemState
+
+    with Session(get_engine()) as session:
+        row = session.get(SystemState, SCHEDULER_ARMED_KEY)
+        value = str(row.value).strip().lower() if row is not None else ""
+    if value in {"true", "false"}:
+        return value == "true"
+    return bool(default)
+
+
 AUTOMATION_MODE_KEY = "automation_mode"
 VALID_AUTOMATION_MODES = ("manual", "assisted")
 
