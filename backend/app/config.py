@@ -41,6 +41,10 @@ class Settings(BaseSettings):
     feature_video: bool = False          # video module OFF by default (LOCAL_STACK.md §5)
     dry_run: bool = True                 # publishing dry-run is the default (H2/H4)
     global_kill_switch: bool = False     # global halt
+    # Scheduler arming. Drafts are the only thing the scheduler produces and it never
+    # publishes, but an armed job still spends GPU time unattended — so the switch is
+    # explicit and OFF by default (docs/CTO_ASSESSMENT_AND_PLAN.md §9, decision C7).
+    arm_scheduler: bool = False
     guardrails_enabled: bool = True      # owner override; see docs/GUARDRAILS.md §4a
     max_retries: int = 3                 # bounded consistency retries
     consistency_threshold: float = 0.62  # docs/CONSISTENCY_RUBRIC.md

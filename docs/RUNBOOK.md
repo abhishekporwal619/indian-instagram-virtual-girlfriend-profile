@@ -48,6 +48,24 @@ Checks: venv, Node/npm, `frontend/node_modules`, GGUF file, LLM API key file, Co
 
 Required `.env` keys: `STUDIO_LLM_BASE_URL`, `STUDIO_LLM_MODEL`, `STUDIO_LLM_API_KEY`, `STUDIO_COMFY_BASE_URL`, `STUDIO_DRY_RUN`. See `docs/LOCAL_STACK.md` for details.
 
+### Stale processes: restart after every backend edit
+
+`scripts/studio_ctl.py restart` must run after **any** `backend/app` change, not just after a dependency change. The API keeps the old module in memory, so a fixed endpoint keeps returning the old payload and the fix looks missing. This has bitten this project twice; treat "the fix is not visible" as "restart first, then re-read".
+
+```bash
+PYTHONPATH=. .venv/Scripts/python.exe scripts/studio_ctl.py restart backend frontend
+```
+
+Verify the restart actually landed by comparing a field you just changed in `curl -s http://127.0.0.1:8000/api/health` before debugging the code.
+
+### Scheduler (draft cadence) semantics
+
+`backend/app/services/scheduler.py` registers exactly one job per active persona with an enabled cadence. Three rules matter operationally:
+
+1. **Nothing fires unless `STUDIO_ARM_SCHEDULER=true`.** Default is `false`: jobs are registered *paused*, `next_run_time` is `null`, and `/api/schedules` reports `blocked_by: ["scheduler_disarmed", "job_registered_paused"]`. Arming is an owner action, decided per §9 of `docs/CTO_ASSESSMENT_AND_PLAN.md`.
+2. **The job only generates drafts.** `_run_job` writes text + image drafts into the approval queue and never publishes. Publishing still requires an explicit approved action through the Graph API path.
+3. **`cadence.enabled` and `cadence.time` are live.** `PATCH /api/schedules/{slug}` calls `sync_jobs` immediately (no restart): `enabled: false` removes the job, `time` sets the first fire slot (UTC `HH:MM`), `every_days` sets the interval. A cadence edit that does not change `/api/schedules` output is a bug, not a UI lag.
+
 ## 3. Health and readiness checks
 
 ```bash

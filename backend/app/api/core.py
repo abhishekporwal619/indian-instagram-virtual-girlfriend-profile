@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
 import shutil
@@ -40,6 +41,9 @@ from ..services import inbound as inbound_svc
 from ..services import publisher as publisher_svc
 from ..services.content_service import _engine
 from ..services.content_service import ContentService, PipelineError, KilledError
+
+log = logging.getLogger("studio.api")
+
 
 router = APIRouter(prefix="/api", tags=["core"])
 
@@ -1046,6 +1050,10 @@ def _schedule_out(persona, scheduler=None) -> dict:
         if not state["exists"]:
             blocked_by.append("no_scheduler_job")
         elif state["paused"]:
+            # Two distinct causes: the process-level arming switch is off (the
+            # shipped default) vs. a job that was armed and then paused.
+            if not get_settings().arm_scheduler:
+                blocked_by.append("scheduler_disarmed")
             blocked_by.append("job_registered_paused")
         if read_automation_mode() == "manual":
             blocked_by.append("automation_mode_manual")
@@ -1129,6 +1137,14 @@ def update_schedule(slug: str, body: dict, request: Request):
         session.add(persona)
         session.commit()
         session.refresh(persona)
+        persona = session.exec(select(Persona).where(Persona.slug == slug)).first()
+        # Apply the change to the live scheduler now: PATCH used to be invisible until the
+        # process restarted, so toggling `enabled` off did not stop an armed job.
+        if scheduler is not None:
+            try:
+                scheduler.sync_jobs(session)
+            except Exception as exc:  # scheduler hiccup must not lose the saved cadence
+                log.warning("scheduler sync after cadence PATCH failed: %s", exc)
         return _schedule_out(persona, scheduler)
 
 

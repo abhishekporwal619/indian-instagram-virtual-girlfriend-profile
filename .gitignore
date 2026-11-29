@@ -3,7 +3,9 @@ __pycache__/
 *.pyc
 .pytest_cache/
 data/
-models/                 # downloaded weights (InsightFace buffalo_l, ~600 MB) — see bootstrap_models.sh
+# downloaded weights (InsightFace buffalo_l, ~600 MB) — see scripts/bootstrap_models.sh
+# NB: gitignore has no inline comments; a trailing "#" makes the rule match nothing.
+models/
 node_modules/
 dist/
 .env

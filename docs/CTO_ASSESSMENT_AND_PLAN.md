@@ -334,7 +334,7 @@ blocked on C3. The engine state below was updated the same day this snapshot was
 | Decision | Blocks | Consequence of waiting |
 |---|---|---|
 | C3 publishing path (recommend C — manual export bundle) | R5 | "Live publish" stays an unreachable button; nothing can post |
-| C7 arm the scheduler (dry-run drafts, approval still required) | R3 | Assisted mode never produces anything by itself; `will_fire: false` |
+| C7 arm the scheduler (dry-run drafts, approval still required). The switch now exists (`STUDIO_ARM_SCHEDULER`, default off) and the trigger honours `enabled`/`time`; only the decision is missing | R3 | Assisted mode never produces anything by itself; `will_fire: false` |
 | C5 local PIN | R7 | Any local process (or agent) can approve items on the same port |
 | C6 Blender's role | R10 | Blender renders can enter the persona media queue that forbids them |
 | C1 / C4 product shape | Phase 2 start | No chat surface, no memory, no companion at all — the app is content ops only |
@@ -357,3 +357,69 @@ blocked on C3. The engine state below was updated the same day this snapshot was
    timestamp carried in the new `note` field), and `safety_blocks.<verdict>` counted by category
    from the mandatory `safety` audit rows. `consistency_mean`/`consistency_min` stay `null` with
    `consistency_samples: 0` — never padded. Covered by `test_metrics_report_safety_blocks_and_restore_proof`.
+
+## 14. Durability, production smoke and scheduler audit (2026-11-29, second pass)
+
+Three things were left dangling at the end of §13: the consistency metric had no real samples, the
+suite had no CI gate, and the scheduler had never been audited as a live component. All three were
+closed by execution, not by documentation.
+
+### 14.1 Metric plumbing now carries real numbers
+
+`consistency_mean` / `consistency_min` were `null` because no draft had ever been rendered through
+the production path with the face embedder active. `scripts/generate_production.py --per-persona 3`
+was run against the live stack (ComfyUI + `insightface-buffalo_l`, threshold 0.62). Result:
+**9/9 drafts passed**, scores `0.6585 – 0.8326`, wall time 7.5–20.5 s per image. All nine landed as
+`draft` status in the approval queue — the script has no publish path.
+
+Live readback after the run: `GET /api/personas/meera-sharma/detail` →
+`drafts_count: 4, consistency_mean: 0.6841, consistency_min: 0.6585`. The `1.0` values that used to
+be fabricated are gone; every number in that field now comes from a scored render.
+
+### 14.2 CI gate exists and is hermetic
+
+`.github/workflows/ci.yml` runs on Python 3.12: dependency install, `compileall`, the full
+`backend/tests` suite (220 tests, temp DB, no network, no model calls), then a frontend
+`npm ci && npm run build`. Concurrency cancels superseded runs. This is the first time the repo has
+had a red/green signal that does not depend on a human remembering to run `verify_all.sh`.
+
+Ruff is **not** in the gate: a default `ruff check` reports 372 pre-existing violations, mostly
+import-order and line-length style. Wiring it in today would produce a permanently red pipeline that
+everyone learns to ignore. It becomes a gate only after a dedicated cleanup pass, tracked as a
+separate item rather than smuggled into CI.
+
+### 14.3 Scheduler audit — three real defects, fixed
+
+The scheduler had never been exercised beyond "jobs appear in `/api/schedules`". Auditing it against
+its own contract found three defects, all of which would have produced wrong behaviour the moment
+the owner armed it (decision C7):
+
+1. **`cadence.enabled` was cosmetic.** `sync_jobs` filtered only on `status == "active"`, never on
+   the cadence's own `enabled` flag. Disabling a cadence changed the JSON and nothing else; an armed
+   job kept firing. Now `enabled: false` removes the job, and the removal is verified live.
+2. **`cadence.time` was ignored.** The trigger was a bare `IntervalTrigger(days=n)`, so the first
+   fire happened `n` days after process start at whatever clock time the backend booted —
+   `projected_slot` claimed `09:00` while the real trigger knew nothing about it. Now an armed job
+   starts at the persona's `HH:MM` (UTC) via `start_date`, and `cadence_clock` falls back to `09:00`
+   on garbage input instead of raising.
+3. **`PATCH /api/schedules/{slug}` did not reach the live scheduler.** The cadence was persisted and
+   the response recomputed, but the running `BackgroundScheduler` kept the old trigger until a
+   restart — the same stale-process class of bug the RUNBOOK now warns about. `update_schedule` now
+   calls `sync_jobs` after commit (and swallows scheduler errors so a saved cadence is never lost).
+
+Arming stayed behind an explicit switch, `STUDIO_ARM_SCHEDULER` (default `false`), added to
+`config.py`. With it off, `/api/schedules` reports `blocked_by: ["scheduler_disarmed",
+"job_registered_paused"]` and `will_run_automatically: false` — the UI no longer has to guess whether
+"paused" is a bug or a policy. Even armed, `_run_job` only writes drafts into the approval queue; it
+has no publish path, so C7 remains an owner decision and not a publishing risk.
+
+Verified live, not just in tests: `PATCH {"enabled": false}` on `meera-sharma` dropped the running
+scheduler from 3 jobs to 2 without a restart, and restoring `{"enabled": true}` brought it back to 3
+with `projected_slot: 2026-11-30T09:00:00+00:00`. Four new tests cover the unarmed default, the
+clock-time arming, the disabled-cadence removal and the `HH:MM` fallback; the suite is 220 passing.
+
+### 14.4 Scheduler run history is genuinely empty
+
+`GET /api/schedule/runs` returns `[]` because nothing has ever fired: the scheduler has been paused
+since it was written. That is the honest state, and it is why §9 C7 is still open — an empty history
+next to an "assisted" switch is the correct reading, not a broken endpoint.

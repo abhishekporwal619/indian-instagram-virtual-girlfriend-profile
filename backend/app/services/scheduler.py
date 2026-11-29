@@ -10,7 +10,7 @@ Every run is persisted as a durable Job row plus a ScheduleRun record
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING
 
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -29,6 +29,26 @@ if TYPE_CHECKING:
 log = logging.getLogger("studio.scheduler")
 
 DEFAULT_EVERY_DAYS = 3
+DEFAULT_TIME = "09:00"
+
+
+def cadence_clock(cadence: dict | None) -> tuple[int, int]:
+    """(hour, minute) from a persona cadence, falling back to DEFAULT_TIME."""
+    raw = str((cadence or {}).get("time") or DEFAULT_TIME)
+    try:
+        parsed = datetime.strptime(raw.strip(), "%H:%M")
+    except ValueError:
+        parsed = datetime.strptime(DEFAULT_TIME, "%H:%M")
+    return parsed.hour, parsed.minute
+
+
+def next_clock_slot(hour: int, minute: int, now: datetime | None = None) -> datetime:
+    """Next UTC occurrence of hh:mm (today if still ahead, else tomorrow)."""
+    now = now or datetime.now(timezone.utc)
+    slot = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    if slot <= now:
+        slot += timedelta(days=1)
+    return slot
 
 
 class SchedulerService:
@@ -41,29 +61,48 @@ class SchedulerService:
         return f"drafts:{slug}"
 
     def sync_jobs(self, session: Session | None = None) -> list[str]:
-        """Create/refresh one draft job per active persona. Returns the job ids."""
+        """Create/refresh one draft job per active persona. Returns the job ids.
+
+        A job only exists when the persona is ``active`` *and* its cadence is
+        enabled — ``enabled: false`` used to be cosmetic, so disabling a cadence
+        changed nothing once a job was armed. Jobs are registered paused
+        (``next_run_time=None``) unless ``STUDIO_ARM_SCHEDULER=true``; when armed
+        they first fire at the persona's configured ``time`` (UTC), not at
+        whatever clock time the process happened to start on.
+        """
         own = session is None
         if own:
             session = Session(_engine())
+        arm = bool(get_settings().arm_scheduler)
         try:
             personas = session.exec(select(Persona)).all()
             wanted = set()
             for p in personas:
-                if p.status != "active":
+                cadence = p.cadence or {}
+                if p.status != "active" or cadence.get("enabled", True) is False:
                     self._remove(p.slug)
                     continue
-                days = int((p.cadence or {}).get("every_days", DEFAULT_EVERY_DAYS))
+                try:
+                    days = max(1, int(cadence.get("every_days", DEFAULT_EVERY_DAYS)))
+                except (TypeError, ValueError):
+                    days = DEFAULT_EVERY_DAYS
+                hour, minute = cadence_clock(cadence)
                 job_id = self._job_name(p.slug)
                 wanted.add(job_id)
+                trigger = IntervalTrigger(
+                    days=days,
+                    start_date=next_clock_slot(hour, minute) if arm else None,
+                )
+                extra = {} if arm else {"next_run_time": None}
                 self.scheduler.add_job(
                     self._run_job,
-                    IntervalTrigger(days=max(1, days)),
+                    trigger,
                     id=job_id,
                     kwargs={"slug": p.slug},
                     replace_existing=True,
                     max_instances=1,
                     coalesce=True,
-                    next_run_time=None,
+                    **extra,
                 )
             # drop jobs for removed personas
             for job in list(self.scheduler.get_jobs()):
