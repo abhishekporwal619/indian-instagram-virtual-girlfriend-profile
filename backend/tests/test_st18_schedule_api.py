@@ -81,6 +81,31 @@ def test_schedule_reports_armed_job_next_run(client, monkeypatch):
     assert row["will_run_automatically"] is True
 
 
+def test_scheduler_status_counts_armed_jobs(client, monkeypatch):
+    """`running` alone is misleading: the thread can be up with zero armed jobs."""
+    sched = client.app.state.scheduler
+    monkeypatch.setattr(sched, "_started", True)
+
+    class _Job:
+        def __init__(self, jid, nxt):
+            self.id, self.next_run_time = jid, nxt
+
+    from datetime import datetime, timezone
+    jobs = [_Job("persona:a", None), _Job("persona:b", datetime(2027, 1, 4, tzinfo=timezone.utc))]
+    monkeypatch.setattr(sched.scheduler, "get_jobs", lambda: jobs)
+
+    st = sched.status()
+    assert st["running"] is True
+    assert st["registered_jobs"] == 2
+    assert st["armed_jobs"] == 1
+    assert st["will_fire"] is True
+    assert [j["armed"] for j in st["jobs"]] == [False, True]
+
+    monkeypatch.setattr(sched.scheduler, "get_jobs", lambda: jobs[:1])
+    st = sched.status()
+    assert st["armed_jobs"] == 0 and st["will_fire"] is False
+
+
 def test_unknown_persona_and_invalid_cadence(client):
     assert client.get("/api/schedules/nobody").status_code == 404
     assert client.patch("/api/schedules/nobody", json={"enabled": False}).status_code == 404

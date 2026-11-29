@@ -25,8 +25,14 @@ earlier sentence in this README, this section wins until the earlier text is dat
 - **No timer has ever fired.** Every scheduler job is registered with `next_run_time=None`,
   which APScheduler treats as *paused*. `/api/schedules` now reports this honestly
   (`next_run: null`, `will_run_automatically: false`, `blocked_by: ["job_registered_paused"]`)
-  and keeps the locally computed slot as a separate `projected_slot`. Arming the jobs is
-  decision C7 in `docs/CTO_ASSESSMENT_AND_PLAN.md` §9 and needs owner approval.
+  and keeps the locally computed slot as a separate `projected_slot`. Armed jobs are counted
+  separately (`scheduler.armed_jobs`, `scheduler.will_fire`); today it reads
+  "0 of 3 jobs armed — nothing will fire". Arming the jobs is decision C7 in
+  `docs/CTO_ASSESSMENT_AND_PLAN.md` §9 and needs owner approval.
+- **The job worker is observable and cannot die.** `/api/health` and `/api/system/health`
+  report `worker.alive` / `queued_approx`. A database error while recording a job's status is
+  logged and skipped instead of killing the consumer thread (which would silently leave every
+  later job `queued`).
 - **Consistency scores are unmeasured, not 1.0.** No persona has a canonical reference sheet,
   so `consistency_score` is `null` with `detail.consistency = "unscored_no_reference"`;
   `/api/metrics` reports `consistency_samples: 0` and `consistency_mean: null`. The four

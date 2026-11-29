@@ -201,10 +201,21 @@ class SchedulerService:
             self._started = False
 
     def status(self) -> dict:
+        jobs = [
+            {
+                "id": j.id,
+                # APScheduler treats next_run_time=None as PAUSED: the job is registered
+                # but will never fire. Report that fact instead of a bare "running".
+                "next_run": j.next_run_time.isoformat() if j.next_run_time else None,
+                "armed": j.next_run_time is not None,
+            }
+            for j in self.scheduler.get_jobs()
+        ]
+        armed = sum(1 for j in jobs if j["armed"])
         return {
             "running": self._started,
-            "jobs": [
-                {"id": j.id, "next_run": j.next_run_time.isoformat() if j.next_run_time else None}
-                for j in self.scheduler.get_jobs()
-            ],
+            "armed_jobs": armed,
+            "registered_jobs": len(jobs),
+            "will_fire": bool(self._started and armed),
+            "jobs": jobs,
         }

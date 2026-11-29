@@ -986,7 +986,14 @@ export default function App() {
                   <span className="small">Disk free: {systemHealth.disk?.free_gb} / {systemHealth.disk?.total_gb} GB</span>
                   <span className="small">GPU: {systemHealth.gpu?.name || "none"} · free {systemHealth.gpu?.free_mib ?? "n/a"} MiB</span>
                   <span className="small">ffmpeg: {systemHealth.ffmpeg?.available ? "available" : "missing"}</span>
-                  <span className="small">Scheduler: {systemHealth.scheduler?.running ? "running" : "stopped"}</span>
+                  <span className="small">
+                    Scheduler: {systemHealth.scheduler?.running ? "thread up" : "stopped"} ·{" "}
+                    {systemHealth.scheduler?.armed_jobs ?? 0} of {systemHealth.scheduler?.registered_jobs ?? 0} jobs armed
+                    {systemHealth.scheduler?.will_fire ? "" : " — nothing will fire"}
+                  </span>
+                  <span className="small">
+                    Job worker: {systemHealth.worker?.alive ? `running (${systemHealth.worker?.queued_approx ?? 0} queued)` : "not running — queued jobs will not progress"}
+                  </span>
                   <div className="card" style={{ padding: 12, border: "1px solid #e5e7eb", width: "100%" }}>
                     <div className="row" style={{ justifyContent: "space-between" }}>
                       <strong>Internal guardrails</strong>

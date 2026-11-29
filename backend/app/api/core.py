@@ -90,6 +90,7 @@ def health(request: Request):
         "llm_base_url": get_settings().llm_base_url,
         "comfy_base_url": get_settings().comfy_base_url,
         "scheduler": scheduler.status(),
+        "worker": request.app.state.worker.status(),
     }
 
 
@@ -295,6 +296,7 @@ def system_health(request: Request):
         "gpu": _gpu_info(),
         "ffmpeg": {"available": shutil.which("ffmpeg") is not None},
         "scheduler": request.app.state.scheduler.status(),
+        "worker": request.app.state.worker.status(),
         "global_kill_switch": read_kill_switch(),
     }
 

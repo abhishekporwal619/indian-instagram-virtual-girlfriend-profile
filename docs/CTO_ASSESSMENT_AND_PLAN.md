@@ -200,6 +200,8 @@ shows label/safety/kill as non-overridable; `git status` clean.
 | 3. Scheduler `next_run` honesty | **reporting done, arming open** | `scheduler.job_state()`; `/api/schedules` → `next_run: null`, `blocked_by: [job_registered_paused]`; `projected_slot` kept but labelled; 3 tests cover paused/armed/blocked |
 | 4. README/MILESTONES reconciliation | **done** | README "Verified state (2026-11-29 probe)"; MILESTONES §Known data caveat superseded with a dated correction and the old text kept in a `<details>` block; `APP_DECISIONS` I1 updated |
 | 5. `scripts/verify_all.sh` | **done** | env check, pytest, frontend tests, frontend build, egress proof, health probe; one report, non-zero on failure |
+| 6. Worker thread cannot die | **done** | `worker.py`: status writes go through `_update_quietly` (logged, never fatal), `is_alive()`/`status()` added; the pytest run surfaced a real `PytestUnhandledThreadExceptionWarning` where a DB error in the "mark running" write killed the consumer thread — every later job would sit `queued` forever with the API returning 200. 5 new tests in `test_worker_resilience.py` |
+| 7. "Scheduler: running" was also a half-truth | **done** | `scheduler.status()` now returns `armed_jobs`, `registered_jobs`, `will_fire`; `/api/health` and `/api/system/health` carry `worker` status; System tab reads "thread up · 0 of 3 jobs armed — nothing will fire" |
 
 Corrections worth keeping: a job registered with `next_run_time=None` is **paused** in APScheduler and never
 fires — the old `next_run` was a phase-anchored projection presented as a schedule. Also, the running backend

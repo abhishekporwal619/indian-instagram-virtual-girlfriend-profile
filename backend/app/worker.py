@@ -6,20 +6,29 @@ Each job is recorded in the durable ``Job`` table (status/result/error), so it s
 process restarts and is visible to the job monitor and schedule history.
 
 PHASE 2: Now using durable Job table (APP_INTEGRATION_PLAN.md). Jobs persist across restarts.
+
+Reliability rule: the consumer thread must never die. A DB error while flipping a job's
+status (locked SQLite file, engine disposed by a restore, table missing mid-migration) used
+to escape ``_loop`` and kill the thread silently — every later job then stayed ``queued``
+forever while the API kept returning 200. Status bookkeeping failures are logged and
+skipped; only the job's own failure is recorded as ``status="error"``.
 """
 
 from __future__ import annotations
 
+import logging
 import queue
 import threading
 import uuid
 from datetime import datetime, timezone
-from typing import Callable
+from typing import Any, Callable
 
 from sqlmodel import Session, select
 
 from app.db import get_engine
 from app.models import Job
+
+log = logging.getLogger(__name__)
 
 
 def _session() -> Session:
@@ -61,6 +70,17 @@ class Worker:
         if wait and self._thread:
             self._thread.join(timeout=10)
 
+    def is_alive(self) -> bool:
+        return bool(self._thread and self._thread.is_alive())
+
+    def status(self) -> dict:
+        """Observable state for /api/health — a dead consumer means jobs never progress."""
+        return {
+            "alive": self.is_alive(),
+            "queued_approx": self._q.qsize(),
+            "thread": getattr(self._thread, "name", None),
+        }
+
     def submit(self, fn: Callable, **kwargs) -> str:
         """Submit a job and return its ID.
 
@@ -87,6 +107,24 @@ class Worker:
         self._q.put((job_id, fn, kwargs))
         return job_id
 
+    def _update(self, job_id: str, **fields: Any) -> None:
+        """Write job fields in their own session. Raises on DB failure — caller decides."""
+        with self._lock:
+            with _session() as session:
+                job = session.get(Job, job_id)
+                if job:
+                    for key, value in fields.items():
+                        setattr(job, key, value)
+                    session.commit()
+
+    def _update_quietly(self, job_id: str, **fields: Any) -> None:
+        """Best-effort status bookkeeping: never let a DB hiccup kill the consumer."""
+        try:
+            self._update(job_id, **fields)
+        except Exception:  # noqa: BLE001 - bookkeeping must not stop the queue
+            log.exception("worker could not update job %s (%s); continuing",
+                          job_id, fields.get("status"))
+
     def _loop(self) -> None:
         while not self._stop.is_set():
             try:
@@ -94,35 +132,24 @@ class Worker:
             except queue.Empty:
                 continue
 
-            with self._lock:
-                # Update status to running
-                with _session() as session:
-                    job = session.get(Job, job_id)
-                    if job:
-                        job.status = "running"
-                        session.commit()
+            self._update_quietly(job_id, status="running")
 
             try:
                 result = fn(**kwargs)
-                with self._lock:
-                    # Update status to done
-                    with _session() as session:
-                        job = session.get(Job, job_id)
-                        if job:
-                            job.status = "done"
-                            job.result = result
-                            job.finished_at = datetime.now(timezone.utc)
-                            session.commit()
-            except Exception as exc:  # noqa: BLE001 - record everything
-                with self._lock:
-                    # Update status to error
-                    with _session() as session:
-                        job = session.get(Job, job_id)
-                        if job:
-                            job.status = "error"
-                            job.error = f"{type(exc).__name__}: {exc}"
-                            job.finished_at = datetime.now(timezone.utc)
-                            session.commit()
+            except Exception as exc:  # noqa: BLE001 - record the job's own failure
+                self._update_quietly(
+                    job_id,
+                    status="error",
+                    error=f"{type(exc).__name__}: {exc}",
+                    finished_at=datetime.now(timezone.utc),
+                )
+            else:
+                self._update_quietly(
+                    job_id,
+                    status="done",
+                    result=result,
+                    finished_at=datetime.now(timezone.utc),
+                )
 
     def get(self, job_id: str) -> dict | None:
         """Get job status from durable store."""
