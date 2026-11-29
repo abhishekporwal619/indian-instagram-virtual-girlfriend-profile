@@ -10,27 +10,15 @@ function initTheme() {
   let theme = "day";
 
   const savedTheme = localStorage.getItem(THEME_PREFERENCE_KEY);
-  const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
 
-  // Check localStorage first
+  // Check localStorage first. The studio opens in the white/day theme: the owner asked for
+  // light interfaces everywhere, so the OS dark-mode setting must not silently override
+  // that on first load. Night and glass stay one click away (Alt+2 / Alt+3).
   if (savedTheme && ["day", "night", "glass"].includes(savedTheme)) {
     theme = savedTheme;
-  } else if (mediaQuery.matches) {
-    // Respect prefers-color-scheme on first load, but default to day
-    theme = "night";
   }
 
-  // Set theme on document
   document.documentElement.setAttribute("data-theme", theme);
-
-  // Listen for system preference changes
-  mediaQuery.addEventListener("change", (e) => {
-    // Only auto-switch if no user preference is set
-    if (!localStorage.getItem(THEME_PREFERENCE_KEY)) {
-      const newTheme = e.matches ? "night" : "day";
-      document.documentElement.setAttribute("data-theme", newTheme);
-    }
-  });
 
   return theme;
 }

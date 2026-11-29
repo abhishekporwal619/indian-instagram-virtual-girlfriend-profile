@@ -545,3 +545,19 @@ writes into `meta.json`: `token_key_included: false`, `token_key_path`, and a
 `backend/tests/test_backup_manifest.py`, which also asserts the secret never appears
 inside a backup directory. Restore itself is still broken on Windows (`WinError 5`) and is
 not claimed to work.
+
+### 16.2 UI honesty fixes found by looking at the running app
+
+Opening the live Schedule tab (not just reading the code) surfaced two wrong things:
+
+1. The Operating-mode card still said scheduled jobs "are currently registered paused and
+   will not fire until that is fixed" — true when written, false once armed. It now
+   describes the real behaviour: Manual skips even an armed scheduler, Assisted fires it,
+   and the persona card still needs **Runs automatically** ticked.
+2. The SPA opened in the **night** theme whenever the OS reported a dark colour scheme,
+   against the owner's stated preference for light interfaces. `main.jsx` now defaults to
+   `day` and never auto-switches; night/glass remain on the theme menu and Alt+2/Alt+3.
+
+Verified in the browser: `data-theme="day"`, the card renders **armed** with
+`jobs registered: 3 · armed: 3 · will fire: yes · mode: assisted` and a **Disarm
+scheduler** button.

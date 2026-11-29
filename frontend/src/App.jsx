@@ -961,11 +961,11 @@ export default function App() {
                 </span>
               </div>
               <p className="small muted" style={{ marginTop: 6 }}>
-                Manual: nothing runs on a timer — you start every draft pass yourself.
-                Assisted: the scheduler is allowed to fire each persona's cadence below —
-                check "Runs automatically" on each card, because scheduled jobs are
-                currently registered paused and will not fire until that is fixed.
-                In both modes you approve before anything is published. There is no unattended-publish mode.
+                Manual: nothing runs on a timer — you start every draft pass yourself, even if
+                the scheduler above is armed. Assisted: an armed scheduler fires each persona's
+                cadence below at its configured time. Both still need "Runs automatically" ticked
+                on the persona card. In both modes you approve before anything is published.
+                There is no unattended-publish mode.
               </p>
               <div className="row" style={{ gap: 8, marginTop: 8 }}>
                 <button
