@@ -305,7 +305,7 @@ export default function App() {
   const publish = async (id) => {
     try {
       const r = await api.publish(id);
-      notify(r.mode === "dry_run" ? "dry-run: payload logged, nothing sent" : "published (live)");
+      notify(r.mode === "dry_run" ? "dry-run: payload logged, nothing sent to Instagram" : "published live via the official Graph API");
       await refresh();
     } catch (e) {
       notify(`publish failed: ${e.message}`);
@@ -414,8 +414,10 @@ export default function App() {
     <>
       <header className="top">
         <h1>AI Instagram Studio</h1>
-        <span className={`badge ${health?.dry_run ? "ok" : "warn"}`}>
-          {health?.dry_run ? "dry-run publishing" : "LIVE publishing"}
+        <span className={`badge ${health?.dry_run === true ? "ok" : "warn"}`}>
+          {health?.dry_run === true ? "dry-run publishing"
+            : health?.dry_run === false ? "LIVE publishing"
+            : "publishing mode unknown"}
         </span>
         <span className={`badge ${health?.global_kill_switch ? "bad" : ""}`}>
           {health?.global_kill_switch ? "global kill ON" : "global kill off"}
@@ -473,7 +475,7 @@ export default function App() {
       </nav>
 
       <main>
-        {(["Persona detail", "Accounts", "Activity", "Guidance", "Playbook", "Library"].includes(tab)) && (
+        {(["Persona detail", "Accounts", "Activity", "Guidance", "Playbook", "Identity", "Library"].includes(tab)) && (
           <Management surface={tab} personas={personas} notify={notify} onNavigate={setTab}
             onPrefill={(p) => {
               setBriefPrefill({ ...p, nonce: Date.now() });
@@ -500,6 +502,7 @@ export default function App() {
                   {!measured && empty && (
                     <div className="small muted">not measured — no scored items yet</div>
                   )}
+                  {m.note && <div className="small muted">{m.note}</div>}
                 </div>
                 );
               })}
@@ -692,6 +695,11 @@ export default function App() {
         {tab === "Content" && (
           <div className="card">
             <h3>All content ({content.length})</h3>
+            {health?.dry_run === true
+              ? <p className="small muted">Dry-run: Publish logs a Graph API payload locally; nothing is sent to Instagram.</p>
+              : health?.dry_run === false
+              ? <p className="small muted">Live mode: publishing uses the official Graph API and still requires an approved item, a per-account token and a public image URL.</p>
+              : null}
             <table>
               <thead>
                 <tr><th>kind</th><th>status</th><th>preview</th><th>consistency</th><th>published as</th></tr>
@@ -706,7 +714,9 @@ export default function App() {
                     <td className="mono">{c.published_as || "—"}</td>
                     <td>
                       {c.status === "approved" && (
-                        <button className="btn sm" onClick={() => publish(c.id)}>Publish</button>
+                        <button className="btn sm" title={health?.dry_run === true ? "Logs a payload locally; nothing is sent" : "Publishes via the official Instagram Graph API"} onClick={() => publish(c.id)}>
+                          {health?.dry_run === true ? "Dry-run publish" : "Publish"}
+                        </button>
                       )}
                     </td>
                   </tr>

@@ -12,3 +12,6 @@ dist/
 logs/
 backend/.env
 .DS_Store
+
+# runtime backup/restore artifacts
+backups/

@@ -120,9 +120,9 @@ action, legal exposure, or user harm".
 | **R1** | **Undisclosed synthetic humans.** `photo_realism.py` demands "genuine candid photo of a real young woman" and negatively prompts away "3d render"/"cgi"; `GUARDRAILS §4a` lets one toggle disable AI label + safety filter + approval queue + kill switch. The combination can publish photoreal people with no disclosure. | **Critical** | `services/photo_realism.py:20-60`, `services/guardrails.py:OVERRIDABLE`, `POST /api/guardrails` | Split the toggle: `ai_label`, `safety_filter`, `kill_switch` become **non-overridable**. Keep realism as "photorealistic, not stylised" and keep the visible label + C2PA on every asset. Do this before any live token exists. **Done 2026-11-29:** override narrowed to `{content_gate, approval_queue}`; the three controls are unconditionally on and published as `guardrails.always_on`; an overridden gate now records `gate_passed: null` instead of a fake pass. |
 | **R2** | **Approval gate has no evidence behind it.** 0 of 28 items have a real consistency score; 4 carry a hardcoded `1.0`, so `/api/metrics` reports `consistency_mean = 1.0` from fabricated values with no `n=`. | **High** | DB query; `/api/metrics`; `content_service.py` fake-anchor path; decision D5 still unimplemented | Implement D5 fail-closed: no anchor → no image draft. Delete/annotate the 4 `1.0` rows with an audit note. Add `n` to every metric. **Partly done 2026-11-29:** `/api/metrics` no longer invents `0.0` — unmeasured values are `null` and `consistency_samples` carries the count. **D5 is now implemented** in `content_service.py`: with no canonical reference the render is unscored (`consistency_score = null`, `detail.consistency = "unscored_no_reference"`, status `draft`, queued for a human) instead of being blessed with `1.0`. The 4 historical `1.0` rows were annotated to `null` with `metrics_correction` audit rows by `scripts/annotate_fake_anchor_scores.py` (live DB: `/api/metrics` now reports `consistency_samples: 0`, `consistency_mean: null`; audit chain verifies `ok, 118 rows`). |
 | **R3** | **Cadence automation is dead.** Every scheduler job reports `next_run: null`; `schedulerun` is empty. `/api/schedules` computes a plausible `next_run` (2026-11-30) while `/api/health` reports null — two sources of truth, one of them wrong. | **High** | `/api/health`, `/api/schedules`, `scheduler.py::sync_jobs` | Fix `next_run_time` wiring; assert in a test that `next_run` is non-null after start; make `/api/schedules` read the same source. **Partly done 2026-11-29:** `/api/schedules` now reads APScheduler directly (`scheduler.job_state()`) and reports the truth — `next_run: null`, `blocked_by: ["job_registered_paused"]`, `will_run_automatically: false`, with the local computation demoted to `projected_slot`. Remaining: jobs are still registered with `next_run_time=None` (`scheduler.py:66`), so no cadence has ever fired. Arming them means unattended draft generation → owner decision, see §9. |
-| **R4** | **Identity consistency is unmeasurable.** All 3 kits have `canonical_refs: {}`; matrix run returns 400. "Consistent face" — the core promise — has no working verification. | **High** | `/api/identity-kits`; ST-24 gap G5 | Render and attach canonical reference sheets (front, 3/4, profile, neutral); then run the 12-shot matrix and store scores. |
+| **R4** | **Identity consistency is unmeasurable.** All 3 kits have `canonical_refs: {}`; matrix run returns 400. "Consistent face" — the core promise — has no working verification. | **High** | `/api/identity-kits`; ST-24 gap G5 | **Fixed 2026-11-29.** The four sheets and 12-shot matrices already existed on disk; the live DB never imported them. `scripts/sync_canonical_refs.py` + `app/services/identity_refs.py` normalise Windows paths, verify every file, refuse silent overwrite, and audit each change. Live API now reports 4 refs per persona and 12/12 `matrix_pass: true` from `insightface-buffalo_l` for all 36 shots, with `embedder`/`scored_at` provenance. UI shows ref count and certified/uncertified matrix; a perceptual-hash fallback is explicitly refused as certification. |
 | **R5** | **Live publishing is structurally unreachable.** Graph API fetches `image_url` server-side; no public host, and building a tunnel contradicts H1. D1's option A therefore cannot work as written. | **High** | `ARCHITECTURE §5.8`, `APP_DECISIONS D1`, `publisher.py` | Choose honestly: **C (manual export bundle)** is the only path that works today and is compliant. Re-label "live publish" as not-supported until a public host decision is made in writing. |
-| **R6** | **Restore is broken on Windows** (`WinError 5` on `os.replace`). Backup without restore is not a backup. | **Medium** | ST-24 §3.10 | Replace DB via copy-to-temp + `shutil.move` with retry, close pooled connections first, and verify integrity post-restore. |
+| **R6** | **Restore is broken on Windows** (`WinError 5` on `os.replace`). Backup without restore is not a backup. | **Medium** | ST-24 §3.10 | **Fixed 2026-11-29.** Restore now checkpoints, switches to DELETE journal mode, disposes the pooled engine, removes stale `-wal`/`-shm`, retries Windows sharing violations with backoff, then verifies `PRAGMA integrity_check` and the audit hash chain before reporting success. `test_system_api.py` simulates WinError 5 on the first replace and proves byte-exact restore + valid chain. Caveat: `data/.token_key` is still excluded from backups and must be copied separately. |
 | **R7** | **No auth on a localhost app that an agent can drive.** D3 accepts this; but the same port can approve and publish. | **Medium** | `APP_DECISIONS D3`, no auth middleware | Add a local PIN/session before the app is used by anyone but the owner. Cheap, additive, unblocks safe agent assist. |
 | **R8** | **No commit boundary.** 16 modified files (~500 lines) + 5 untracked modules live only in the working tree, including the guardrail override. No rollback point, no review trail. | **Medium** | `git status --porcelain` | **Fixed 2026-11-29.** Two reviewable commits: `b6e1a5b` "Phase 0: make the studio tell the truth about itself" and `6961343` (worker/scheduler honesty). `git status --porcelain` empty. |
 | **R9** | **Documentation drift.** MILESTONES still describes 6 rejected `@0.0` rows that no longer exist; README claims a "verified" stack that includes the dead scheduler. | **Low** | MILESTONES §Known data caveat; live probe | One docs-reconciliation pass, dated, with the probe output attached. |
@@ -324,8 +324,9 @@ the MVP; queue images.
 
 ## 13. Status snapshot (2026-11-29, after Phase 0)
 
-Phase 0 is closed: `verify_all.sh` 6/6 PASS, 205 backend tests, `git status` clean, live probes
-matching the docs. Risks R1, R2, R8, R9, R11 closed; R3 reporting closed, arming open.
+Phase 0 is closed: `verify_all.sh` 6/6 PASS, 205 backend tests, live probes matching the docs.
+Risks R1, R2, R8, R9, R11, R4 and R6 are closed; R3 reporting closed, arming open; R5 still
+blocked on C3. The engine state below was updated the same day this snapshot was extended.
 
 **Blocked on an owner decision (§9):**
 
@@ -337,19 +338,21 @@ matching the docs. Risks R1, R2, R8, R9, R11 closed; R3 reporting closed, arming
 | C6 Blender's role | R10 | Blender renders can enter the persona media queue that forbids them |
 | C1 / C4 product shape | Phase 2 start | No chat surface, no memory, no companion at all — the app is content ops only |
 
-**Not blocked — engineering work I can start without asking:**
+**Unblocked engineering list — status:**
 
-1. **R4 canonical reference sheets** (the single biggest product gap). Render front / three-quarter /
-   profile / neutral per persona, attach to `IdentityKit.canonical_refs`, then run the 12-shot
-   matrix and persist real scores under `assets/personas/<slug>/matrix/`. Until this lands, every
-   generated image is legitimately unscored and "consistent face" is an unverified promise.
-2. **R6 Windows restore.** Close pooled connections, copy-to-temp + `shutil.move` with retry, verify
-   `PRAGMA integrity_check` and the audit chain afterwards, prove it against a scratch copy.
-   A backup that cannot restore is not a backup.
-3. **Live-publish UI honesty** even before C3 is signed: gate or remove the send affordance so the
-   UI cannot imply a publish that has no code path.
-4. **Phase 2 prerequisites** that are pure writing, no code: `docs/COMPANION_POLICY.md` (age gate,
-   crisis protocol, attachment hygiene, memory transparency, turn-level disclosure) and the H4
-   "conversation is not publishing" clause in `GUARDRAILS §0`.
-5. **Metric plumbing** for §10 (approval throughput, restore-proof date, safety blocks by category)
-   so the companion work has a baseline to compare against.
+1. **R4 — done.** Four canonical sheets per persona imported into the live DB; all 36 matrix
+   shots re-scored with `insightface-buffalo_l` (12/12 per persona), API/UI show ref counts and
+   certified/uncertified state. Re-run `scripts/sync_canonical_refs.py` after fresh seeding and
+   `scripts/render_matrix.py` after new renders.
+2. **R6 — done in a scratch DB.** Restore checkpoints/disposes the engine, drops stale WAL
+   sidecars, retries Windows sharing violations, then checks integrity + audit chain.
+3. **Live-publish UI honesty — done.** Publish button and notification say dry-run when
+   `health.dry_run` is true; live mode still requires approval, token and public image host.
+4. **Companion boundary — done.** `docs/COMPANION_POLICY.md` and the H4 scope clause in
+   `GUARDRAILS §0` state plainly that no chat/memory/voice exists and what approval is required.
+5. **Metric plumbing — done.** `/api/metrics` now reports, all measured from what the system
+   actually recorded: `approval_throughput` / `approval_pending`, `gate_rejections`,
+   `restore_proofs` + `restore_proof_age_days` (read from `backups/restore-log.jsonl`, latest ISO
+   timestamp carried in the new `note` field), and `safety_blocks.<verdict>` counted by category
+   from the mandatory `safety` audit rows. `consistency_mean`/`consistency_min` stay `null` with
+   `consistency_samples: 0` — never padded. Covered by `test_metrics_report_safety_blocks_and_restore_proof`.

@@ -13,7 +13,7 @@ Local-first studio for drafting, reviewing, and scheduling AI-generated Instagra
 | Database | `data/studio.db` | SQLite, integrity check ok |
 | Dry run | enabled | `STUDIO_DRY_RUN=true` in `backend/.env` |
 | Web fallback live publish | blocked | mocked Graph API in local stack; no real send |
-| Backup / restore | backup ok, restore blocked on Windows | see `docs/RUNBOOK.md` §8 |
+| Backup / restore | backup ok, restore fixed on Windows | staging + retry + integrity/chain proof; see `docs/RUNBOOK.md` §8 |
 
 ## Verified state (2026-11-29 probe, corrections to earlier claims)
 
@@ -107,10 +107,9 @@ The LLM key file is `data/.studio_llm_key`. Credential tokens are encrypted in t
 
 ## What is verified / not verified
 
-- **Verified:** seeded personas, live LLM generation jobs, approval queue + dry-run publish for three pinned personas, scheduler/inbox endpoints, audit hash chain, backend suite, frontend tests/build, egress guard, browser keyboard/a11y walk.
-- **Partial:** identity-kit matrix endpoint is reachable but seed kits have no `canonical_refs.views`; generated caption drafts may have a placeholder image URL.
-- **Blocked on Windows:** `/api/system/restore` fails at the DB file replace step with `PermissionError [WinError 5]`; live DB was unaffected and staging files were cleaned after the probe.
-- **Not implemented:** real web fallback live publishing, scraping, browser automation of Instagram, unsupervised auto-approve.
+- **Verified:** seeded personas, live LLM generation jobs, approval queue + dry-run publish for three pinned personas, scheduler/inbox endpoints, audit hash chain, backend suite, frontend tests/build, egress guard, browser keyboard/a11y walk, canonical reference import (4 sheets × 3 personas) and 36-shot InsightFace matrix (12/12 each, `matrix_pass: true`), scratch-DB restore with a simulated WinError 5.
+- **Partial:** generated caption drafts may have a placeholder image URL; live Graph publishing still needs a real per-account token and a public image host.
+- **Not implemented:** real web fallback live publishing, chat companion/memory/voice (see `docs/COMPANION_POLICY.md`), scraping, browser automation of Instagram, unsupervised auto-approve.
 
 Full evidence, gap register, and owner walkthrough: `docs/verification/FINAL-PHASE2-7.md` and `docs/verification/owner_walkthrough.sh`.
 

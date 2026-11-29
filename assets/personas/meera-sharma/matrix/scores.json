@@ -4,6 +4,8 @@
   "passed": 12,
   "threshold": 0.62,
   "matrix_pass": true,
+  "embedder": "insightface-buffalo_l",
+  "scored_at": "2026-11-29T08:13:06.383187+00:00",
   "scores": [
     {
       "shot": "shot_01.png",

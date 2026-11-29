@@ -80,10 +80,48 @@ def test_generate_is_async_and_queued(client, monkeypatch):
 def test_metrics_have_no_addiction_proxies(client):
     r = client.get("/api/metrics")
     assert r.status_code == 200
-    names = {m["metric"] for m in r.json()}
+    rows = {m["metric"]: m for m in r.json()}
     banned = {"streak", "intimacy", "response_latency", "dependency", "retention_score"}
-    assert names.isdisjoint(banned)
-    assert "consistency_mean" in names
+    assert set(rows).isdisjoint(banned)
+    assert "consistency_mean" in rows
+
+
+def test_metrics_report_safety_blocks_and_restore_proof(client, monkeypatch, tmp_path):
+    """§10 plumbing: safety blocks by category and the restore-proof date must be observable.
+
+    Both are read back from what the system actually recorded (the audit chain and the
+    restore log), never inferred or padded with a zero.
+    """
+    from app.api import core as core_mod
+    from app.db import get_engine
+    from app.audit import append_audit
+    from sqlmodel import Session
+
+    with Session(get_engine()) as s:
+        append_audit(s, actor="system:content_service", action="safety",
+                     subject_type="content_item", subject_id="c-safety",
+                     detail={"verdict": "nsfw"})
+        append_audit(s, actor="system:content_gate", action="gate_rejected",
+                     subject_type="content_item", subject_id="c-gate",
+                     detail={"persona_slug": "ananya-iyer"})
+        s.commit()
+
+    backups = tmp_path / "backups"
+    backups.mkdir()
+    (backups / "restore-log.jsonl").write_text(
+        '{"ts": "2026-11-28T10:00:00+00:00", "name": "b1", "force": true}\n'
+        '{"ts": "2026-11-29T10:00:00+00:00", "name": "b2", "force": true}\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(core_mod, "BACKUPS_DIR", backups)
+
+    rows = {m["metric"]: m for m in client.get("/api/metrics").json()}
+    assert rows["safety_blocks.nsfw"]["value"] >= 1
+    assert rows["gate_rejections"]["value"] >= 1
+    assert rows["restore_proofs"]["value"] == 2
+    assert rows["restore_proofs"]["note"] == "2026-11-29T10:00:00+00:00"
+    assert rows["restore_proof_age_days"]["value"] is not None
+
 
 
 def test_publish_unapproved_returns_client_error_not_server_error(client, persona):

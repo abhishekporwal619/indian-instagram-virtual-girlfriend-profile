@@ -205,6 +205,7 @@ class AuditOut(BaseModel):
 class MetricRow(BaseModel):
     metric: str
     value: Optional[float]  # None = not measurable yet (never a fake 0.0)
+    note: Optional[str] = None  # human-readable context (an ISO timestamp, a category name)
 
 
 # ---------------------------------------------------------------------------
@@ -272,3 +273,6 @@ class IdentityKitOut(BaseModel):
     canonical_refs: dict
     status: str
     created_at: datetime
+    # Matrix results are read from disk and re-verified; a stale JSON claim
+    # with missing shots or a hash-fallback embedder is reported as uncertified.
+    matrix: dict | None = None

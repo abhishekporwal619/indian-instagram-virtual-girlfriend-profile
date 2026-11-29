@@ -4,6 +4,8 @@
   "passed": 12,
   "threshold": 0.62,
   "matrix_pass": true,
+  "embedder": "insightface-buffalo_l",
+  "scored_at": "2026-11-29T08:13:50.214602+00:00",
   "scores": [
     {
       "shot": "shot_01.png",
@@ -71,7 +73,7 @@
       "lighting": "courtyard shade, warm bounce",
       "outfit": "wardrobe A (kit)",
       "location": "kitchen table",
-      "score": 0.8205,
+      "score": 0.8204,
       "threshold": 0.62,
       "verdict": "pass"
     },
@@ -101,7 +103,7 @@
       "lighting": "soft window light",
       "outfit": "wardrobe B (kit alternate)",
       "location": "kitchen table",
-      "score": 0.8361,
+      "score": 0.836,
       "threshold": 0.62,
       "verdict": "pass"
     },
@@ -111,7 +113,7 @@
       "lighting": "courtyard shade, warm bounce",
       "outfit": "wardrobe A (kit)",
       "location": "courtyard",
-      "score": 0.7933,
+      "score": 0.7934,
       "threshold": 0.62,
       "verdict": "pass"
     },

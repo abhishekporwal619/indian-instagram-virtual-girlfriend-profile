@@ -1,10 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import App from '../src/App.jsx';
-import { api } from '../src/api.js';
+import { api, management } from '../src/api.js';
 
 vi.mock('../src/api.js', () => ({
   assetUrl: (p) => p || '',
+  management: {
+    listIdentityKits: vi.fn(async () => []),
+    runIdentityKitMatrix: vi.fn(async () => ({ job_count: 0, job_ids: [] })),
+  },
   api: {
     health: vi.fn(async () => ({ consistency_threshold: 0.75, feature_video: true })),
     personas: vi.fn(async () => [{ slug: 'aria', display_name: 'Aria', account_handle: '@aria', active: true }]),
@@ -71,5 +75,32 @@ describe('App dashboard smoke tests', () => {
     expect(screen.getByText(/no unattended-publish mode/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Manual' }));
     await waitFor(() => expect(api.setAutomationMode).toHaveBeenCalledWith('manual'));
+  });
+
+  it('routes the Identity tab to a visible kit view', async () => {
+    management.listIdentityKits.mockResolvedValueOnce([{
+      id: 'kit-1',
+      persona_name: 'Aria',
+      persona_slug: 'aria',
+      version: 1,
+      status: 'active',
+      canonical_refs: { views: ['front.png', 'three_quarter.png', 'profile.png', 'neutral.png'] },
+      matrix: { status: 'ok', shots: 12, passed: 12, matrix_pass: true, embedder: 'insightface-buffalo_l', missing_files: [] },
+    }]);
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Identity' }));
+    expect(await screen.findByText('Canonical refs')).toBeInTheDocument();
+    expect(screen.getByText('Identity matrix')).toBeInTheDocument();
+    expect(screen.getByText('4 sheets')).toBeInTheDocument();
+    expect(screen.getByText('12/12 certified')).toBeInTheDocument();
+  });
+
+  it('labels publish as dry-run instead of claiming a live send', async () => {
+    api.health.mockResolvedValueOnce({ dry_run: true, consistency_threshold: 0.75 });
+    api.content.mockResolvedValueOnce([{ id: 'c-9', kind: 'caption', status: 'approved', caption: 'ready' }]);
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: /Content/ }));
+    expect(await screen.findByRole('button', { name: 'Dry-run publish' })).toBeInTheDocument();
+    expect(screen.getByText(/nothing is sent to Instagram/)).toBeInTheDocument();
   });
 });

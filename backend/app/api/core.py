@@ -12,7 +12,9 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
+import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
@@ -23,7 +25,7 @@ from fastapi import APIRouter, HTTPException, Request
 from sqlalchemy import desc
 from sqlmodel import Session, col, select
 
-from ..audit import append_audit
+from ..audit import append_audit, verify_chain
 from ..config import get_settings, reload_settings
 from ..db import (get_engine, persist_automation_mode, persist_kill_switch,
                   read_automation_mode, read_kill_switch, VALID_AUTOMATION_MODES)
@@ -213,6 +215,36 @@ def _checkpoint_db() -> None:
     """Fold the SQLite WAL into the main file before hashing/copying it."""
     with get_engine().connect() as conn:
         conn.exec_driver_sql("PRAGMA wal_checkpoint(TRUNCATE)")
+
+
+def _replace_path(src: Path, dst: Path) -> None:
+    """Rename over a locked destination with short backoff.
+
+    On Windows the process may briefly hold a SQLite/AV handle on ``dst``; the
+    old code failed at the first ``os.replace`` with WinError 5 and declared the
+    whole restore broken. Retry only Windows sharing violations, never POSIX or
+    genuine permission failures.
+    """
+    for attempt in range(8):
+        try:
+            os.replace(src, dst)
+            return
+        except OSError as exc:
+            if getattr(exc, "winerror", None) not in (5, 32, 33) or attempt == 7:
+                raise
+            time.sleep(0.15 * (attempt + 1))
+
+
+def _remove_path(path: Path) -> None:
+    """Remove a SQLite sidecar, tolerating a brief Windows sharing lock."""
+    for attempt in range(8):
+        try:
+            path.unlink(missing_ok=True)
+            return
+        except OSError as exc:
+            if getattr(exc, "winerror", None) not in (5, 32, 33) or attempt == 7:
+                raise
+            time.sleep(0.15 * (attempt + 1))
 
 
 def _db_stats() -> dict:
@@ -480,16 +512,24 @@ def system_restore(body: dict):
         if hashlib.sha256(staging_db.read_bytes()).hexdigest() != db_sha:
             raise HTTPException(409, "staged DB hash mismatch")
         _checkpoint_db()
-        get_engine().dispose()  # close pooled handles before replacing the file
-        os.replace(staging_db, s.db_path)
+        # Close WAL sidecars before swapping the main file: a stale -wal from the
+        # old DB would otherwise be replayed onto the restored file. DELETE mode
+        # drops the sidecars; the next connection re-enables WAL via pragmas.
+        with get_engine().connect() as conn:
+            conn.exec_driver_sql("PRAGMA journal_mode=DELETE")
+        get_engine().dispose()
+        db_path = Path(s.db_path)
+        _remove_path(Path(str(db_path) + "-wal"))
+        _remove_path(Path(str(db_path) + "-shm"))
+        _replace_path(staging_db, db_path)
         get_engine().dispose()  # next connection reads the restored file
         if content_root.exists():
-            os.replace(content_root, old_content)
+            _replace_path(content_root, old_content)
         try:
-            os.replace(staging_content, content_root)
+            _replace_path(staging_content, content_root)
         except Exception:
             if old_content.exists():
-                os.replace(old_content, content_root)
+                _replace_path(old_content, content_root)
             raise
         if old_content.exists():
             shutil.rmtree(old_content, ignore_errors=True)
@@ -499,6 +539,15 @@ def system_restore(body: dict):
         raise HTTPException(500, f"restore failed: {type(exc).__name__}: {exc}")
 
     reload_settings()
+    # Prove the restored artifact is a usable DB, not just a byte-identical file.
+    with sqlite3.connect(Path(s.db_path)) as raw:
+        integrity = raw.execute("PRAGMA integrity_check").fetchone()[0]
+    if integrity != "ok":
+        raise HTTPException(500, f"restored DB failed integrity_check: {integrity}")
+    with Session(get_engine()) as check:
+        chain_ok, chain_len, chain_problem = verify_chain(check)
+    if not chain_ok:
+        raise HTTPException(500, f"restored audit chain invalid: {chain_problem}")
     # A restore replaces the DB verbatim (so its sha256 round-trips). Record the
     # operation beside the backups instead of appending to the restored chain.
     with (BACKUPS_DIR / "restore-log.jsonl").open("a", encoding="utf-8") as f:
@@ -856,13 +905,58 @@ def provenance():
 # --------------------------------------------------------------------------- metrics
 @router.get("/metrics")
 def metrics():
-    """Content quality / consistency / approval throughput ONLY (H6 — no addiction proxies)."""
+    """Content quality / consistency / approval throughput ONLY (H6 — no addiction proxies).
+
+    Every row is either measured or explicitly `null` — a real 0.0 is never padded over an
+    unmeasurable quantity. `note` carries context that cannot be a float (a timestamp, a
+    category) without inventing a number for it.
+    """
     with Session(_engine()) as session:
         items = session.exec(select(ContentItem)).all()
         queued = session.exec(select(ApprovalQueue)).all()
         scores = [i.consistency_score for i in items if i.consistency_score is not None]
-        audit_rows = len(session.exec(select(AuditLog)).all())
-        return [
+        audit_rows = session.exec(select(AuditLog)).all()
+
+        # Safety-gate blocks, counted from the audit trail rather than inferred from the
+        # absence of a rejection (H5: every render writes a `safety` row with detail.verdict).
+        safety_by_category: dict[str, int] = {}
+        gate_rejections = 0
+        for row in audit_rows:
+            detail = row.detail or {}
+            if row.action == "safety":
+                verdict = str(detail.get("verdict") or "unknown")
+                safety_by_category[verdict] = safety_by_category.get(verdict, 0) + 1
+            elif row.action == "gate_rejected":
+                gate_rejections += 1
+
+        # Restore-proof: the last verified restore, read from the operator-visible restore log.
+        restore_proofs = 0
+        restore_last: str | None = None
+        restore_age_days: float | None = None
+        log_path = BACKUPS_DIR / "restore-log.jsonl"
+        if log_path.exists():
+            for line in log_path.read_text(encoding="utf-8").splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    entry = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                restore_proofs += 1
+                ts = entry.get("ts")
+                if ts and (restore_last is None or ts > restore_last):
+                    restore_last = ts
+        if restore_last:
+            try:
+                then = datetime.fromisoformat(restore_last)
+                restore_age_days = round(
+                    (datetime.now(timezone.utc) - then).total_seconds() / 86400.0, 2
+                )
+            except ValueError:
+                restore_age_days = None
+
+        rows = [
             MetricRow(metric="content_total", value=float(len(items))).model_dump(),
             MetricRow(metric="content_published", value=float(
                 sum(1 for i in items if i.status == "published"))).model_dump(),
@@ -876,8 +970,21 @@ def metrics():
                       value=float(sum(1 for q in queued if q.status in {"approved", "rejected"}))).model_dump(),
             MetricRow(metric="approval_pending",
                       value=float(sum(1 for q in queued if q.status == "pending"))).model_dump(),
-            MetricRow(metric="audit_rows", value=float(audit_rows)).model_dump(),
+            MetricRow(metric="audit_rows", value=float(len(audit_rows))).model_dump(),
+            MetricRow(metric="gate_rejections", value=float(gate_rejections),
+                      note="content-policy rejections recorded in the audit chain").model_dump(),
+            MetricRow(metric="restore_proofs", value=float(restore_proofs),
+                      note=restore_last or "no verified restore recorded").model_dump(),
+            MetricRow(metric="restore_proof_age_days", value=restore_age_days,
+                      note=restore_last or "no verified restore recorded").model_dump(),
         ]
+        for category in sorted(safety_by_category):
+            rows.append(MetricRow(
+                metric=f"safety_blocks.{category}",
+                value=float(safety_by_category[category]),
+                note="rows written by the mandatory safety check",
+            ).model_dump())
+        return rows
 
 
 # =============================================================================

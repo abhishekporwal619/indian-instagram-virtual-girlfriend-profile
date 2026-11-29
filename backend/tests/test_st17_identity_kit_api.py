@@ -38,6 +38,21 @@ def _kit_with_views(two_views=True):
         return kit.id, persona.slug
 
 
+def test_identity_kits_report_verified_matrix(client, monkeypatch):
+    """The viewer must see whether a kit has a certified identity matrix."""
+    from app.api import management
+    monkeypatch.setattr(management, "read_matrix_summary", lambda slug: {
+        "status": "ok", "shots": 12, "passed": 12,
+        "matrix_pass": True, "embedder": "insightface-buffalo_l",
+    })
+    _kit_with_views()
+    response = client.get("/api/identity-kits")
+    assert response.status_code == 200
+    kit = response.json()[0]
+    assert kit["matrix"]["matrix_pass"] is True
+    assert kit["matrix"]["shots"] == 12
+
+
 def test_unknown_kit_returns_404(client):
     assert client.post("/api/identity-kits/does-not-exist/run").status_code == 404
 

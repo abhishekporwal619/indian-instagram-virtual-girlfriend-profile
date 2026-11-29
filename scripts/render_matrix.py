@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -65,6 +66,9 @@ def main() -> int:
                 select(IdentityKit).where(IdentityKit.persona_id == p.id,
                                           IdentityKit.status == "active")
             ).first()
+            if kit is None:
+                print(f"{p.slug}: SKIP — no active identity kit (killed/verification persona)")
+                continue
             base = ROOT / "assets" / "personas" / p.slug
             mdir = base / "matrix"
             mdir.mkdir(parents=True, exist_ok=True)
@@ -119,14 +123,21 @@ def main() -> int:
                         print(f"    score {score:.3f} {'PASS' if score >= threshold else 'FAIL'}")
 
             passed = sum(1 for x in scores if x["verdict"] == "pass")
+            # A perceptual-hash fallback is explicitly not allowed to certify the
+            # identity matrix (docs/CONSISTENCY_RUBRIC.md §5). Record which embedder
+            # produced the numbers instead of leaving an unexplained float on disk.
+            verified = embedder.name == "insightface-buffalo_l"
             summary = {
                 "persona": p.slug, "shots": len(scores), "passed": passed,
-                "threshold": threshold, "matrix_pass": passed >= 11,
+                "threshold": threshold,
+                "matrix_pass": bool(passed >= 11 and verified),
+                "embedder": embedder.name,
+                "scored_at": datetime.now(timezone.utc).isoformat(),
                 "scores": scores,
             }
             (mdir / "scores.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
-            print(f"{p.slug}: {passed}/{len(scores)} pass → matrix "
-                  f"{'PASS' if summary['matrix_pass'] else 'FAIL'}")
+            print(f"{p.slug}: {passed}/{len(scores)} pass via {embedder.name} → matrix "
+                  f"{'PASS' if summary['matrix_pass'] else 'FAIL/NOT CERTIFIED'}")
     return 0
 
 

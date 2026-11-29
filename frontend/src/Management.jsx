@@ -676,6 +676,8 @@ function Identity({ personas, notify, onNavigate }) {
             <tr>
               <th>Persona</th>
               <th>Kit Version</th>
+              <th>Canonical refs</th>
+              <th>Identity matrix</th>
               <th>Status</th>
               <th>Actions</th>
             </tr>
@@ -688,6 +690,21 @@ function Identity({ personas, notify, onNavigate }) {
                   <span className="small muted">{kit.persona_slug}</span>
                 </td>
                 <td>v{kit.version}</td>
+                <td>
+                  {(kit.canonical_refs?.views || []).length > 0
+                    ? <span className="small">{kit.canonical_refs.views.length} sheets</span>
+                    : <span className="small muted">none — images will be unscored</span>}
+                </td>
+                <td>
+                  {kit.matrix?.status === "ok"
+                    ? <>
+                        <span className={`tag ${kit.matrix.matrix_pass ? "green" : "blue"}`}>
+                          {kit.matrix.passed}/{kit.matrix.shots} {kit.matrix.matrix_pass ? "certified" : "uncertified"}
+                        </span>
+                        <div className="small muted">{kit.matrix.embedder}{kit.matrix.missing_files?.length ? ` · ${kit.matrix.missing_files.length} shots missing` : ""}</div>
+                      </>
+                    : <span className="small muted">no scores on disk</span>}
+                </td>
                 <td>
                   <span className={`tag ${kit.status === "active" ? "green" : "blue"}`}>{kit.status}</span>
                 </td>

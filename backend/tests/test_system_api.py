@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from sqlmodel import Session, SQLModel, create_engine, select
 
 from app.api import core
-from app.audit import append_audit
+from app.audit import append_audit, verify_chain
 from app.config import get_settings
 from app.main import app
 from app.models import AuditLog
@@ -138,3 +138,40 @@ def test_restore_rejects_unsafe_names(db_init, monkeypatch, tmp_path):
         assert traversal.status_code == 400
         missing = client.post("/api/system/restore", json={"name": "backup-nope", "confirm": True, "force": True})
         assert missing.status_code == 404
+
+
+def test_restore_retries_windows_sharing_lock_and_verifies_chain(db_init, monkeypatch, tmp_path):
+    """WinError 5 on the first replace must not make a valid restore fail."""
+    _, _, db_path, _ = _scratch(monkeypatch, tmp_path)
+    with TestClient(app) as client:
+        backup = client.post("/api/system/backup", json={"reason": "windows lock test"})
+        assert backup.status_code == 200, backup.text
+        name, backup_hash = backup.json()["name"], backup.json()["db_sha256"]
+        # Make the live DB newer so force=True is required.
+        with Session(core.get_engine()) as s:
+            append_audit(s, actor="user", action="persona.update",
+                         subject_type="system", subject_id="later")
+            s.commit()
+        core._checkpoint_db()
+
+        original_replace = core.os.replace
+        attempts = {"locked": 0}
+
+        def flaky_replace(src, dst):
+            if Path(dst) == db_path and attempts["locked"] == 0:
+                attempts["locked"] += 1
+                locked = OSError(5, "Access is denied")
+                locked.winerror = 5
+                raise locked
+            return original_replace(src, dst)
+
+        monkeypatch.setattr(core.os, "replace", flaky_replace)
+        result = client.post("/api/system/restore",
+                             json={"name": name, "confirm": True, "force": True})
+        assert result.status_code == 200, result.text
+        assert attempts["locked"] == 1
+        assert result.json()["db_sha256"] == backup_hash == _sha(db_path)
+        with Session(core.get_engine()) as s:
+            ok, count, problem = verify_chain(s)
+        assert ok is True, problem
+        assert count == 1  # the backup snapshot's audit chain, restored verbatim

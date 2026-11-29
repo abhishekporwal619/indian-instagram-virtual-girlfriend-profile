@@ -7,6 +7,8 @@ Project: `indian-instagram-virtual-girlfriend-profile`
 
 The studio runs **multiple openly-labeled AI character personas** — fictional, adult (23–30), non-explicit Indian women, each tied to a user-owned Instagram Business/Creator account. "Openly labeled" is the project's operating license: every surface (bio, post, story, reply) makes clear the personas are AI-generated fictional characters. Anything that weakens that disclosure is out of scope and rejected, not re-scoped.
 
+**H4 scope clause (companion boundary).** The studio ships no chat companion, persistent user memory, voice or proactive messaging (evidence: `docs/COMPANION_POLICY.md`; route inventory has no chat endpoint). Any future companion surface needs a written owner decision (C1/C4), an amendment to this document, and its own approval-gate tests before code lands. Referring to the product as a "girlfriend/companion app" in docs or UI is not permitted while this clause stands — describe it as a content-operations studio.
+
 ## 1. Hard constraints (H1–H7)
 
 ### H1 — Local inference only

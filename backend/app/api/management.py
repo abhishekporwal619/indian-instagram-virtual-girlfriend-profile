@@ -36,6 +36,7 @@ from ..schemas import (ActivityItem, ConnectionListOut, GuidanceItem, PersonaDet
 from ..services import credentials as cred_svc
 from ..services.activity import activity as activity_feed
 from ..services.coach import guidance
+from ..services.identity_refs import read_matrix_summary
 
 router = APIRouter(prefix="/api", tags=["management"])
 
@@ -499,6 +500,7 @@ def list_identity_kits():
                 canonical_refs=kit.canonical_refs,
                 status=kit.status,
                 created_at=kit.created_at,
+                matrix=read_matrix_summary(persona.slug),
             ))
         return out
 
