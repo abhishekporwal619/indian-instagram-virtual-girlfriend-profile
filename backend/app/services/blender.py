@@ -257,6 +257,8 @@ def render_scene_job(scene: str, persona_slug: str, prompt: str | None = None,
             c2pa_path=c2pa_rel,
             detail={
                 "source": "blender",
+                "staging_only": True,
+                "persona_media": False,
                 "scene": stem,
                 "raw_render": rel_image,
                 "gate_passed": gate_passed,

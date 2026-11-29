@@ -20,6 +20,7 @@ from sqlmodel import Session, select
 from ..audit import verify_chain
 from ..config import get_settings
 from ..models import ContentItem, Persona
+from .approval import is_staging
 
 
 class ExportError(Exception):
@@ -94,6 +95,9 @@ def build_bundle(session: Session, item_ids: list[str], *, root: Path,
             continue
         if item.status != "approved":
             skipped.append({"id": cid, "reason": f"not_approved ({item.status})"})
+            continue
+        if is_staging(item):
+            skipped.append({"id": cid, "reason": "blender_staging_only"})
             continue
         asset = resolve_asset(item.payload_path, root)
         if asset is None:

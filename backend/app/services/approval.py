@@ -6,6 +6,7 @@ There is deliberately **no auto-approve code path** anywhere in the codebase.
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 
 from sqlmodel import Session, desc, select
@@ -75,6 +76,17 @@ def _latest_pending(session: Session, content_item_id: str) -> ApprovalQueue | N
     ).first()
 
 
+def is_staging(item: ContentItem) -> bool:
+    """True for Blender scene-composition renders (R10): staging, never persona media."""
+    detail = item.detail
+    if isinstance(detail, str):
+        try:
+            detail = json.loads(detail)
+        except (TypeError, ValueError):
+            return False
+    return bool(isinstance(detail, dict) and detail.get("staging_only"))
+
+
 def decide(session: Session, content_item_id: str, decision: str, *,
            note: str = "", actor: str = "user", batch_id: str | None = None) -> ContentItem:
     if actor != "user":
@@ -85,6 +97,11 @@ def decide(session: Session, content_item_id: str, decision: str, *,
     item = session.get(ContentItem, content_item_id)
     if not item:
         raise ApprovalError(f"unknown content item {content_item_id!r}")
+    if decision == "approve" and is_staging(item):
+        raise ApprovalError(
+            "Blender renders are staging-only (R10); they cannot be approved as persona media. "
+            "Use an image-generation draft instead."
+        )
     if item.status not in {"draft", "approved"}:
         raise ApprovalError(f"content item is {item.status!r}; only draft/approved can be decided")
     if decision == "approve" and not item.disclosure:
@@ -162,6 +179,8 @@ def assert_publishable(
     item = session.get(ContentItem, content_item_id)
     if not item:
         raise ApprovalError(f"unknown content item {content_item_id!r}")
+    if is_staging(item):
+        raise ApprovalError("Blender renders are staging-only (R10) and cannot be published")
     if not guardrails.require_approval():
         if item.status not in {"draft", "approved"}:
             raise ApprovalError(f"content item status is {item.status!r}, not publishable")

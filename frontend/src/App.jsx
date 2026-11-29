@@ -763,7 +763,8 @@ export default function App() {
                 {content.map((c) => (
                   <tr key={c.id}>
                     <td><span className="tag">{c.kind}</span></td>
-                    <td><span className={`tag ${c.status === "published" ? "green" : c.status === "rejected" ? "red" : ""}`}>{c.status}</span></td>
+                    <td><span className={`tag ${c.status === "published" ? "green" : c.status === "rejected" ? "red" : ""}`}>{c.status}</span>
+                      {c.detail?.staging_only && <span className="tag" title="Blender scene render: staging only, not persona media (R10)">staging only</span>}</td>
                     <td className="small">{c.caption || <span className="muted">(image)</span>}</td>
                     <td><Score value={c.consistency_score} threshold={scoreThreshold} /></td>
                     <td className="mono">{c.published_as || "—"}</td>
