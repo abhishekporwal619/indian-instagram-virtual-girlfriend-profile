@@ -324,7 +324,8 @@ the MVP; queue images.
 
 ## 13. Status snapshot (2026-11-29, after Phase 0)
 
-Phase 0 is closed: `verify_all.sh` 6/6 PASS, 205 backend tests, live probes matching the docs.
+Phase 0 is closed: `verify_all.sh` 6/6 PASS, 216 backend tests (8 frontend), live probes matching
+the docs.
 Risks R1, R2, R8, R9, R11, R4 and R6 are closed; R3 reporting closed, arming open; R5 still
 blocked on C3. The engine state below was updated the same day this snapshot was extended.
 
