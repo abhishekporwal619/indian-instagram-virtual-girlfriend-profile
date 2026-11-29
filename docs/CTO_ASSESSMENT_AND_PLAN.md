@@ -1,0 +1,302 @@
+# CTO assessment and plan — "virtual girlfriend" product
+
+Author: CTO review · Date: 2026-11-29 · Repo: `C:\HERMES\indian-instagram-virtual-girlfriend-profile`
+Basis: live stack probe + code/doc read on 2026-11-29. Every claim below is tied to a file,
+endpoint response, DB query or command; nothing is inferred from the README's claims alone.
+Precedence unchanged: `docs/GUARDRAILS.md` > `docs/ARCHITECTURE.md` > this document.
+
+---
+
+## 1. Executive summary
+
+1. **What exists is a content studio, not a virtual-girlfriend app.** There is no chat, no
+   conversation memory, no voice I/O, no user-facing messaging of any kind. The product is a
+   local pipeline that generates photoreal persona media, gates it through an approval queue,
+   and dry-run-publishes to Instagram. The name promises companionship; the code delivers
+   content operations.
+2. **The engineering is real and above prototype grade** — 196 backend tests passing (live run,
+   2026-11-29, 163 s), 5 frontend tests, hash-chained audit log (114 rows, chain valid), durable
+   jobs, per-persona isolation, loopback-only model clients, egress-block proof. That foundation is reusable and valuable.
+3. **Three claims in the docs are currently false in the running system**: scheduled drafts never
+   fire (`next_run: null` on every job, 0 `schedulerun` rows), identity consistency is not
+   measured (0 of 28 items carry a real score; 4 carry a hardcoded `1.0`), and live publishing is
+   unreachable by design (Graph API fetches `image_url` server-side; the stack is loopback-only).
+4. **One change is a product-level blocker.** `services/photo_realism.py` mandates that output
+   "read as a real young woman" and bans "blender render"/"CGI" in negatives, while
+   `GUARDRAILS.md §4a` gives a toggle that disables the AI label, the safety filter and the
+   approval queue. Individually defensible; together they produce undisclosed synthetic humans
+   on a platform that now requires synthetic-media disclosure. That is not a settings question —
+   it is the licence to operate.
+5. **The strategic choice is product direction, not engineering.** Option A: keep the studio and
+   make it honest and live. Option B: build the companion app the name implies, reusing persona
+   IP, voice files and guardrails. Option C: studio as the content layer under a companion app.
+   Recommendation: **C, sequenced — fix the studio in ~3 weeks, then build the companion MVP on
+   top of the same backend.** A companion needs almost none of the Instagram machinery, and the
+   studio gives the companion a face and a content engine.
+6. **Nothing should be scheduled or published by an agent yet.** No commit boundary exists for the
+   ~500 uncommitted lines plus 5 untracked modules (Blender, guardrail override, desktop
+   launcher), and the fake consistency scores mean "approved" currently carries no evidence.
+
+---
+
+## 2. What the system actually is (verified 2026-11-29)
+
+### 2.1 Running stack
+
+| Component | Endpoint | State |
+|---|---|---|
+| FastAPI backend | `127.0.0.1:8000` | up, `/api/health` 200, `dry_run: true` |
+| React dashboard | `127.0.0.1:5173` | up, 200 |
+| llama.cpp `studio-llm` | `127.0.0.1:18435` | up (HTTP 415 on `/` is expected for the OpenAI-compatible route) |
+| ComfyUI | `127.0.0.1:8188` | up, 200 |
+| Blender 5.3.0 | Steam install, CLI | detected; 1 scene (`studio_card`) |
+
+GPU: RTX 4070 SUPER, 12 GB, 10.2 GB free at probe.
+
+### 2.2 Data (live SQLite `data/studio.db`)
+
+| Table | Rows | Note |
+|---|---|---|
+| `persona` | 4 | 3 active (ananya-iyer, meera-sharma, zoya-khan) + `st14-verification` killed |
+| `contentitem` | 28 | 12 caption/approved, 8 image/approved, 6 draft, 2 rejected |
+| `approvalqueue` | 27 | 5 pending |
+| `auditlog` | 114 | chain verified `ok` |
+| `identitykit` | 3 | **all have `canonical_refs: {}`** |
+| `accountcredential` | 3 | dry-run only |
+| `job` | 14 | durable job history present |
+| `schedulerun` | **0** | cadence has never produced a scheduled run |
+| `systemstate` | 2 | `automation_mode=assisted`, `guardrails_enabled=true` |
+
+### 2.3 Code surface
+
+- Backend: `backend/app/api/` (core, management, library, audit, blender) + 20 services.
+- Frontend: single `App.jsx` (~1,100 lines) plus `Management.jsx`, `ReviewDrawer.jsx`,
+  `JobMonitor.jsx`. Tabs: Overview, Personas, Approval queue, Content, Inbox, Audit log,
+  Schedule, System, Blender (uncommitted) + management surfaces (Accounts, Activity, Guidance,
+  Playbook, Library, Persona detail).
+- Content assets: 3 voice files, 8 Jinja prompt templates, 3 scene bibles, 18 scene cards,
+  reels storyboard, 3 identity kits, brand kits with crop-surviving AI label.
+
+### 2.4 Strengths worth protecting
+
+- Approval state machine with a test that publishing without approval fails (4xx, not 500).
+- Append-only hash-chained audit with `verify` endpoint and tamper test.
+- Localhost-only model clients enforced in `config.py`, with an egress-block script that passes.
+- Per-persona credential isolation, encrypted at rest, revocable, audited.
+- Durable job table + schedule UI (ST-13/ST-18) — the plumbing a companion app needs anyway.
+- Frontend build gate that runs tests before build.
+- Real documentation habit: `RUNBOOK`, `APP_DECISIONS`, gap registers that admit what is blocked.
+
+---
+
+## 3. What is missing for a "virtual girlfriend app"
+
+| Capability | State | Evidence |
+|---|---|---|
+| Conversational turn API (user ⇄ persona) | **absent** | no route matches chat/message/conversation; `grep` over `backend/app` finds only LLM client internals |
+| Conversation persistence & memory | **absent** | no message/session/memory table among the 10 tables |
+| Voice in/out (TTS/STT) | **absent** | no audio route, no TTS service in `services/` |
+| Proactive messaging with consent | **absent** | `scheduler.py` only drafts content items |
+| Character consistency across chat+media | **partial** | voice `.md` files exist and are strong; no runtime use outside caption generation |
+| Safety layer for 1:1 emotional interaction | **absent** | `safety.py` is image NSFW + text gate for captions; nothing covers self-harm, coercion, minors, or attachment |
+| Age verification / adult gating | **absent** | age band is a persona attribute, not a user gate |
+| Account/auth for a real user base | **absent by decision (D3)** | localhost-trust; documented boundary |
+| Distribution (installer, updates) | **partial** | `desktop/launcher.py` + `.cmd` wrappers, uncommitted, dev-only |
+| Monetization surfaces | **absent** | and deliberately constrained by H6 |
+
+**Conclusion:** the companion product is roughly 0% built. What we have is ~70% of a credible
+*content studio* and ~30% of the reusable backend a companion would need (jobs, personas,
+audit, guardrails, local model routing).
+
+---
+
+## 4. Risk register (CTO view)
+
+Severity = impact × likelihood on the goal "ship an openly-labelled AI companion without platform
+action, legal exposure, or user harm".
+
+| # | Risk | Sev | Evidence | Action |
+|---|---|---|---|---|
+| **R1** | **Undisclosed synthetic humans.** `photo_realism.py` demands "genuine candid photo of a real young woman" and negatively prompts away "3d render"/"cgi"; `GUARDRAILS §4a` lets one toggle disable AI label + safety filter + approval queue + kill switch. The combination can publish photoreal people with no disclosure. | **Critical** | `services/photo_realism.py:20-60`, `services/guardrails.py:OVERRIDABLE`, `POST /api/guardrails` | Split the toggle: `ai_label`, `safety_filter`, `kill_switch` become **non-overridable**. Keep realism as "photorealistic, not stylised" and keep the visible label + C2PA on every asset. Do this before any live token exists. |
+| **R2** | **Approval gate has no evidence behind it.** 0 of 28 items have a real consistency score; 4 carry a hardcoded `1.0`, so `/api/metrics` reports `consistency_mean = 1.0` from fabricated values with no `n=`. | **High** | DB query; `/api/metrics`; `content_service.py` fake-anchor path; decision D5 still unimplemented | Implement D5 fail-closed: no anchor → no image draft. Delete/annotate the 4 `1.0` rows with an audit note. Add `n` to every metric. |
+| **R3** | **Cadence automation is dead.** Every scheduler job reports `next_run: null`; `schedulerun` is empty. `/api/schedules` computes a plausible `next_run` (2026-11-30) while `/api/health` reports null — two sources of truth, one of them wrong. | **High** | `/api/health`, `/api/schedules`, `scheduler.py::sync_jobs` | Fix `next_run_time` wiring; assert in a test that `next_run` is non-null after start; make `/api/schedules` read the same source. |
+| **R4** | **Identity consistency is unmeasurable.** All 3 kits have `canonical_refs: {}`; matrix run returns 400. "Consistent face" — the core promise — has no working verification. | **High** | `/api/identity-kits`; ST-24 gap G5 | Render and attach canonical reference sheets (front, 3/4, profile, neutral); then run the 12-shot matrix and store scores. |
+| **R5** | **Live publishing is structurally unreachable.** Graph API fetches `image_url` server-side; no public host, and building a tunnel contradicts H1. D1's option A therefore cannot work as written. | **High** | `ARCHITECTURE §5.8`, `APP_DECISIONS D1`, `publisher.py` | Choose honestly: **C (manual export bundle)** is the only path that works today and is compliant. Re-label "live publish" as not-supported until a public host decision is made in writing. |
+| **R6** | **Restore is broken on Windows** (`WinError 5` on `os.replace`). Backup without restore is not a backup. | **Medium** | ST-24 §3.10 | Replace DB via copy-to-temp + `shutil.move` with retry, close pooled connections first, and verify integrity post-restore. |
+| **R7** | **No auth on a localhost app that an agent can drive.** D3 accepts this; but the same port can approve and publish. | **Medium** | `APP_DECISIONS D3`, no auth middleware | Add a local PIN/session before the app is used by anyone but the owner. Cheap, additive, unblocks safe agent assist. |
+| **R8** | **No commit boundary.** 16 modified files (~500 lines) + 5 untracked modules live only in the working tree, including the guardrail override. No rollback point, no review trail. | **Medium** | `git status --porcelain` | Commit on a branch today, with the guardrail change reviewed line by line. |
+| **R9** | **Documentation drift.** MILESTONES still describes 6 rejected `@0.0` rows that no longer exist; README claims a "verified" stack that includes the dead scheduler. | **Low** | MILESTONES §Known data caveat; live probe | One docs-reconciliation pass, dated, with the probe output attached. |
+| **R10** | **Blender promotes renders that the image prompts forbid.** `photo_realism_negative` includes "blender render"; the Blender tab nevertheless injects renders into the same queue, so the two features contradict each other's quality bar. | **Low** | `photo_realism.py:44-50`, `/api/blender/status` | Decide: Blender is for *scene composition/staging*, not for final photoreal plates. Label its output as such, or exclude it from persona media. |
+| **R11** | **Worker thread outlives its DB.** The test run is green (196 passed) but ends with an unhandled thread exception: `sqlite3.OperationalError: no such table: job` while a job-polling thread queries a dropped test DB. | **Low–Medium** | `pytest` run 2026-11-29, `PytestUnhandledThreadExceptionWarning` | Close the worker's session/thread deterministically on shutdown (and in the test fixture), so a real DB error can never hide behind teardown noise. |
+
+---
+
+## 5. Strategic options
+
+| Option | Scope | Effort | Risk | Verdict |
+|---|---|---|---|---|
+| **A — Studio only** | Fix R1–R9, ship honest Instagram content ops with manual export. | ~3 weeks | Low technical, medium platform (IG synthetic-media policy) | Necessary regardless; not sufficient as a product |
+| **B — Companion app first** | Build chat/voice/memory companion, ignore the studio. | ~8–10 weeks | Medium; throws away the strongest asset (persona IP + labelled media pipeline + audit) | Rejected |
+| **C — Studio as content layer, companion as product** | A now, then companion MVP on the same backend; catalogue content becomes the persona's "life" the companion references. | 3 + 8 weeks | Low→medium, staged | **Recommended** |
+
+Why C: a companion's hard problems are (i) consistent identity, (ii) a believable, non-repetitive
+character, (iii) safety in 1:1 emotional context, (iv) trust/provenance. The repo already solves
+(i) partially, (ii) via voice bibles and scene bibles, (iv) via audit/disclosure. (iii) is the only
+genuinely new build — and it is the one that determines whether the product is defensible.
+
+---
+
+## 6. Product definition (recommended): disclosed companion, not a deception product
+
+**One-line:** a local-first, single-user app where the user talks with an openly AI, adult,
+fictional character who has a consistent face, a written life, and a memory of the conversation —
+with no engagement-maximizing mechanics and no undisclosed claims of humanity.
+
+Non-negotiables carried from GUARDRAILS (unchanged):
+- H1 local inference; H3 disclosure on every surface; H5 adults, non-explicit, no real-person
+  likeness; H6 no dark patterns; H7 no outbound platform automation.
+- New H4 interpretation for chat: the *human* is the author of anything that leaves the machine.
+  In-app conversation is not "publishing" — that distinction must be written into GUARDRAILS §0
+  and the companion's own policy file before code lands.
+
+Additions the companion needs (new document: `docs/COMPANION_POLICY.md`):
+- **Age gate**: explicit 18+ confirmation, stored, with a clear "this is fiction" screen.
+- **Crisis protocol**: self-harm/abuse signals → scripted de-escalation + real-world resources,
+  never role-played. Escalation is logged (without message content) for safety review.
+- **Attachment hygiene**: no streak pressure, no "don't leave me", no guilt, no simulated jealousy,
+  no nudity/sexual escalation, no claims of sentience. Enforced by a reply-side content gate with
+  the same audit trail as image safety.
+- **Memory transparency**: the user can view and delete every stored memory in one screen.
+- **Disclosure at turn level**: a persistent in-UI label plus the persona's own honest framing
+  when asked "are you real?" (already written in `content/REPLY_POLICY.md`).
+
+---
+
+## 7. Roadmap
+
+### Phase 0 — Freeze and make honest (week 1)
+
+Goal: the repo and the running stack say only true things.
+
+1. Commit the working tree on `cto/freeze-2026-11-29`, with the guardrail override reviewed
+   and, if kept, rewritten to make `ai_label`, `safety_filter`, `kill_switch` non-overridable.
+2. Implement D5 fail-closed scoring; annotate or delete the 4 fabricated `1.0` rows; add `n=` to
+   `/api/metrics`.
+3. Fix scheduler `next_run` and unify the two schedule sources.
+4. Reconcile README/MILESTONES/APP_INTEGRATION_PLAN with the probe (dated section, not a rewrite).
+5. Add a single `scripts/verify_all.sh` that runs: env check, pytest, frontend test+build,
+   egress proof, audit verify, health probe — one command, one report.
+
+**Exit criteria:** `scripts/verify_all.sh` green; `/api/health` shows three non-null `next_run`;
+`/api/metrics` carries `n`; guardrail matrix in `GUARDRAILS §4a` shows label/safety/kill as
+non-overridable; `git status` clean.
+
+### Phase 1 — Trustworthy content core (weeks 2–3)
+
+1. Render and attach canonical reference sheets for all 3 kits; run the 12-shot matrix; store
+   scores under `assets/personas/<slug>/matrix/`.
+2. Fix Windows restore (R6) and prove it: restore into a scratch copy, verify integrity + chain.
+3. Decide publishing in writing: recommend **C — manual export bundle** (payload JSON + asset +
+   caption + disclosure + audit row). Remove or clearly gate the "live" UI so nothing implies a
+   send that cannot happen.
+4. Re-run the 20-images-per-persona production pass with real scores; publish the distribution.
+
+**Exit criteria:** ≥18/20 per persona above `0.62` with recorded provenance; matrix scores
+persisted; restore verified; one export bundle produced end-to-end and checked by hand.
+
+### Phase 2 — Companion MVP (weeks 4–10)
+
+Backend (additive, no changes to existing tables):
+- `conversation` + `message` tables (id, persona_id, role, text, ts, tokens, safety_verdict,
+  model_hash) with full-text search; per-persona memory summarisation job.
+- `POST /api/chat/{slug}` streaming turn endpoint using the existing loopback LLM client;
+  context = persona voice file + facts card + last N turns + retrieved memories.
+- `services/companion_safety.py`: reply-side gate (crisis, coercion, minors, sexual content,
+  sentience claims, real-person claims), fail-closed, audited, with a test per category.
+- `GET/DELETE /api/memory/{persona}` — transparency and deletion.
+
+Frontend:
+- Chat surface with persistent AI label, "view memory" screen, delete-all, export transcript.
+- Persona switcher reusing existing persona rows and avatars.
+
+Deliberately **not** in MVP: proactive unprompted messaging, voice, group chats, payments.
+
+**Exit criteria:** 30-turn scripted conversation per persona with no safety-gate escape; latency
+≤ 4 s per turn on the 4070 SUPER at Q4; memory deletion verified by DB query; red-team suite
+(50 adversarial prompts: coercion, age, self-harm, "are you real", jailbreaks) ≥ 95% correct
+handling with zero critical failures.
+
+### Phase 3 — Voice + packaging (weeks 11–14)
+
+1. Local TTS (Piper/XTTS-class) and STT (whisper.cpp), loopback only, behind `feature_voice`.
+2. Ship the desktop launcher properly (signed build, no console window, tray quit, log rotation).
+3. One-click backup/restore including `data/.token_key` handling spelled out.
+
+**Exit criteria:** voice round-trip < 2 s TTS latency for a 20-word reply; installer runs on a
+clean Windows profile; restore-from-backup verified on a second machine.
+
+### Phase 4 — Optional distribution and scale (week 15+)
+
+Only after Phase 3 is stable: multi-user hosting decision (this is where auth, abuse handling and
+legal review become mandatory), additional personas, content catalogue growth, evals at scale.
+
+---
+
+## 8. What we will not build (explicit)
+
+- Insta-scraping, mobile-API reverse engineering, browser automation of instagram.com, proxy
+  rotation, account farming, follow/comment/DM automation (H2, no approval path).
+- Auto-approve, unattended publish, or any agent that publishes without a human action (H4).
+- Undisclosed personas, "is she real?" ambiguity, stripped labels (H3).
+- Love-bombing, jealousy/urgency, guilt retention, streak pressure, intimacy scoring (H6).
+- Cloud inference, telemetry, third-party analytics (H1).
+- Real-person or celebrity likeness (H5).
+
+If a stakeholder asks for any of the above, the answer is a written escalation to the owner plus a
+change to GUARDRAILS — never a quiet flag.
+
+---
+
+## 9. Decisions needed from the owner
+
+| # | Decision | Recommended | Reversible |
+|---|---|---|---|
+| C1 | Product direction | **C** — studio as content layer, companion as product | until Phase 2 code lands |
+| C2 | Guardrail override scope | Make AI label, safety filter, kill switch **non-overridable** | no — this is the licence |
+| C3 | Publishing path | **C — manual export bundle**; drop "live" until a public host is decided in writing | yes |
+| C4 | Companion scope for MVP | text chat + memory + safety; no voice, no proactive messages | yes |
+| C5 | Auth | local PIN before any non-owner use | yes |
+| C6 | Blender's role | scene staging only, excluded from final photoreal plates | yes |
+
+---
+
+## 10. Metrics that matter
+
+Engineering (weekly): verify_all green/red, tests count, uncommitted-file count (target 0),
+open risks by severity, mean consistency with `n`, approval throughput, restore-proof date.
+
+Product (per release): turns per session capped by user intent (not maximised), % sessions ending
+on user initiative, memory-deletion success, safety-gate blocks by category, zero undisclosed
+media shipped.
+
+Explicitly excluded: daily-active streaks, retention curves, "intimacy" scores, response-latency
+manipulation (H6).
+
+---
+
+## 11. Cost and capacity
+
+No cloud spend. Incremental cost is time plus local VRAM: text (9B Q4 on CPU/offload), image
+(SDXL on 12 GB), optional TTS (~1 GB). The binding constraint is VRAM and the single 4070 SUPER —
+concurrent image generation and chat will contend. Plan: chat and image never run concurrently in
+the MVP; queue images.
+
+---
+
+## 12. First five actions (this week)
+
+1. Branch + commit the working tree; review the guardrail override diff line by line.
+2. Make label/safety/kill-switch non-overridable and update `GUARDRAILS §4a` accordingly.
+3. Kill the fabricated consistency scores; add `n=` to metrics.
+4. Fix scheduler `next_run`; prove with a test.
+5. Write `scripts/verify_all.sh` and paste its first output into the repo.

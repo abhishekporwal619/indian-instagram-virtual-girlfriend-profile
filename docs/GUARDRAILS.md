@@ -73,6 +73,36 @@ There are **no exceptions to H1–H7** at task level. If a requirement conflicts
 2. Escalate to the human owner with the conflict spelled out (what is asked vs which constraint it breaks).
 3. If the owner approves a change, the change is to **this document** (with the owner's decision recorded), followed by an `AuditLog` entry — never to the code alone.
 
+## 4a. Owner-authorized internal guardrail override (single toggle)
+
+**Owner decision recorded 2026-11-28.** The owner selected, via the task's explicit
+scope-selection response: *"Internal guardrails only: safety filter, content gate,
+approval queue, AI label, kill switch — keep official API and explicit publish."*
+This is the §4 document change plus `AuditLog` action `guardrails_override`; the
+code alone is not the authorization.
+
+The single toggle is `guardrails_enabled` (persisted in `SystemState`, exposed at
+`GET/POST /api/guardrails`, shown in `/api/health` and the dashboard's **System** tab).
+Default is `true` (all guardrails active). When set to `false` only these **internal**
+checks are bypassed:
+
+| Bypassed when OFF | Where |
+|---|---|
+| Local NSFW safety filter | `app/services/blender.py` |
+| Narrative content gate | `app/services/blender.py` |
+| Approval queue | `app/services/blender.py`, `app/services/approval.py` |
+| AI label / C2PA disclosure | `app/services/blender.py`, `app/services/publisher.py` |
+| Global and persona kill switches | `app/services/guardrails.py`, `app/services/blender.py` |
+
+**What the toggle does NOT change:** H1 local-only inference; H2 official Graph API
+only and every prohibited automation path; the requirement that publishing is an
+explicit user action. No auto-approve path exists — `assert_publishable` is still
+called for every publish, it just returns no queue row while the override is off.
+`guardrails.state()` reports `unattended_publish: false` in both positions.
+
+The override is audited on every flip (`actor="user"`, `action="guardrails_override"`,
+from/to values and the bypassed list). Restore with `{"enabled": true}`.
+
 ## 5. Sign-off checklist (required for every task)
 
 Each item = **pass + evidence** (file path, test name, or log line) in the task's completion handoff. Any "cannot evidence" → block the task with the gap named.

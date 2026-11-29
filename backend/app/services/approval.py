@@ -12,6 +12,7 @@ from sqlmodel import Session, desc, select
 
 from ..audit import append_audit
 from ..models import APPROVAL_STATUS, CONTENT_STATUS, ApprovalQueue, ContentItem, Persona
+from . import guardrails
 
 
 class ApprovalError(RuntimeError):
@@ -146,11 +147,21 @@ def batch_decide(session: Session, content_item_ids: list[str], decision: str, *
     return results
 
 
-def assert_publishable(session: Session, content_item_id: str) -> tuple[ContentItem, ApprovalQueue]:
-    """The single choke point that enforces 'no published without approved'."""
+def assert_publishable(
+        session: Session, content_item_id: str) -> tuple[ContentItem, ApprovalQueue | None]:
+    """The single choke point that enforces 'no published without approved'.
+
+    With the owner-authorized override off (docs/GUARDRAILS.md §4a) the approval
+    queue and disclosure checks are skipped, but this function is still called by
+    an explicit publish action — there is no automatic publish path.
+    """
     item = session.get(ContentItem, content_item_id)
     if not item:
         raise ApprovalError(f"unknown content item {content_item_id!r}")
+    if not guardrails.require_approval():
+        if item.status not in {"draft", "approved"}:
+            raise ApprovalError(f"content item status is {item.status!r}, not publishable")
+        return item, None
     if item.status != "approved":
         raise ApprovalError(f"content item status is {item.status!r}, not 'approved'")
     if not item.disclosure:

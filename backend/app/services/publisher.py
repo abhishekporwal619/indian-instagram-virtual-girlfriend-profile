@@ -21,6 +21,7 @@ from ..audit import append_audit
 from ..config import get_settings
 from ..models import AccountCredential, ContentItem, Persona
 from ..netguard import EgressBlocked, sync_client
+from . import guardrails
 from .approval import ApprovalError, assert_publishable
 from .credentials import get_token
 
@@ -76,7 +77,8 @@ def build_graph_payload(item: ContentItem, persona: Persona) -> dict:
     is ever re-enabled with a public URL.
     """
     caption = item.caption or ""
-    if persona.disclosure_line and persona.disclosure_line not in caption:
+    if (guardrails.require_label() and persona.disclosure_line
+            and persona.disclosure_line not in caption):
         caption = f"{caption}\n\n{persona.disclosure_line}".strip()
     # Local asset path; never file:// as Graph API requires publicly reachable URLs.
     # Under current architecture this remains http:// for local inspection.

@@ -15,6 +15,17 @@ Local-first studio for drafting, reviewing, and scheduling AI-generated Instagra
 | Web fallback live publish | blocked | mocked Graph API in local stack; no real send |
 | Backup / restore | backup ok, restore blocked on Windows | see `docs/RUNBOOK.md` §8 |
 
+## Desktop app
+
+Double-click **`AI Instagram Studio.lnk`** on the Windows Desktop (or `desktop/AI Instagram Studio.cmd` in the repo). It starts the local stack if needed and opens the existing UI in a dedicated Edge/Chrome app window. Use `desktop/Stop AI Instagram Studio.cmd` to stop the services. Details: `desktop/README.md`.
+
+In the app's **Schedule** tab, choose:
+
+- **Manual** — nothing runs on a timer; you trigger every draft pass.
+- **Assisted** — drafts are generated on each persona's configured cadence.
+
+Both modes require your explicit approval before publishing. There is no unattended-publish mode, and the desktop window does not automate instagram.com.
+
 ## Quick start
 
 This host has **no `make`**. Use the direct script commands:
@@ -41,8 +52,8 @@ Manual service commands and prerequisites are in `docs/RUNBOOK.md`.
 ## Tests and build gates
 
 ```bash
-./.venv/Scripts/python.exe -m pytest backend/tests -q   # 180 passed
-cd frontend && npm test                                 # 5 Vitest smoke tests
+./.venv/Scripts/python.exe -m pytest backend/tests -q   # 184 passed
+cd frontend && npm test                                 # 6 Vitest smoke tests
 cd frontend && npm run build                            # prebuild runs npm test, then Vite build
 ```
 
@@ -75,6 +86,7 @@ Full evidence, gap register, and owner walkthrough: `docs/verification/FINAL-PHA
 
 - `backend/` — FastAPI backend, services, tests
 - `frontend/` — React/Vite dashboard, Vitest smoke tests
+- `desktop/` — Windows launcher, stop script, and usage notes
 - `scripts/` — start/stop/status, seed, egress guard, dry-run-all, model helpers
 - `data/` — SQLite DB, token/key files, timestamped backups
 - `content/` — generated drafts, captions, media, and `samples/dry_run_all.json`

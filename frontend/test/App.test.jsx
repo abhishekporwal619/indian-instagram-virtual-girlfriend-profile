@@ -22,6 +22,8 @@ vi.mock('../src/api.js', () => ({
     content: vi.fn(async () => []),
     metrics: vi.fn(async () => [{ metric: 'drafts', value: 12 }]),
     schedules: vi.fn(async () => []),
+    automationMode: vi.fn(async () => ({ mode: 'assisted', options: ['manual', 'assisted'], scheduled_drafts_enabled: true, approval_required: true, unattended_publish: false })),
+    setAutomationMode: vi.fn(async () => ({ ok: true, mode: 'manual' })),
   },
 }));
 
@@ -60,5 +62,14 @@ describe('App dashboard smoke tests', () => {
     expect(overview).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('button', { name: /Color theme: day\. Change theme/ }))
       .toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('lets the operator switch between manual and assisted mode without auto-publishing', async () => {
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: /Schedule/ }));
+    expect(await screen.findByText('Operating mode')).toBeInTheDocument();
+    expect(screen.getByText(/no unattended-publish mode/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Manual' }));
+    await waitFor(() => expect(api.setAutomationMode).toHaveBeenCalledWith('manual'));
   });
 });

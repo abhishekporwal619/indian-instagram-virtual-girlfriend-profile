@@ -17,7 +17,9 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.interval import IntervalTrigger
 from sqlmodel import Session, select
 
+from ..audit import append_audit
 from ..config import get_settings
+from ..db import read_automation_mode
 from ..models import Job, Persona, ScheduleRun
 from .content_service import ContentService, KilledError, PipelineError, _engine
 
@@ -79,7 +81,27 @@ class SchedulerService:
             pass
 
     def _run_job(self, slug: str, trigger: str = "cron") -> None:
-        """Run a draft job and persist both a durable Job and a ScheduleRun row."""
+        """Run a draft job and persist both a durable Job and a ScheduleRun row.
+
+        ``trigger == 'cron'`` is gated by the operator-selected mode. ``manual`` mode
+        suppresses unattended draft generation; the operator can still use
+        ``/schedule/run`` (trigger ``manual``). Neither mode ever publishes without
+        an explicit approval (GUARDRAILS H4).
+        """
+        if trigger == "cron" and read_automation_mode() == "manual":
+            log.info("automation mode is manual; skipping scheduled drafts for %s", slug)
+            with Session(_engine()) as session:
+                append_audit(
+                    session,
+                    actor="system:scheduler",
+                    action="scheduler_skipped_mode",
+                    subject_type="persona",
+                    subject_id=slug,
+                    detail={"mode": "manual", "trigger": trigger},
+                )
+                session.commit()
+            return
+
         s = get_settings()
         if s.global_kill_switch:
             log.warning("global kill switch ON; skipping draft job for %s", slug)

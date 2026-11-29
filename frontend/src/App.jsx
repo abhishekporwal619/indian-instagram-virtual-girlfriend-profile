@@ -5,7 +5,7 @@ import JobMonitor from "./JobMonitor.jsx";
 import ReviewDrawer from "./ReviewDrawer.jsx";
 
 const TABS = ["Overview", "Personas", "Approval queue", "Content", "Inbox", "Audit log",
-  "System", "Persona detail", "Accounts", "Activity", "Guidance", "Playbook", "Identity", "Schedule", "Library"];
+  "System", "Blender", "Persona detail", "Accounts", "Activity", "Guidance", "Playbook", "Identity", "Schedule", "Library"];
 
 function Score({ value, threshold }) {
   if (value == null) return <span className="muted small">—</span>;
@@ -51,6 +51,7 @@ export default function App() {
   });
   const [auditExporting, setAuditExporting] = useState(false);
   const [systemHealth, setSystemHealth] = useState(null);
+  const [guardrails, setGuardrails] = useState(null);  // single internal-guardrail toggle
   const [systemSettings, setSystemSettings] = useState(null);
   const [systemLogs, setSystemLogs] = useState([]);
   const [logService, setLogService] = useState("");
@@ -75,12 +76,20 @@ export default function App() {
   const [activeJobId, setActiveJobId] = useState(null);  // JobMonitor focus
   const [schedules, setSchedules] = useState([]);  // NEW: schedule configurations
   const [scheduleRuns, setScheduleRuns] = useState([]);  // NEW: run history
+  const [automationMode, setAutomationMode] = useState(null);  // manual | assisted
   const [briefPrefill, setBriefPrefill] = useState(null);  // Phase 5: library → Studio
+  const [blender, setBlender] = useState(null);  // local .blend scenes + capability
+  const [blenderScene, setBlenderScene] = useState("");
+  const [blenderPersona, setBlenderPersona] = useState("");
+  const [blenderPrompt, setBlenderPrompt] = useState("");
+  const [blenderJob, setBlenderJob] = useState(null);
+  const [blenderResult, setBlenderResult] = useState(null);
 
   const refresh = useCallback(async () => {
     try {
-      const [h, p, q, c, m, s] = await Promise.all([
+      const [h, p, q, c, m, s, mode] = await Promise.all([
         api.health(), api.personas(), api.queue(), api.content(), api.metrics(), api.schedules(),
+        api.automationMode(),
       ]);
       setHealth(h);
       setPersonas(p);
@@ -88,6 +97,7 @@ export default function App() {
       setContent(c);
       setMetrics(m);
       setSchedules(s);  // NEW: update schedule display
+      setAutomationMode(mode);
       // Keep expired rows visible but non-actionable; apply the persona filter
       // uniformly to both fresh and expired rows.
       setFilteredQueue(personaFilter === "all" ? q : q.filter((item) => item.persona_slug === personaFilter));
@@ -95,6 +105,16 @@ export default function App() {
       setToast(`backend unreachable: ${e.message}`);
     }
   }, [personaFilter]);
+
+  const changeAutomationMode = useCallback(async (mode) => {
+    try {
+      await api.setAutomationMode(mode);
+      setToast(`mode switched to ${mode}`);
+      await refresh();
+    } catch (e) {
+      setToast(`mode switch failed: ${e.message}`);
+    }
+  }, [refresh]);
 
   const updateSchedule = useCallback(async (slug, body) => {
     try {
@@ -125,6 +145,52 @@ export default function App() {
       setToast(`load runs failed: ${e.message}`);
     }
   }, []);
+
+  const loadBlender = useCallback(async () => {
+    try {
+      const s = await api.blenderStatus();
+      setBlender(s);
+      setBlenderScene((prev) => prev || s.scenes?.[0]?.name || "");
+      setBlenderPersona((prev) => prev || s.default_persona || "");
+    } catch (e) {
+      setToast(`blender status failed: ${e.message}`);
+    }
+  }, []);
+
+  const renderBlender = async () => {
+    if (!blenderScene || !blenderPersona) {
+      setToast("select a Blender scene and a persona first");
+      return;
+    }
+    try {
+      const r = await api.blenderRender({
+        scene: blenderScene,
+        persona_slug: blenderPersona,
+        prompt: blenderPrompt,
+      });
+      setBlenderJob(r.job_id);
+      setBlenderResult(null);
+      setToast(`Blender render queued (${r.job_id.slice(0, 8)})`);
+      for (let i = 0; i < 180; i += 1) {
+        const job = await api.job(r.job_id);
+        if (job.status === "done" || job.status === "error") {
+          setBlenderJob(job);
+          if (job.status === "done") {
+            setBlenderResult(job.result);
+            setToast("Blender render ready in the approval queue");
+          } else {
+            setToast(`Blender render failed: ${job.error || "unknown error"}`);
+          }
+          refresh();
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+      setToast("Blender render is still running; check Audit log");
+    } catch (e) {
+      setToast(`Blender render failed: ${e.message}`);
+    }
+  };
 
   useEffect(() => {
     refresh();
@@ -295,11 +361,13 @@ export default function App() {
     const params = {};
     if (opts.service !== undefined) params.service = opts.service === "all" ? "" : opts.service;
     if (opts.lines !== undefined) params.lines = opts.lines;
-    const [h, cfg, list, logResult] = await Promise.all([
+    const [h, cfg, list, logResult, gr] = await Promise.all([
       api.systemHealth(), api.systemSettings(), api.systemBackups(),
       api.systemLogs({ service: params.service || undefined, lines: opts.lines ?? logLines }),
+      api.guardrails(),
     ]);
     setSystemHealth(h);
+    setGuardrails(gr);
     setSystemSettings(cfg);
     setBackups(list.backups || []);
     setSystemLogs(logResult.files || []);
@@ -345,7 +413,7 @@ export default function App() {
   return (
     <>
       <header className="top">
-        <h1>AI Character Studio</h1>
+        <h1>AI Instagram Studio</h1>
         <span className={`badge ${health?.dry_run ? "ok" : "warn"}`}>
           {health?.dry_run ? "dry-run publishing" : "LIVE publishing"}
         </span>
@@ -396,6 +464,7 @@ export default function App() {
             if (t === "Audit log") loadAudit();
             if (t === "System") loadSystem();
             if (t === "Inbox") loadInbox();
+            if (t === "Blender") loadBlender();
           }}>
             {t}
             {t === "Approval queue" && queue.filter((q) => !q.expired).length > 0 && ` (${queue.filter((q) => !q.expired).length})`}
@@ -448,6 +517,81 @@ export default function App() {
               </div>
             </div>
             <JobMonitor jobId={activeJobId} onTerminal={handleJobTerminal} />
+          </>
+        )}
+
+        {tab === "Blender" && (
+          <>
+            <div className="grid cols-2">
+              <div className="card">
+                <h3>Blender scene</h3>
+                <div className="row">
+                  <label className="small">
+                    Scene
+                    <select value={blenderScene} onChange={(e) => setBlenderScene(e.target.value)}>
+                      {(blender?.scenes || []).map((s) => (
+                        <option key={s.name} value={s.name}>{s.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="small">
+                    Persona
+                    <select value={blenderPersona} onChange={(e) => setBlenderPersona(e.target.value)}>
+                      <option value="">Choose a persona…</option>
+                      {personas.map((p) => (
+                        <option key={p.slug} value={p.slug}>{p.display_name}</option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <label className="small">
+                  Render brief (optional)
+                  <input value={blenderPrompt} onChange={(e) => setBlenderPrompt(e.target.value)}
+                         placeholder="What should this card say?" />
+                </label>
+                <div className="row" style={{ marginTop: 8 }}>
+                  <button className="btn ok" disabled={!blender?.installed || !blenderScene || !blenderPersona}
+                          onClick={renderBlender}>
+                    Render draft
+                  </button>
+                  <button className="btn secondary" onClick={loadBlender}>Refresh scenes</button>
+                </div>
+                <p className="small muted">
+                  {blender?.installed
+                    ? `Blender detected: ${blender.version || "version unknown"}`
+                    : "Blender not detected. Install it locally or set STUDIO_BLENDER_BIN, then refresh."}
+                </p>
+                <p className="small muted">
+                  Rendered PNGs are labeled, safety-checked and added as drafts. Nothing publishes
+                  without your explicit approval; there is no unattended publish.
+                </p>
+              </div>
+              <div className="card">
+                <h3>Scene preview</h3>
+                {blender?.scenes?.find((s) => s.name === blenderScene)?.preview ? (
+                  <img className="thumb" style={{ width: "100%", maxWidth: 320 }}
+                       src={blender.scenes.find((s) => s.name === blenderScene).preview}
+                       alt={`${blenderScene} preview`} />
+                ) : (
+                  <p className="small muted">No preview saved for this scene yet.</p>
+                )}
+                {typeof blenderJob === "string" ? (
+                  <p className="small">Job {blenderJob.slice(0, 8)} running…</p>
+                ) : blenderJob?.status ? (
+                  <p className={`small ${blenderJob.status === "error" ? "tag red" : "tag green"}`}>
+                    Job {blenderJob.status}
+                  </p>
+                ) : null}
+                {blenderResult?.image && (
+                  <>
+                    <h4>New draft</h4>
+                    <img className="thumb" style={{ width: "100%", maxWidth: 320 }}
+                         src={assetUrl(blenderResult.image)} alt="Blender render draft" />
+                    <p className="small muted">Now pending in the approval queue.</p>
+                  </>
+                )}
+              </div>
+            </div>
           </>
         )}
 
@@ -638,7 +782,37 @@ export default function App() {
           <div className="card">
             <h3>Persona Schedule Configuration</h3>
             <p className="small muted">Configure posting cadence for each persona. Changes persist immediately.</p>
-            
+
+            <div className="card" style={{ marginTop: 12, padding: 12, border: "1px solid #e5e7eb" }}>
+              <div className="row" style={{ justifyContent: "space-between" }}>
+                <strong>Operating mode</strong>
+                <span className={`tag ${automationMode?.mode === "manual" ? "blue" : "green"}`}>
+                  {automationMode?.mode === "manual" ? "Manual" : "Assisted"}
+                </span>
+              </div>
+              <p className="small muted" style={{ marginTop: 6 }}>
+                Manual: nothing runs on a timer — you start every draft pass yourself.
+                Assisted: drafts are generated on each persona's cadence below.
+                In both modes you approve before anything is published. There is no unattended-publish mode.
+              </p>
+              <div className="row" style={{ gap: 8, marginTop: 8 }}>
+                <button
+                  className={`btn sm ${automationMode?.mode === "manual" ? "" : "secondary"}`}
+                  disabled={automationMode?.mode === "manual"}
+                  onClick={() => changeAutomationMode("manual")}
+                >
+                  Manual
+                </button>
+                <button
+                  className={`btn sm ${automationMode?.mode === "assisted" ? "" : "secondary"}`}
+                  disabled={automationMode?.mode === "assisted"}
+                  onClick={() => changeAutomationMode("assisted")}
+                >
+                  Assisted automation
+                </button>
+              </div>
+            </div>
+
             <div className="grid cols-2" style={{ marginTop: 16 }}>
               {schedules.map((s) => (
                 <div className="card" key={s.slug} style={{ border: "1px solid #e5e7eb", padding: 12 }}>
@@ -786,6 +960,40 @@ export default function App() {
                   <span className="small">GPU: {systemHealth.gpu?.name || "none"} · free {systemHealth.gpu?.free_mib ?? "n/a"} MiB</span>
                   <span className="small">ffmpeg: {systemHealth.ffmpeg?.available ? "available" : "missing"}</span>
                   <span className="small">Scheduler: {systemHealth.scheduler?.running ? "running" : "stopped"}</span>
+                  <div className="card" style={{ padding: 12, border: "1px solid #e5e7eb", width: "100%" }}>
+                    <div className="row" style={{ justifyContent: "space-between" }}>
+                      <strong>Internal guardrails</strong>
+                      <span className={`tag ${guardrails?.enabled ? "green" : "red"}`}>
+                        {guardrails?.enabled ? "ON" : "OFF"}
+                      </span>
+                    </div>
+                    <p className="small muted" style={{ marginTop: 6 }}>
+                      Single owner toggle. OFF bypasses only: safety filter, content gate, approval
+                      queue, AI label and kill switches. Official Graph API, explicit publish and
+                      no-auto-approve remain in force.
+                    </p>
+                    <button
+                      className={`btn sm ${guardrails?.enabled ? "secondary" : "danger"}`}
+                      disabled={systemBusy}
+                      onClick={async () => {
+                        setSystemBusy(true);
+                        try {
+                          const next = !guardrails.enabled;
+                          const state = await api.setGuardrails(next);
+                          setGuardrails(state);
+                          notify(`guardrails ${next ? "enabled" : "disabled — internal checks bypassed"}`);
+                          await refresh();
+                        } catch (e) {
+                          notify(`guardrail switch failed: ${e.message}`);
+                        } finally {
+                          setSystemBusy(false);
+                        }
+                      }}
+                    >
+                      {guardrails?.enabled ? "Remove all guardrails" : "Restore all guardrails"}
+                    </button>
+                  </div>
+
                   <button
                     className={`btn sm ${systemHealth.global_kill_switch ? "danger" : "secondary"}`}
                     onClick={async () => {

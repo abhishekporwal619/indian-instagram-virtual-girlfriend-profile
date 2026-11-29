@@ -130,6 +130,14 @@ class KillSwitch(BaseModel):
     kill: bool
 
 
+class AutomationModeRequest(BaseModel):
+    mode: str
+
+
+class GuardrailsRequest(BaseModel):
+    enabled: bool
+
+
 class GenerateRequest(BaseModel):
     persona_slug: str
     kind: str = "image"  # image | caption | story | reply | video

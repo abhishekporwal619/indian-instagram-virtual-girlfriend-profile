@@ -58,6 +58,14 @@ export const api = {
   updateSchedule: (slug, body) => http.patch(`/schedules/${slug}`, body).then((r) => r.data),
   runSchedule: () => http.post("/schedule/run").then((r) => r.data),
   scheduleRuns: () => http.get("/schedule/runs").then((r) => r.data),
+  automationMode: () => http.get("/system/mode").then((r) => r.data),
+  setAutomationMode: (mode) => http.post("/system/mode", { mode }).then((r) => r.data),
+  // Owner-authorized internal guardrail override (one toggle)
+  guardrails: () => http.get("/guardrails").then((r) => r.data),
+  setGuardrails: (enabled) => http.post("/guardrails", { enabled }).then((r) => r.data),
+  // Blender: local headless renders -> approval queue (drafts only)
+  blenderStatus: () => http.get("/blender/status").then((r) => r.data),
+  blenderRender: (payload) => http.post("/blender/render", payload).then((r) => r.data),
 };
 
 export const assetUrl = (p) => (p ? `/assets/${p.replace(/^\/?assets\//, "")}` : "");

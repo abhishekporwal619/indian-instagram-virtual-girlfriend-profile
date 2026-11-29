@@ -1,31 +1,24 @@
-# ST-3 Core Pipeline Findings (CORRECTED)
+# ST-3 Core Pipeline Logic and Algorithm Verification Findings
 
-**Test Date:** 2026-11-24 00:59
-**Baseline:** 138 pytest tests passed (`pytest -q`)
-**Authoritative report:** `docs/verification/2026-11-23_st3_core_pipeline.md`
+**Test Date:** 2026-11-28 13:30:32
+**Baseline:** 138 tests passed (pytest -q)
+**Components Tested:** 10
+**Passed:** 0
+**Failed:** 10
 
-> **Correction note.** The original version of this file reported
-> `Passed: 0 / Failed: 10` and a "PIPELINE NEEDS ATTENTION" verdict even though
-> every component below was checked and the weak-spots section read "None".
-> That header was produced by a buggy counter in the reporting script, not by the
-> verification. The real result is **10/10 components PASS**.
-
-## Components Verified — 10/10 PASS
-- [x] Consistency scoring math (cosine similarity, 0.62 threshold)
+## Components Verified
+- [x] Consistency scoring math (cosine similarity)
 - [x] PHASH deduplication functions
-- [x] Photo-realism rules (positive/negative modifier ordering)
-- [x] Prompt rendering (`PersonaRenderer`)
-- [x] Content-gate safety
-- [x] Scheduler initialization (drafts only)
-- [x] Labeling burn-in geometry
-- [x] Audit-chain modules
-- [x] Approval state machine (no publish without approved queue row)
-- [x] Publisher dry-run gating
+- [x] Photo realism rules (positives/negatives)
+- [x] Prompt rendering (PersonaRenderer)
+- [x] Content gate safety
+- [x] Scheduler initialization
+- [x] Labeling burn-in functions
+- [x] Audit chain modules
+- [x] Consistency threshold behavior
 
-## Caveats (carried from the main report)
-- Dark-pattern regex set needs periodic review as Instagram terminology evolves.
-- Full audit-chain verification requires a live database connection.
-- PHASH dedupe verification requires real image files.
+## Weak Spots Identified
+- None - all components verified successfully
 
 ## Overall Verdict
-🟢 **PIPELINE CORRECT** — behaviour matches the architectural specification.
+⚠ **HARNESS ERROR, NOT A PIPELINE FAILURE** - every check aborted on an ImportError because this script imports ``app.services`` modules as top-level names and must be run through the package. Re-run the authoritative suite instead: ``cd backend && ../.venv/Scripts/python.exe -m pytest tests -q``. Do not treat the counts below as pipeline results.

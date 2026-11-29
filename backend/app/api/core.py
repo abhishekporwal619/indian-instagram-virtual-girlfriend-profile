@@ -25,12 +25,15 @@ from sqlmodel import Session, col, select
 
 from ..audit import append_audit
 from ..config import get_settings, reload_settings
-from ..db import get_engine, persist_kill_switch, read_kill_switch
+from ..db import (get_engine, persist_automation_mode, persist_kill_switch,
+                  read_automation_mode, read_kill_switch, VALID_AUTOMATION_MODES)
 from ..models import ApprovalQueue, AuditLog, ContentItem, Persona
-from ..schemas import (ApprovalDecision, BatchApproval, BatchApprovalConfirmation, BatchWarning,
-                       EditCaptionRequest, GenerateRequest, KillSwitch, MetricRow, PersonaCreate,
-                       PersonaOut)
+from ..schemas import (ApprovalDecision, AutomationModeRequest, BatchApproval,
+                       BatchApprovalConfirmation, BatchWarning, EditCaptionRequest,
+                       GenerateRequest, GuardrailsRequest, KillSwitch, MetricRow,
+                       PersonaCreate, PersonaOut)
 from ..services import approval as approval_svc
+from ..services import guardrails as guardrails_svc
 from ..services import inbound as inbound_svc
 from ..services import publisher as publisher_svc
 from ..services.content_service import _engine
@@ -79,6 +82,8 @@ def health(request: Request):
         "status": "ok",
         "dry_run": get_settings().dry_run,
         "global_kill_switch": read_kill_switch(),
+        "guardrails": guardrails_svc.state(),
+        "automation_mode": read_automation_mode(),
         "feature_video": get_settings().feature_video,
         "consistency_threshold": get_settings().consistency_threshold,
         "llm_model": get_settings().llm_model,
@@ -86,6 +91,71 @@ def health(request: Request):
         "comfy_base_url": get_settings().comfy_base_url,
         "scheduler": scheduler.status(),
     }
+
+
+@router.get("/system/mode")
+def get_automation_mode():
+    """Return the operator-selected mode (manual or assisted).
+
+    Assisted means scheduled *draft generation* only. Publishing always needs a
+    separate explicit approval; there is no unattended-publish mode (GUARDRAILS H4).
+    """
+    return {
+        "mode": read_automation_mode(),
+        "options": list(VALID_AUTOMATION_MODES),
+        "scheduled_drafts_enabled": read_automation_mode() == "assisted",
+        "approval_required": True,
+        "unattended_publish": False,
+    }
+
+
+@router.post("/system/mode")
+def set_automation_mode(body: AutomationModeRequest):
+    mode = body.mode.strip().lower()
+    if mode not in VALID_AUTOMATION_MODES:
+        raise HTTPException(status_code=400, detail=f"invalid automation mode: {body.mode!r}")
+    previous = read_automation_mode()
+    persist_automation_mode(mode)
+    with Session(_engine()) as session:
+        append_audit(
+            session,
+            actor="user",
+            action="automation_mode_changed",
+            subject_type="system",
+            subject_id="automation_mode",
+            detail={"from": previous, "to": mode},
+        )
+        session.commit()
+    return {"ok": True, "mode": mode, "previous": previous}
+
+
+@router.get("/guardrails")
+def get_guardrails():
+    """Return the single internal-guardrail toggle and its exact scope."""
+    return guardrails_svc.state()
+
+
+@router.post("/guardrails")
+def set_guardrails(body: GuardrailsRequest):
+    """Owner override for *internal* checks only (docs/GUARDRAILS.md §4a).
+
+    Publishing is still an explicit action through the official Graph API.
+    This endpoint never enables auto-approve or unattended publishing.
+    """
+    previous = guardrails_svc.enabled()
+    state = guardrails_svc.set_enabled(body.enabled)
+    with Session(_engine()) as session:
+        append_audit(
+            session,
+            actor="user",
+            action="guardrails_override",
+            subject_type="system",
+            subject_id="guardrails",
+            detail={"from": previous, "to": body.enabled,
+                    "bypassed": state["bypassed"]},
+        )
+        session.commit()
+    return state
 
 
 @router.post("/admin/reload")

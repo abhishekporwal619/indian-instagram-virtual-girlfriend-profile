@@ -38,14 +38,7 @@ def get_engine():
 
 
 def _repair_legacy_auditlog(engine) -> bool:
-    """Repair a pre-v0.2 ``auditlog`` whose primary key was declared ``BIGINT``.
-
-    SQLite only treats an ``INTEGER PRIMARY KEY`` column as a rowid alias and assigns it
-    automatically; a ``BIGINT PRIMARY KEY`` is an ordinary NOT NULL column, so every
-    ``append_audit`` insert fails with ``NOT NULL constraint failed: auditlog.id``. The stale
-    schema survives ``create_all`` because the table already exists, so it is rebuilt here.
-    Ids are carried across so the hash chain stays intact.
-    """
+    """Repair a pre-v0.2 ``auditlog`` whose primary key was declared ``BIGINT``."""
     with engine.connect() as conn:
         row = conn.exec_driver_sql(
             "SELECT sql FROM sqlite_master WHERE type='table' AND name='auditlog'"
@@ -54,7 +47,7 @@ def _repair_legacy_auditlog(engine) -> bool:
             return False
         conn.exec_driver_sql("ALTER TABLE auditlog RENAME TO _auditlog_legacy")
         conn.commit()
-    SQLModel.metadata.create_all(engine)  # recreates auditlog with INTEGER PK
+    SQLModel.metadata.create_all(engine)
     cols = ("id", "ts", "actor", "action", "subject_type", "subject_id",
             "payload_hash", "prev_row_hash", "detail", "row_hash")
     with engine.connect() as conn:
@@ -90,11 +83,8 @@ def session_scope() -> Iterator[Session]:
 
 
 def persist_kill_switch(value: bool) -> None:
-    """Persist the global kill switch to SQLite.
-
-    GUARDRAILS H5: a kill must not silently clear on restart or reload_settings().
-    """
-    from .models import SystemState  # local import: models and db initialise together
+    """Persist the global kill switch to SQLite (GUARDRAILS H5)."""
+    from .models import SystemState
 
     with Session(get_engine()) as session:
         row = session.get(SystemState, "global_kill_switch")
@@ -113,3 +103,64 @@ def read_kill_switch() -> bool:
         row = session.get(SystemState, "global_kill_switch")
         return bool(row is not None and str(row.value).lower() == "true")
 
+
+GUARDRAILS_KEY = "guardrails_enabled"
+
+
+def persist_guardrails(value: bool) -> None:
+    """Persist the owner-authorized internal guardrail override (docs/GUARDRAILS.md §4a)."""
+    from .models import SystemState
+
+    with Session(get_engine()) as session:
+        row = session.get(SystemState, GUARDRAILS_KEY)
+        if row is None:
+            row = SystemState(key=GUARDRAILS_KEY, value="")
+        row.value = "true" if value else "false"
+        session.add(row)
+        session.commit()
+
+
+def read_guardrails() -> bool:
+    """Read the override directly from SQLite. Default ON (guardrails active)."""
+    from .models import SystemState
+
+    with Session(get_engine()) as session:
+        row = session.get(SystemState, GUARDRAILS_KEY)
+        return True if row is None else str(row.value).lower() == "true"
+
+
+AUTOMATION_MODE_KEY = "automation_mode"
+VALID_AUTOMATION_MODES = ("manual", "assisted")
+
+
+def persist_automation_mode(value: str) -> str:
+    """Persist the operator-selected operating mode.
+
+    ``manual``  — no scheduled draft jobs; the operator triggers every generation.
+    ``assisted`` — scheduled draft jobs run on each persona's cadence.
+
+    Both modes still require explicit human approval before anything is published.
+    There is no unattended-publish mode (GUARDRAILS H4).
+    """
+    if value not in VALID_AUTOMATION_MODES:
+        raise ValueError(f"invalid automation mode: {value!r}")
+    from .models import SystemState
+
+    with Session(get_engine()) as session:
+        row = session.get(SystemState, AUTOMATION_MODE_KEY)
+        if row is None:
+            row = SystemState(key=AUTOMATION_MODE_KEY, value="")
+        row.value = value
+        session.add(row)
+        session.commit()
+    return value
+
+
+def read_automation_mode() -> str:
+    """Read the persisted operating mode. Default: assisted (matches the shipped cadence)."""
+    from .models import SystemState
+
+    with Session(get_engine()) as session:
+        row = session.get(SystemState, AUTOMATION_MODE_KEY)
+        value = str(row.value).lower() if row is not None else ""
+    return value if value in VALID_AUTOMATION_MODES else "assisted"

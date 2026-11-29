@@ -15,7 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from sqlmodel import Session, select
 
-from .api import core_router, library_router, management_router, audit_router
+from .api import core_router, library_router, management_router, audit_router, blender_router
 from .config import get_settings
 from .db import init_db, read_kill_switch
 from .models import IdentityKit, Persona
@@ -70,6 +70,7 @@ app.include_router(core_router)
 app.include_router(management_router)
 app.include_router(library_router)
 app.include_router(audit_router)
+app.include_router(blender_router)
 
 
 # ----------------------------------------------------------------------------- seed

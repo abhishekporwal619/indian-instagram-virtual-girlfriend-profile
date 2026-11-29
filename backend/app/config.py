@@ -31,10 +31,17 @@ class Settings(BaseSettings):
     content_dir: Path = PROJECT_ROOT / "content"
     models_dir: Path = PROJECT_ROOT / "models"
 
+    # --- Blender render support (local headless CLI; no external service) ---
+    blender_bin: str = ""                          # empty = detect PATH / known installs
+    blender_scenes_dir: Path = PROJECT_ROOT / "assets" / "blender"
+    blender_output_dir: Path = PROJECT_ROOT / "assets" / "blender" / "rendered"
+    blender_render_timeout_s: float = 300.0
+
     # --- feature flags / switches ---
     feature_video: bool = False          # video module OFF by default (LOCAL_STACK.md §5)
     dry_run: bool = True                 # publishing dry-run is the default (H2/H4)
     global_kill_switch: bool = False     # global halt
+    guardrails_enabled: bool = True      # owner override; see docs/GUARDRAILS.md §4a
     max_retries: int = 3                 # bounded consistency retries
     consistency_threshold: float = 0.62  # docs/CONSISTENCY_RUBRIC.md
     # Labelled pHash fallback is opt-in only (docs/CONSISTENCY_RUBRIC.md §5). Production
@@ -85,15 +92,19 @@ def get_settings() -> Settings:
     s.db_path.parent.mkdir(parents=True, exist_ok=True)
     s.assets_dir.mkdir(parents=True, exist_ok=True)
 
-    # Load persisted kill switch from DB
+    # Load persisted switches from DB (fail open to defaults if the DB is unavailable).
     try:
         from .models import SystemState
         from sqlmodel import Session, select, create_engine
         engine = create_engine(f"sqlite:///{s.db_path}")
         with Session(engine) as session:
-            result = session.exec(select(SystemState.value).where(SystemState.key == "global_kill_switch")).first()
-            if result is not None:
-                s.global_kill_switch = result.lower() == "true"
+            keys = {"global_kill_switch", "guardrails_enabled"}
+            for row in session.exec(select(SystemState).where(SystemState.key.in_(keys))).all():
+                truthy = str(row.value).lower() == "true"
+                if row.key == "global_kill_switch":
+                    s.global_kill_switch = truthy
+                elif row.key == "guardrails_enabled":
+                    s.guardrails_enabled = truthy
     except Exception:
         pass
 
