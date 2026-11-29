@@ -21,7 +21,7 @@
     "persona": "zoya-khan",
     "seed": 20261861,
     "model_hash": "sd_xl_base_1.0.safetensors:20261861",
-    "created_utc": "2026-11-22T10:50:05.297842+00:00"
+    "created_utc": "2026-11-29T10:06:45.297889+00:00"
   },
   "note": "Sidecar manifest for synthetic-origin discovery. Not a signed C2PA credential; a production deployment should sign with a real C2PA signer."
 }

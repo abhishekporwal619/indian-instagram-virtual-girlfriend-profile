@@ -21,7 +21,7 @@
     "persona": "meera-sharma",
     "seed": 20265234,
     "model_hash": "sd_xl_base_1.0.safetensors:20265234",
-    "created_utc": "2026-11-21T08:50:23.921452+00:00"
+    "created_utc": "2026-11-29T09:59:47.446193+00:00"
   },
   "note": "Sidecar manifest for synthetic-origin discovery. Not a signed C2PA credential; a production deployment should sign with a real C2PA signer."
 }
