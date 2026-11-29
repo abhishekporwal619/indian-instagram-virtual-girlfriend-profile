@@ -77,7 +77,8 @@ def test_image_pipeline_labels_and_scores(persona):
         item = s.get(ContentItem, ids[0])
         assert item.kind == "image"
         assert item.status == "draft"
-        assert item.consistency_score is not None
+        assert item.consistency_score is None  # D5: unmeasured without a reference
+        assert item.detail.get("consistency") == "unscored_no_reference"
         assert item.seed == fake.calls[0]["seed"]
         assert item.payload_path
         assert item.disclosure is True

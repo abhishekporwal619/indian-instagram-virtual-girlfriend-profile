@@ -164,12 +164,25 @@ defect. Exact startup command now in `docs/RUNBOOK.md` §2.
 
 ### Known data caveat
 
+**Correction 2026-11-29 (live probe) — the paragraph below no longer describes the database.**
+Live `data/studio.db`: 28 content items, 2 `rejected`, and **0 items with a real consistency
+score**. The 6 `@0.0` rows described here are gone. The 4 rows that carried a fabricated `1.0`
+(the old "no reference yet — first-run anchor" at `content_service.py:485`) were annotated to
+`NULL` with `metrics_correction` audit rows by `scripts/annotate_fake_anchor_scores.py`.
+`/api/metrics` now reports `consistency_samples: 0` and `consistency_mean: null` — there is no
+measured distribution to report, and the figures below (0.708 / ~0.79) must not be quoted as
+current quality. The next real numbers require canonical reference sheets (risk R4).
+
+<details><summary>Original (historical) caveat, kept for the audit trail</summary>
+
 The DB holds **6 `rejected` items with `consistency_score = 0.0`** from the first production run,
 before the scoring-path bug was fixed (canonical refs were resolved against cwd, so every score
 read 0.0 and every image burned 4 retries). They are retained deliberately as audit history of a
 real incident, but they drag `consistency_mean` (currently 0.708) below the true distribution
 (~0.79). Do not read that metric as current quality until those rows are either annotated or the
 DB is reset.
+
+</details>
 
 ### Infra note (outside this repo)
 

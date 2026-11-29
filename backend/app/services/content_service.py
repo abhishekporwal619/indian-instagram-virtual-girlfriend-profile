@@ -482,9 +482,18 @@ class ContentService:
                     attempt += 1
                     continue
             else:
-                last_score = 1.0  # no reference yet — first-run anchor
+                # D5 fail-closed: without a canonical reference the score is UNMEASURED.
+                # A fabricated 1.0 here used to clear the consistency gate silently.
+                last_score = None
             model_hash = f"{self.image.checkpoint}:{seed}"
 
+            if last_score is None:
+                append_audit(session, actor=actor, action="score", subject_type="content_item",
+                             subject_id=subject_id,
+                             payload={"seed": seed, "score": None,
+                                      "threshold": s.consistency_threshold},
+                             detail={"retry": attempt, "verdict": "unscored_no_reference"})
+                break
             if last_score >= s.consistency_threshold:
                 break
             append_audit(session, actor=actor, action="score", subject_type="content_item",
@@ -493,13 +502,16 @@ class ContentService:
                          detail={"retry": attempt, "verdict": "below-threshold"})
             attempt += 1
 
-        passed = last_score >= s.consistency_threshold
+        # Unscored (no canonical reference) is neither pass nor fail: it stays a draft and
+        # says so, instead of being silently blessed with a fabricated 1.0 (D5).
+        unscored = last_score is None
+        passed = last_score is not None and last_score >= s.consistency_threshold
         out = s.assets_dir / "personas" / persona.slug / "generated" / f"{persona.slug}_{seed}_labeled.png"
         burn_label(raw, out, persona=persona.slug, seed=seed, model_hash=model_hash)
 
         # Audit-chain finding #3: record the C2PA-style sidecar manifest on the item.
         sidecar = sidecar_path_for(out)
-        item.status = "draft" if passed else "rejected"
+        item.status = "rejected" if (last_score is not None and not passed) else "draft"
         item.payload_path = str(out.relative_to(s.assets_dir.parent))
         item.disclosure_label_path = str(out.relative_to(s.assets_dir.parent))
         item.c2pa_path = str(sidecar.relative_to(s.assets_dir.parent))
@@ -507,6 +519,8 @@ class ContentService:
         item.full_prompt = pos
         item.model_hash = model_hash
         item.consistency_score = last_score
+        if unscored:
+            item.detail = {**(item.detail or {}), "consistency": "unscored_no_reference"}
         item.dedupe_phash = phash_of(out)
         session.add(item)
         append_audit(session, actor=actor, action="generate", subject_type="content_item",
@@ -515,7 +529,7 @@ class ContentService:
         append_audit(session, actor=actor, action="label", subject_type="content_item",
                      subject_id=item.id, payload={"label": "AI-GENERATED", "path": item.payload_path,
                                                 "c2pa_path": item.c2pa_path})
-        if not passed:
+        if last_score is not None and not passed:
             append_audit(session, actor=actor, action="reject", subject_type="content_item",
                          subject_id=item.id, payload={"reason": "consistency_below_threshold",
                                                      "score": last_score})

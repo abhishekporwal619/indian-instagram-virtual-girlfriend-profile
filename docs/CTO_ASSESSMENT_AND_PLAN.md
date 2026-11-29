@@ -117,9 +117,9 @@ action, legal exposure, or user harm".
 
 | # | Risk | Sev | Evidence | Action |
 |---|---|---|---|---|
-| **R1** | **Undisclosed synthetic humans.** `photo_realism.py` demands "genuine candid photo of a real young woman" and negatively prompts away "3d render"/"cgi"; `GUARDRAILS §4a` lets one toggle disable AI label + safety filter + approval queue + kill switch. The combination can publish photoreal people with no disclosure. | **Critical** | `services/photo_realism.py:20-60`, `services/guardrails.py:OVERRIDABLE`, `POST /api/guardrails` | Split the toggle: `ai_label`, `safety_filter`, `kill_switch` become **non-overridable**. Keep realism as "photorealistic, not stylised" and keep the visible label + C2PA on every asset. Do this before any live token exists. |
-| **R2** | **Approval gate has no evidence behind it.** 0 of 28 items have a real consistency score; 4 carry a hardcoded `1.0`, so `/api/metrics` reports `consistency_mean = 1.0` from fabricated values with no `n=`. | **High** | DB query; `/api/metrics`; `content_service.py` fake-anchor path; decision D5 still unimplemented | Implement D5 fail-closed: no anchor → no image draft. Delete/annotate the 4 `1.0` rows with an audit note. Add `n` to every metric. |
-| **R3** | **Cadence automation is dead.** Every scheduler job reports `next_run: null`; `schedulerun` is empty. `/api/schedules` computes a plausible `next_run` (2026-11-30) while `/api/health` reports null — two sources of truth, one of them wrong. | **High** | `/api/health`, `/api/schedules`, `scheduler.py::sync_jobs` | Fix `next_run_time` wiring; assert in a test that `next_run` is non-null after start; make `/api/schedules` read the same source. |
+| **R1** | **Undisclosed synthetic humans.** `photo_realism.py` demands "genuine candid photo of a real young woman" and negatively prompts away "3d render"/"cgi"; `GUARDRAILS §4a` lets one toggle disable AI label + safety filter + approval queue + kill switch. The combination can publish photoreal people with no disclosure. | **Critical** | `services/photo_realism.py:20-60`, `services/guardrails.py:OVERRIDABLE`, `POST /api/guardrails` | Split the toggle: `ai_label`, `safety_filter`, `kill_switch` become **non-overridable**. Keep realism as "photorealistic, not stylised" and keep the visible label + C2PA on every asset. Do this before any live token exists. **Done 2026-11-29:** override narrowed to `{content_gate, approval_queue}`; the three controls are unconditionally on and published as `guardrails.always_on`; an overridden gate now records `gate_passed: null` instead of a fake pass. |
+| **R2** | **Approval gate has no evidence behind it.** 0 of 28 items have a real consistency score; 4 carry a hardcoded `1.0`, so `/api/metrics` reports `consistency_mean = 1.0` from fabricated values with no `n=`. | **High** | DB query; `/api/metrics`; `content_service.py` fake-anchor path; decision D5 still unimplemented | Implement D5 fail-closed: no anchor → no image draft. Delete/annotate the 4 `1.0` rows with an audit note. Add `n` to every metric. **Partly done 2026-11-29:** `/api/metrics` no longer invents `0.0` — unmeasured values are `null` and `consistency_samples` carries the count. **D5 is now implemented** in `content_service.py`: with no canonical reference the render is unscored (`consistency_score = null`, `detail.consistency = "unscored_no_reference"`, status `draft`, queued for a human) instead of being blessed with `1.0`. The 4 historical `1.0` rows were annotated to `null` with `metrics_correction` audit rows by `scripts/annotate_fake_anchor_scores.py` (live DB: `/api/metrics` now reports `consistency_samples: 0`, `consistency_mean: null`; audit chain verifies `ok, 118 rows`). |
+| **R3** | **Cadence automation is dead.** Every scheduler job reports `next_run: null`; `schedulerun` is empty. `/api/schedules` computes a plausible `next_run` (2026-11-30) while `/api/health` reports null — two sources of truth, one of them wrong. | **High** | `/api/health`, `/api/schedules`, `scheduler.py::sync_jobs` | Fix `next_run_time` wiring; assert in a test that `next_run` is non-null after start; make `/api/schedules` read the same source. **Partly done 2026-11-29:** `/api/schedules` now reads APScheduler directly (`scheduler.job_state()`) and reports the truth — `next_run: null`, `blocked_by: ["job_registered_paused"]`, `will_run_automatically: false`, with the local computation demoted to `projected_slot`. Remaining: jobs are still registered with `next_run_time=None` (`scheduler.py:66`), so no cadence has ever fired. Arming them means unattended draft generation → owner decision, see §9. |
 | **R4** | **Identity consistency is unmeasurable.** All 3 kits have `canonical_refs: {}`; matrix run returns 400. "Consistent face" — the core promise — has no working verification. | **High** | `/api/identity-kits`; ST-24 gap G5 | Render and attach canonical reference sheets (front, 3/4, profile, neutral); then run the 12-shot matrix and store scores. |
 | **R5** | **Live publishing is structurally unreachable.** Graph API fetches `image_url` server-side; no public host, and building a tunnel contradicts H1. D1's option A therefore cannot work as written. | **High** | `ARCHITECTURE §5.8`, `APP_DECISIONS D1`, `publisher.py` | Choose honestly: **C (manual export bundle)** is the only path that works today and is compliant. Re-label "live publish" as not-supported until a public host decision is made in writing. |
 | **R6** | **Restore is broken on Windows** (`WinError 5` on `os.replace`). Backup without restore is not a backup. | **Medium** | ST-24 §3.10 | Replace DB via copy-to-temp + `shutil.move` with retry, close pooled connections first, and verify integrity post-restore. |
@@ -185,11 +185,26 @@ Goal: the repo and the running stack say only true things.
 3. Fix scheduler `next_run` and unify the two schedule sources.
 4. Reconcile README/MILESTONES/APP_INTEGRATION_PLAN with the probe (dated section, not a rewrite).
 5. Add a single `scripts/verify_all.sh` that runs: env check, pytest, frontend test+build,
-   egress proof, audit verify, health probe — one command, one report.
+   egress proof, health probe — one command, one report.
 
-**Exit criteria:** `scripts/verify_all.sh` green; `/api/health` shows three non-null `next_run`;
-`/api/metrics` carries `n`; guardrail matrix in `GUARDRAILS §4a` shows label/safety/kill as
-non-overridable; `git status` clean.
+**Exit criteria:** `scripts/verify_all.sh` green; `/api/schedules` never reports a next_run the scheduler has not committed to
+(`next_run` non-null **only** when APScheduler has one); `/api/metrics` carries `n`; guardrail matrix in `GUARDRAILS §4a`
+shows label/safety/kill as non-overridable; `git status` clean.
+
+**Phase 0 execution log (2026-11-29, branch `phase0/freeze-and-honest`)**
+
+| Item | State | Evidence |
+|---|---|---|
+| 1. Guardrail override reviewed and narrowed | **done** | `guardrails.OVERRIDABLE = {content_gate, approval_queue}`; `require_safety()`/`require_label()` unconditional; `state()["always_on"]` in `/api/health`; 8 new tests in `test_guardrails.py`; live probe confirms `overridable: [content_gate, approval_queue]` |
+| 2. D5 fail-closed scoring, metrics `n` | **done** | `content_service.py`: no reference → `consistency_score = null`, `detail.consistency = "unscored_no_reference"`, status `draft`, audit `verdict: unscored_no_reference`; 4 historical `1.0` rows annotated by `scripts/annotate_fake_anchor_scores.py` (backup `data/studio.db.pre-anchor-fix.bak`); `/api/metrics` → `consistency_samples: 0`, `consistency_mean: null`; UI renders `—` + "not measured"; audit chain `ok (118 rows)` |
+| 3. Scheduler `next_run` honesty | **reporting done, arming open** | `scheduler.job_state()`; `/api/schedules` → `next_run: null`, `blocked_by: [job_registered_paused]`; `projected_slot` kept but labelled; 3 tests cover paused/armed/blocked |
+| 4. README/MILESTONES reconciliation | **done** | README "Verified state (2026-11-29 probe)"; MILESTONES §Known data caveat superseded with a dated correction and the old text kept in a `<details>` block; `APP_DECISIONS` I1 updated |
+| 5. `scripts/verify_all.sh` | **done** | env check, pytest, frontend tests, frontend build, egress proof, health probe; one report, non-zero on failure |
+
+Corrections worth keeping: a job registered with `next_run_time=None` is **paused** in APScheduler and never
+fires — the old `next_run` was a phase-anchored projection presented as a schedule. Also, the running backend
+must be restarted (`scripts/studio_ctl.py restart backend frontend`) before any of this is visible in the UI;
+a stale process will happily serve the old payload.
 
 ### Phase 1 — Trustworthy content core (weeks 2–3)
 
@@ -267,6 +282,8 @@ change to GUARDRAILS — never a quiet flag.
 | C4 | Companion scope for MVP | text chat + memory + safety; no voice, no proactive messages | yes |
 | C5 | Auth | local PIN before any non-owner use | yes |
 | C6 | Blender's role | scene staging only, excluded from final photoreal plates | yes |
+| C7 | Arm the cadence scheduler | **Yes, with dry-run drafts** — set a real `next_run_time` so Assisted mode actually produces drafts (approval still required, publish still manual). Until then the Schedule tab reports `will_run_automatically: false`. Requires your explicit go-ahead because it makes the app generate on a timer. | yes |
+| C8 | Scheduled-task approval | Any Windows/Hermes-level scheduled job (keep-alive, nightly pass) is created only after you approve it. None has been created. | yes |
 
 ---
 

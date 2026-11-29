@@ -51,7 +51,7 @@ quality.
 
 | ID | Finding | Where | Plan item |
 |---|---|---|---|
-| I1 | Scheduler jobs registered with `next_run: null` — cadence drafts never fire | `/health`, `scheduler.py::sync_jobs` (`next_run_time=None`) | Phase 4 |
+| I1 | Scheduler jobs registered with `next_run_time=None` (paused) — cadence drafts never fire. **2026-11-29:** `/api/schedules` now reports this honestly (`next_run: null`, `blocked_by: ["job_registered_paused"]`, `will_run_automatically: false`); arming the jobs is decision C7 in `CTO_ASSESSMENT_AND_PLAN.md` §9 and needs owner approval | `/health`, `scheduler.py::sync_jobs`, `scheduler.py::job_state` | C7 |
 | I2 | Only 1/13 content items has a consistency score; that score is the fake `1.0` anchor | DB query, `content_service.py:330` | G15 / D5 |
 | I3 | MILESTONES "Known data caveat" describes 6 rejected @0.0 rows that no longer exist | `docs/MILESTONES.md` §Known data caveat | Correct the doc in Phase 7 |
 

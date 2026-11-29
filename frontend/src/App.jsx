@@ -484,14 +484,25 @@ export default function App() {
         {tab === "Overview" && (
           <>
             <div className="grid cols-4" style={{ marginBottom: 16 }}>
-              {metrics.map((m) => (
+              {metrics.map((m) => {
+                const measured = m.value !== null && m.value !== undefined;
+                const empty = m.metric === "consistency_mean" || m.metric === "consistency_min";
+                return (
                 <div className="card" key={m.metric}>
                   <div className="sub">{m.metric}</div>
-                  <div style={{ fontSize: 22, fontWeight: 650 }}>
-                    {Number(m.value).toFixed(m.metric.includes("consistency") ? 3 : 0)}
+                  <div style={{ fontSize: 22, fontWeight: 650, color: measured ? undefined : "#9ca3af" }}>
+                    {measured
+                      ? Number(m.value).toFixed(
+                          m.metric.includes("consistency") && !m.metric.endsWith("samples") ? 3 : 0,
+                        )
+                      : "—"}
                   </div>
+                  {!measured && empty && (
+                    <div className="small muted">not measured — no scored items yet</div>
+                  )}
                 </div>
-              ))}
+                );
+              })}
             </div>
             <div className="grid cols-2">
               <div className="card">
@@ -792,7 +803,9 @@ export default function App() {
               </div>
               <p className="small muted" style={{ marginTop: 6 }}>
                 Manual: nothing runs on a timer — you start every draft pass yourself.
-                Assisted: drafts are generated on each persona's cadence below.
+                Assisted: the scheduler is allowed to fire each persona's cadence below —
+                check "Runs automatically" on each card, because scheduled jobs are
+                currently registered paused and will not fire until that is fixed.
                 In both modes you approve before anything is published. There is no unattended-publish mode.
               </p>
               <div className="row" style={{ gap: 8, marginTop: 8 }}>
@@ -863,8 +876,22 @@ export default function App() {
                   </div>
                   
                   <div style={{ marginTop: 8 }}>
-                    <label>Next run:</label>
-                    <span className="small mono">{s.next_run || "—"}</span>
+                    <label>Next scheduled run:</label>
+                    <span className="small mono">{s.next_run || "none — job not armed"}</span>
+                    {!s.next_run && s.projected_slot && (
+                      <div className="small muted">
+                        cadence slot would be {s.projected_slot} once the job is armed
+                      </div>
+                    )}
+                  </div>
+
+                  <div style={{ marginTop: 8 }}>
+                    <label>Runs automatically:</label>
+                    <span className={`tag ${s.will_run_automatically ? "green" : "red"}`}>
+                      {s.will_run_automatically
+                        ? "yes"
+                        : `no${s.blocked_by?.length ? ` — ${s.blocked_by.join(", ")}` : ""}`}
+                    </span>
                   </div>
                 </div>
               ))}
@@ -968,9 +995,16 @@ export default function App() {
                       </span>
                     </div>
                     <p className="small muted" style={{ marginTop: 6 }}>
-                      Single owner toggle. OFF bypasses only: safety filter, content gate, approval
-                      queue, AI label and kill switches. Official Graph API, explicit publish and
-                      no-auto-approve remain in force.
+                      Owner toggle for content policy only. OFF bypasses:{" "}
+                      {(guardrails?.bypassed?.length
+                        ? guardrails.bypassed
+                        : guardrails?.overridable || ["content gate", "approval queue"]
+                      ).join(", ")}
+                      . Always on:{" "}
+                      {(guardrails?.always_on || ["safety filter", "AI label", "kill switch"]).join(
+                        ", ",
+                      )}
+                      . Official Graph API, explicit publish and no-auto-approve remain in force.
                     </p>
                     <button
                       className={`btn sm ${guardrails?.enabled ? "secondary" : "danger"}`}
@@ -981,7 +1015,7 @@ export default function App() {
                           const next = !guardrails.enabled;
                           const state = await api.setGuardrails(next);
                           setGuardrails(state);
-                          notify(`guardrails ${next ? "enabled" : "disabled — internal checks bypassed"}`);
+                          notify(`guardrails ${next ? "enabled" : "disabled — content gate and approval queue bypassed"}`);
                           await refresh();
                         } catch (e) {
                           notify(`guardrail switch failed: ${e.message}`);
@@ -990,7 +1024,7 @@ export default function App() {
                         }
                       }}
                     >
-                      {guardrails?.enabled ? "Remove all guardrails" : "Restore all guardrails"}
+                      {guardrails?.enabled ? "Disable content-policy guardrails" : "Enable guardrails"}
                     </button>
                   </div>
 

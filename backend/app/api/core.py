@@ -152,7 +152,7 @@ def set_guardrails(body: GuardrailsRequest):
             subject_type="system",
             subject_id="guardrails",
             detail={"from": previous, "to": body.enabled,
-                    "bypassed": state["bypassed"]},
+                    "bypassed": state["bypassed"], "always_on": state["always_on"]},
         )
         session.commit()
     return state
@@ -866,9 +866,10 @@ def metrics():
                 sum(1 for i in items if i.status == "published"))).model_dump(),
             MetricRow(metric="content_rejected", value=float(
                 sum(1 for i in items if i.status == "rejected"))).model_dump(),
+            MetricRow(metric="consistency_samples", value=float(len(scores))).model_dump(),
             MetricRow(metric="consistency_mean",
-                      value=float(sum(scores) / len(scores)) if scores else 0.0).model_dump(),
-            MetricRow(metric="consistency_min", value=float(min(scores)) if scores else 0.0).model_dump(),
+                      value=float(sum(scores) / len(scores)) if scores else None).model_dump(),
+            MetricRow(metric="consistency_min", value=float(min(scores)) if scores else None).model_dump(),
             MetricRow(metric="approval_throughput",
                       value=float(sum(1 for q in queued if q.status in {"approved", "rejected"}))).model_dump(),
             MetricRow(metric="approval_pending",
@@ -914,15 +915,45 @@ def _next_run(days: int, hhmm: str, *, now=None) -> str:
     return candidate.isoformat()
 
 
-def _schedule_out(persona) -> dict:
+def _schedule_out(persona, scheduler=None) -> dict:
+    """Cadence preview.
+
+    ``next_run`` is the *real* next fire time read from APScheduler, or ``None``.
+    ``projected_slot`` is the locally computed slot the cadence would produce if the
+    job were live — clearly labelled as a projection, because it is not a
+    commitment the scheduler has made (jobs are currently registered paused).
+    """
+    from ..config import get_settings
+    from ..db import read_automation_mode
+
     enabled, days, hhmm = _cadence(persona)
+    state = scheduler.job_state(persona.slug) if scheduler is not None else {
+        "exists": False, "paused": False, "next_run": None}
+
+    blocked_by: list[str] = []
+    if not enabled:
+        blocked_by.append("cadence_disabled")
+    else:
+        if not state["exists"]:
+            blocked_by.append("no_scheduler_job")
+        elif state["paused"]:
+            blocked_by.append("job_registered_paused")
+        if read_automation_mode() == "manual":
+            blocked_by.append("automation_mode_manual")
+        if get_settings().global_kill_switch:
+            blocked_by.append("global_kill_switch")
+
+    next_run = state["next_run"] if enabled and not state["paused"] else None
     return {
         "slug": persona.slug,
         "display_name": persona.display_name,
         "enabled": enabled,
         "every_days": days,
         "time": hhmm,
-        "next_run": _next_run(days, hhmm) if enabled else None,
+        "next_run": next_run,
+        "projected_slot": _next_run(days, hhmm) if enabled else None,
+        "will_run_automatically": bool(next_run) and not blocked_by,
+        "blocked_by": blocked_by,
     }
 
 
@@ -957,26 +988,29 @@ def _active_persona(session, slug: str):
 
 
 @router.get("/schedules")
-def get_schedules():
-    """Cadence + server-computed next-run preview for active personas."""
+def get_schedules(request: Request):
+    """Cadence + real scheduler state for active personas."""
+    scheduler = getattr(request.app.state, "scheduler", None)
     with Session(_engine()) as session:
         personas = session.exec(
             select(Persona).where(Persona.status == "active")
         ).all()
-        return [_schedule_out(p) for p in personas]
+        return [_schedule_out(p, scheduler) for p in personas]
 
 
 @router.get("/schedules/{slug}")
-def get_schedule(slug: str):
+def get_schedule(slug: str, request: Request):
+    scheduler = getattr(request.app.state, "scheduler", None)
     with Session(_engine()) as session:
         persona = _active_persona(session, slug)
         if not persona or persona.status != "active":
             raise HTTPException(404, f"Persona {slug} not found or not active")
-        return _schedule_out(persona)
+        return _schedule_out(persona, scheduler)
 
 
 @router.patch("/schedules/{slug}")
-def update_schedule(slug: str, body: dict):
+def update_schedule(slug: str, body: dict, request: Request):
+    scheduler = getattr(request.app.state, "scheduler", None)
     changes = _validated_cadence_changes(body)
     with Session(_engine()) as session:
         persona = _active_persona(session, slug)
@@ -986,7 +1020,7 @@ def update_schedule(slug: str, body: dict):
         session.add(persona)
         session.commit()
         session.refresh(persona)
-        return _schedule_out(persona)
+        return _schedule_out(persona, scheduler)
 
 
 @router.post("/schedule/run")

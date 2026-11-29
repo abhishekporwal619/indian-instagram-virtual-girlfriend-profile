@@ -80,6 +80,22 @@ class SchedulerService:
         except Exception:
             pass
 
+    def job_state(self, slug: str) -> dict:
+        """Live state of the persona's draft job straight from APScheduler.
+
+        Never a projection: if the job does not exist, or was registered paused
+        (``next_run_time=None``), ``next_run`` is ``None`` and the caller must not
+        claim a scheduled run is imminent.
+        """
+        job = self.scheduler.get_job(self._job_name(slug))
+        if job is None:
+            return {"exists": False, "paused": False, "next_run": None}
+        return {
+            "exists": True,
+            "paused": job.next_run_time is None,
+            "next_run": job.next_run_time.isoformat() if job.next_run_time else None,
+        }
+
     def _run_job(self, slug: str, trigger: str = "cron") -> None:
         """Run a draft job and persist both a durable Job and a ScheduleRun row.
 

@@ -204,7 +204,7 @@ class AuditOut(BaseModel):
 
 class MetricRow(BaseModel):
     metric: str
-    value: float
+    value: Optional[float]  # None = not measurable yet (never a fake 0.0)
 
 
 # ---------------------------------------------------------------------------

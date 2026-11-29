@@ -224,11 +224,12 @@ def render_scene_job(scene: str, persona_slug: str, prompt: str | None = None,
             caption = text
         if gate_on:
             gate_result = ContentGate(session, persona).score(caption, "image")
+            gate_passed = gate_result.passed
+            gate_violations = list(gate_result.violations)
         else:
-            class _BypassedGate:
-                passed = True
-                violations: list[str] = []
-            gate_result = _BypassedGate()
+            # Gate overridden: record "not evaluated" (None) rather than a fake pass.
+            gate_passed = None
+            gate_violations = []
 
         storage_root = s.assets_dir.parent
         if label_on:
@@ -243,7 +244,7 @@ def render_scene_job(scene: str, persona_slug: str, prompt: str | None = None,
         item = ContentItem(
             persona_id=persona.id,
             kind="image",
-            status="draft" if gate_result.passed else "rejected",
+            status="draft" if gate_passed is not False else "rejected",
             payload_path=rel_image,
             caption=caption,
             disclosure=label_on,
@@ -258,7 +259,8 @@ def render_scene_job(scene: str, persona_slug: str, prompt: str | None = None,
                 "source": "blender",
                 "scene": stem,
                 "raw_render": rel_image,
-                "gate_passed": gate_result.passed,
+                "gate_passed": gate_passed,
+                "gate_bypassed": gate_passed is None,
                 "approval_required": approval_on,
                 "approval_queue": approval_on,
                 "ai_label": label_on,
@@ -276,7 +278,7 @@ def render_scene_job(scene: str, persona_slug: str, prompt: str | None = None,
         append_audit(session, actor=actor, action="blender_render",
                      subject_type="content_item", subject_id=item.id,
                      payload={"scene": stem, "version": version,
-                              "gate_passed": gate_result.passed},
+                              "gate_passed": gate_passed},
                      detail={"source": "blender", "safety": verdict_name})
         append_audit(session, actor=actor,
                      action="label" if label_on else "guardrail_bypass",
@@ -285,17 +287,17 @@ def render_scene_job(scene: str, persona_slug: str, prompt: str | None = None,
                               "path": rel_image, "c2pa_path": item.c2pa_path},
                      detail={"source": "blender",
                              "guardrails": "on" if guardrails.enabled(s) else "off"})
-        if gate_result.passed and approval_on:
+        if gate_passed and approval_on:
             session.add(ApprovalQueue(
                 content_item_id=item.id, status="pending",
                 expires_at=datetime.now(timezone.utc) + timedelta(days=7),
             ))
             append_audit(session, actor=actor, action="queue", subject_type="content_item",
                          subject_id=item.id, payload={"source": "blender"})
-        elif not gate_result.passed:
+        elif gate_passed is False:
             append_audit(session, actor=actor, action="reject",
                          subject_type="content_item", subject_id=item.id,
-                         payload={"reason": "content_gate", "violations": gate_result.violations})
+                         payload={"reason": "content_gate", "violations": gate_violations})
         else:
             append_audit(session, actor=actor, action="guardrail_bypass",
                          subject_type="content_item", subject_id=item.id,
@@ -309,7 +311,8 @@ def render_scene_job(scene: str, persona_slug: str, prompt: str | None = None,
         "status": final_status,
         "image": rel_image,
         "safety": verdict_name,
-        "gate_passed": gate_result.passed,
+        "gate_passed": gate_passed,
+        "gate_bypassed": gate_passed is None,
         "guardrails": "off" if overrides_off else "on",
         "disclosure": label_on,
     }

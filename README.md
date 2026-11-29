@@ -15,6 +15,31 @@ Local-first studio for drafting, reviewing, and scheduling AI-generated Instagra
 | Web fallback live publish | blocked | mocked Graph API in local stack; no real send |
 | Backup / restore | backup ok, restore blocked on Windows | see `docs/RUNBOOK.md` §8 |
 
+## Verified state (2026-11-29 probe, corrections to earlier claims)
+
+This section is the probe result, not a summary of intent. Where it contradicts an
+earlier sentence in this README, this section wins until the earlier text is dated-edited.
+
+- **Publishing is dry-run only.** `STUDIO_DRY_RUN=true`; the Graph API client is mocked and
+  there is no real send. Anything in the UI that looks like a publish is a local state change.
+- **No timer has ever fired.** Every scheduler job is registered with `next_run_time=None`,
+  which APScheduler treats as *paused*. `/api/schedules` now reports this honestly
+  (`next_run: null`, `will_run_automatically: false`, `blocked_by: ["job_registered_paused"]`)
+  and keeps the locally computed slot as a separate `projected_slot`. Arming the jobs is
+  decision C7 in `docs/CTO_ASSESSMENT_AND_PLAN.md` §9 and needs owner approval.
+- **Consistency scores are unmeasured, not 1.0.** No persona has a canonical reference sheet,
+  so `consistency_score` is `null` with `detail.consistency = "unscored_no_reference"`;
+  `/api/metrics` reports `consistency_samples: 0` and `consistency_mean: null`. The four
+  historical `1.0` anchors were annotated to `null` (audited as `metrics_correction`).
+- **The guardrail toggle is now content-policy only.** OFF bypasses the narrative content gate
+  and the approval queue. The NSFW safety filter, AI label/C2PA disclosure and the global and
+  persona kill switches are always on (`docs/GUARDRAILS.md` §4a).
+- **One command to check all of the above:** `bash scripts/verify_all.sh`
+  (env check, pytest, frontend tests, frontend build, egress proof, health probe).
+
+After changing backend or frontend source, restart the running stack — a stale process keeps
+serving the old payload: `PYTHONPATH=. .venv/Scripts/python.exe scripts/studio_ctl.py restart backend frontend`.
+
 ## Desktop app
 
 Double-click **`AI Instagram Studio.lnk`** on the Windows Desktop (or `desktop/AI Instagram Studio.cmd` in the repo). It starts the local stack if needed and opens the existing UI in a dedicated Edge/Chrome app window. Use `desktop/Stop AI Instagram Studio.cmd` to stop the services. Details: `desktop/README.md`.
@@ -22,7 +47,8 @@ Double-click **`AI Instagram Studio.lnk`** on the Windows Desktop (or `desktop/A
 In the app's **Schedule** tab, choose:
 
 - **Manual** — nothing runs on a timer; you trigger every draft pass.
-- **Assisted** — drafts are generated on each persona's configured cadence.
+- **Assisted** — the scheduler is *allowed* to fire each persona's cadence. It does not fire
+  yet: jobs are registered paused (see "Verified state" above).
 
 Both modes require your explicit approval before publishing. There is no unattended-publish mode, and the desktop window does not automate instagram.com.
 

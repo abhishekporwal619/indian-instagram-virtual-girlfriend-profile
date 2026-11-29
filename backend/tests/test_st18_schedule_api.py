@@ -20,11 +20,19 @@ def client(monkeypatch, db_init):
         yield c
 
 
-def test_schedule_preview_matches_persisted_cadence(client):
+def test_schedule_preview_reports_real_scheduler_state(client):
+    """Next run must come from APScheduler, never a client-side projection."""
     before = client.get("/api/schedules")
     assert before.status_code == 200
     rows = before.json()
-    assert rows and all(row["next_run"] for row in rows)
+    assert rows
+    for row in rows:
+        # Jobs are registered paused (next_run_time=None): next_run is honestly empty
+        # and the projection is exposed separately, plus the reason it is blocked.
+        assert row["next_run"] is None
+        assert row["will_run_automatically"] is False
+        assert "no_scheduler_job" in row["blocked_by"] or "job_registered_paused" in row["blocked_by"]
+        assert row["projected_slot"]
 
     slug = rows[0]["slug"]
     r = client.patch(f"/api/schedules/{slug}", json={
@@ -35,14 +43,42 @@ def test_schedule_preview_matches_persisted_cadence(client):
     assert r.status_code == 200, r.text
     assert r.json()["every_days"] == 7
     assert r.json()["time"] == "11:30"
-    assert r.json()["next_run"]
+    assert r.json()["next_run"] is None
+    assert r.json()["projected_slot"].endswith("T11:30:00+00:00")
 
     after = {row["slug"]: row for row in client.get("/api/schedules").json()}[slug]
     single = client.get(f"/api/schedules/{slug}").json()
     for row in (after, single):
         assert row["every_days"] == 7
         assert row["time"] == "11:30"
-        assert row["next_run"].endswith("T11:30:00+00:00")
+        assert row["next_run"] is None
+        assert row["projected_slot"].endswith("T11:30:00+00:00")
+
+
+def test_schedule_reports_paused_job_when_scheduler_has_one(client, monkeypatch):
+    """A registered-but-paused job is reported as such, not as an upcoming run."""
+    slug = client.get("/api/schedules").json()[0]["slug"]
+
+    def fake_job_state(_slug):
+        return {"exists": True, "paused": True, "next_run": None}
+
+    monkeypatch.setattr(client.app.state.scheduler, "job_state", fake_job_state)
+    row = client.get(f"/api/schedules/{slug}").json()
+    assert row["next_run"] is None
+    assert "job_registered_paused" in row["blocked_by"]
+    assert row["will_run_automatically"] is False
+
+
+def test_schedule_reports_armed_job_next_run(client, monkeypatch):
+    """When the scheduler really has a next fire time, it is surfaced verbatim."""
+    slug = client.get("/api/schedules").json()[0]["slug"]
+    monkeypatch.setattr(client.app.state.scheduler, "job_state", lambda _slug: {
+        "exists": True, "paused": False, "next_run": "2027-01-04T09:00:00+00:00",
+    })
+    row = client.get(f"/api/schedules/{slug}").json()
+    assert row["next_run"] == "2027-01-04T09:00:00+00:00"
+    assert row["blocked_by"] == []
+    assert row["will_run_automatically"] is True
 
 
 def test_unknown_persona_and_invalid_cadence(client):

@@ -83,22 +83,41 @@ code alone is not the authorization.
 
 The single toggle is `guardrails_enabled` (persisted in `SystemState`, exposed at
 `GET/POST /api/guardrails`, shown in `/api/health` and the dashboard's **System** tab).
-Default is `true` (all guardrails active). When set to `false` only these **internal**
-checks are bypassed:
+Default is `true` (all guardrails active). When set to `false` only these **internal
+content-policy** checks are bypassed:
 
 | Bypassed when OFF | Where |
 |---|---|
-| Local NSFW safety filter | `app/services/blender.py` |
 | Narrative content gate | `app/services/blender.py` |
 | Approval queue | `app/services/blender.py`, `app/services/approval.py` |
-| AI label / C2PA disclosure | `app/services/blender.py`, `app/services/publisher.py` |
-| Global and persona kill switches | `app/services/guardrails.py`, `app/services/blender.py` |
+
+**Amendment 2026-11-29 — the toggle was narrowed.** The earlier version of this
+section also listed the local NSFW safety filter, the AI label / C2PA disclosure and
+the global/persona kill switches as bypassable. One switch silently removing
+disclosure, the safety filter and the emergency brake at the same time was a
+single-point failure that no content-policy override justifies
+(`docs/CTO_ASSESSMENT_AND_PLAN.md` §2). The following are now **always on** and the
+toggle can never disable them:
+
+| Always on | Where | Enforced by |
+|---|---|---|
+| Local NSFW safety filter | `app/services/blender.py`, `app/services/content_service.py` | `guardrails.require_safety()` returns `True` unconditionally; an unsafe render raises `RuntimeError` |
+| AI label / C2PA disclosure | `app/services/blender.py`, `app/services/publisher.py` | `guardrails.require_label()` returns `True` unconditionally |
+| Global and persona kill switches | `app/services/guardrails.py`, `app/services/blender.py` | `guardrails.halted()` / `persona_killed()` ignore the toggle |
+
+When the gate is overridden the render records `gate_passed: null` plus
+`gate_bypassed: true` — "not evaluated", never a fabricated pass.
+`guardrails.state()` publishes `always_on` alongside `bypassed` so the UI and the
+API cannot imply the always-on controls were disabled.
 
 **What the toggle does NOT change:** H1 local-only inference; H2 official Graph API
 only and every prohibited automation path; the requirement that publishing is an
 explicit user action. No auto-approve path exists — `assert_publishable` is still
 called for every publish, it just returns no queue row while the override is off.
 `guardrails.state()` reports `unattended_publish: false` in both positions.
+
+Restoring the always-on controls would require an explicit owner instruction and a
+new §4a amendment; the code cannot be flipped back by configuration alone.
 
 The override is audited on every flip (`actor="user"`, `action="guardrails_override"`,
 from/to values and the bypassed list). Restore with `{"enabled": true}`.
