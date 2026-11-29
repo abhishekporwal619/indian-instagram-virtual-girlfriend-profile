@@ -466,6 +466,14 @@ timing are in `content/samples/production_run.json`; all 60 are drafts awaiting 
 This clears Phase 1's ≥18/20-per-persona exit criterion on measured scores.
 Commit `644065a`.
 
+### 15.5 CI caught a platform-only lint rule
+
+The first CI run with the new gate (`46251834943`) failed on 16 `EXE001` findings:
+shebang scripts whose executable bit is not set on Linux, while the local Windows
+ruff ignores them. `pyproject.toml` now documents why `EXE001` is ignored (scripts
+are invoked as `python scripts/...`), and CI pins `ruff==0.17.6` to the locally
+verified version so the gate cannot drift.
+
 ### 15.4 R10 resolved, local PIN, and what is deliberately still off
 
 - Local PIN (R7): `STUDIO_PIN` is optional and **off** by default. When set, every

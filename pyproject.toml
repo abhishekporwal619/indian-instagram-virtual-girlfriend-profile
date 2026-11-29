@@ -6,6 +6,7 @@ extend-exclude = [".venv", "frontend", "data", "assets", "content", "models"]
 [tool.ruff.lint]
 ignore = [
     "E501",     # long lines are not a correctness signal; formatting is handled by review
+    "EXE001",   # scripts are invoked with `python scripts/...`; executable bits are not meaningful on Windows hosts
     "BLE001",   # optional-dependency and best-effort cleanup paths deliberately catch broadly and fail closed
     "PLW1510",  # local kill/cleanup subprocesses intentionally tolerate non-zero exits
     "S110",     # degraded-mode fallbacks are intentional; callers see the fail-closed result
