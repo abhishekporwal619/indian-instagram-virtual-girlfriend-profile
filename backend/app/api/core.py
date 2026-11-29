@@ -538,6 +538,16 @@ def system_backup(body: dict | None = None):
             "db_sha256": db_sha,
             "stats": _db_stats(),
             "content_files": len(manifest),
+            # Say it in the artifact, not only in the docs: encrypted IG tokens live in
+            # data/.token_key, which is deliberately excluded. Restoring this backup on
+            # another machine therefore cannot decrypt them and every publish/verify call
+            # fails with no obvious cause. (H2: the key is a secret, never a backup payload.)
+            "token_key_included": False,
+            "token_key_path": str(getattr(s, "token_key_path", "data/.token_key")),
+            "token_key_note": (
+                "data/.token_key is NOT in this backup. Copy it separately when moving a "
+                "backup to another machine, or stored account credentials cannot be decrypted."
+            ),
         }
         (staging / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
         os.replace(staging, dst)

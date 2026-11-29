@@ -124,7 +124,7 @@ posting remains a human action with the visible AI label intact.
 ## 5. Tests and build gates
 
 ```bash
-./.venv/Scripts/python.exe -m pytest backend/tests -q   # 236 backend tests (including PIN, export-bundle and scheduler-arming gates)
+./.venv/Scripts/python.exe -m pytest backend/tests -q   # 237 backend tests (including PIN, export-bundle, scheduler-arming and backup-manifest gates)
 cd frontend && npm test                                 # Vitest smoke tests
 cd frontend && npm run build                            # prebuild runs npm test, then Vite build
 ```
@@ -162,7 +162,7 @@ curl -X POST -H "Content-Type: application/json" \
 curl -s http://127.0.0.1:8000/api/system/backups
 ```
 
-`POST /api/system/backup` copies `data/studio.db` + `content/` into a SHA-256-manifest-backed directory under the repo-root `backups/` directory (created during ST-24 as `backups/backup-20261127T201448Z-c3d3ec/`, then removed after the failed restore probe). It does **not** copy `data/.token_key`. If you need to move encrypted credentials to another machine, back up that key separately by hand.
+`POST /api/system/backup` copies `data/studio.db` + `content/` into a SHA-256-manifest-backed directory under the repo-root `backups/` directory (created during ST-24 as `backups/backup-20261127T201448Z-c3d3ec/`, then removed after the failed restore probe). It does **not** copy `data/.token_key`, and both the response and the backup's `meta.json` now say so explicitly (`token_key_included: false` + `token_key_note`). If you need to move encrypted credentials to another machine, back up that key separately by hand.
 
 Restore endpoint:
 

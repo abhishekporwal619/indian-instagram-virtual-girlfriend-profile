@@ -530,8 +530,18 @@ in tests:
 | audited | audit row 406 `scheduler_arm_change {from:false,to:true}`; `GET /api/audit/verify` → `{ok:true, rows:406}` |
 | survives a restart | `studio_ctl.py restart backend`, then the same GET → `switch_armed:true, armed_jobs:3` |
 | nothing generated or published | `GET /api/schedule/runs` → `[]`; arming schedules, it does not run |
-| tests | `236 passed` backend (5 new in `backend/tests/test_scheduler_arming.py`), `10 passed` Vitest (1 new arm-confirmation test), `ruff check backend/app backend/tests scripts` clean, `npm run build` green |
+| tests | `237 passed` backend (5 new in `backend/tests/test_scheduler_arming.py`), `10 passed` Vitest (1 new arm-confirmation test), `ruff check backend/app backend/tests scripts` clean, `npm run build` green |
 
 Still true after this: `dry_run=true`, mocked Graph API, no publish path, approval is
 manual, `STUDIO_PIN` off, `feature_video=false`. Disarming is one click or one POST and
 needs no restart.
+
+### 16.1 Backup manifest now states the token-key gap
+
+Encrypted IG tokens are useless without `data/.token_key`, which the backup deliberately
+excludes — previously only the docs said so. `POST /api/system/backup` now returns and
+writes into `meta.json`: `token_key_included: false`, `token_key_path`, and a
+`token_key_note` telling the operator to copy the key separately. Covered by
+`backend/tests/test_backup_manifest.py`, which also asserts the secret never appears
+inside a backup directory. Restore itself is still broken on Windows (`WinError 5`) and is
+not claimed to work.
