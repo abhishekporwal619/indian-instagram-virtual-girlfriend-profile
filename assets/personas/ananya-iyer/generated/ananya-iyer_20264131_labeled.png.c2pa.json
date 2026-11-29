@@ -21,7 +21,7 @@
     "persona": "ananya-iyer",
     "seed": 20264131,
     "model_hash": "sd_xl_base_1.0.safetensors:20264131",
-    "created_utc": "2026-11-21T08:37:46.164957+00:00"
+    "created_utc": "2026-11-29T09:05:44.062209+00:00"
   },
   "note": "Sidecar manifest for synthetic-origin discovery. Not a signed C2PA credential; a production deployment should sign with a real C2PA signer."
 }
