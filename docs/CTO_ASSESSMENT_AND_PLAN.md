@@ -383,6 +383,15 @@ be fabricated are gone; every number in that field now comes from a scored rende
 `npm ci && npm run build`. Concurrency cancels superseded runs. This is the first time the repo has
 had a red/green signal that does not depend on a human remembering to run `verify_all.sh`.
 
+The gate paid for itself on its first run. Run `46246867460` came back red on
+`test_safety.py::test_missing_weights_is_unverified_not_safe`: on a machine without
+`onnxruntime`, `safety.check()` tried to decode the image first and reported "could not read image:
+No module named 'onnxruntime'", masking the real cause — the safety weights file was absent. Every
+local run was green because this venv has `onnxruntime` installed, which is exactly the class of
+environment-dependent lie a CI gate exists to catch. `check()` now validates the weights path before
+touching the image, and the mocked scoring tests create the stub file they point at instead of
+relying on it being absent. Run `46247709287` is green (3m17s).
+
 Ruff is **not** in the gate: a default `ruff check` reports 372 pre-existing violations, mostly
 import-order and line-length style. Wiring it in today would produce a permanently red pipeline that
 everyone learns to ignore. It becomes a gate only after a dedicated cleanup pass, tracked as a
