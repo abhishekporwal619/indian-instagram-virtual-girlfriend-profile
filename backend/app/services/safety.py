@@ -16,6 +16,8 @@ Contract with the pipeline: every image MUST be checked before it can become a d
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 from PIL import Image
 
@@ -106,6 +108,15 @@ def check(image_source, model_path=None, threshold: float | None = None) -> Safe
     s = get_settings()
     path = model_path or s.safety_model_path
     thr = s.safety_threshold if threshold is None else threshold
+
+    # Fail on a missing weights file *before* touching the image: otherwise the reported reason
+    # depends on whether onnxruntime can decode it, and a config error masquerades as a decode
+    # error (surfaced by CI, where onnxruntime is not installed).
+    weights = Path(path) if path else None
+    if weights is None or not weights.exists():
+        return SafetyVerdict(safe=False, nsfw_prob=1.0, threshold=thr,
+                             error=f"safety model not found at {weights}"
+                                   " — run scripts/bootstrap_models.sh")
 
     try:
         if isinstance(image_source, Image.Image):

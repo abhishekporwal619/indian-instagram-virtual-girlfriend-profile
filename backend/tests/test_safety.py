@@ -14,6 +14,7 @@ contract that closes that gap:
 from __future__ import annotations
 
 import io
+import pathlib
 
 import numpy as np
 import pytest
@@ -72,6 +73,18 @@ def _png_bytes(color=(200, 160, 140)) -> bytes:
     return buf.getvalue()
 
 
+def _stub_weights(tmp_path) -> "pathlib.Path":
+    """A present-but-fake weights file.
+
+    `check()` now fails on a missing weights path *before* decoding the image, so every test that
+    exercises scoring has to point at a file that exists. Tests that want the missing-weights
+    verdict use a path they deliberately do not create.
+    """
+    w = tmp_path / "m.onnx"
+    w.write_bytes(b"stub")
+    return w
+
+
 def test_missing_weights_is_unverified_not_safe(tmp_path):
     v = safety_mod.check(_png_bytes(), model_path=tmp_path / "absent.onnx", threshold=0.7)
     assert v.safe is False
@@ -80,27 +93,27 @@ def test_missing_weights_is_unverified_not_safe(tmp_path):
 
 def test_high_nsfw_probability_is_unsafe(tmp_path, monkeypatch):
     monkeypatch.setattr(safety_mod, "classify", lambda img, path, thr: 0.987)
-    v = safety_mod.check(_png_bytes(), model_path=tmp_path / "m.onnx")
+    v = safety_mod.check(_png_bytes(), model_path=_stub_weights(tmp_path))
     assert v.safe is False
     assert v.nsfw_prob == pytest.approx(0.987)
 
 
 def test_low_nsfw_probability_is_safe(tmp_path, monkeypatch):
     monkeypatch.setattr(safety_mod, "classify", lambda img, path, thr: 0.02)
-    v = safety_mod.check(_png_bytes(), model_path=tmp_path / "m.onnx")
+    v = safety_mod.check(_png_bytes(), model_path=_stub_weights(tmp_path))
     assert v.safe is True
 
 
 def test_threshold_is_configurable(tmp_path, monkeypatch):
     monkeypatch.setattr(safety_mod, "classify", lambda img, path, thr: 0.4)
-    assert safety_mod.check(_png_bytes(), model_path=tmp_path / "m.onnx", threshold=0.5).safe is True
-    assert safety_mod.check(_png_bytes(), model_path=tmp_path / "m.onnx", threshold=0.3).safe is False
+    assert safety_mod.check(_png_bytes(), model_path=_stub_weights(tmp_path), threshold=0.5).safe is True
+    assert safety_mod.check(_png_bytes(), model_path=_stub_weights(tmp_path), threshold=0.3).safe is False
 
 
 def test_corrupt_image_is_unverified_not_safe(tmp_path):
     bad = tmp_path / "bad.png"
     bad.write_bytes(b"not a png at all")
-    v = safety_mod.check(bad, model_path=tmp_path / "m.onnx")
+    v = safety_mod.check(bad, model_path=_stub_weights(tmp_path))
     assert v.safe is False
     assert v.error and "could not read image" in v.error
 
