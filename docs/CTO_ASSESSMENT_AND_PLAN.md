@@ -124,10 +124,10 @@ action, legal exposure, or user harm".
 | **R5** | **Live publishing is structurally unreachable.** Graph API fetches `image_url` server-side; no public host, and building a tunnel contradicts H1. D1's option A therefore cannot work as written. | **High** | `ARCHITECTURE §5.8`, `APP_DECISIONS D1`, `publisher.py` | Choose honestly: **C (manual export bundle)** is the only path that works today and is compliant. Re-label "live publish" as not-supported until a public host decision is made in writing. |
 | **R6** | **Restore is broken on Windows** (`WinError 5` on `os.replace`). Backup without restore is not a backup. | **Medium** | ST-24 §3.10 | Replace DB via copy-to-temp + `shutil.move` with retry, close pooled connections first, and verify integrity post-restore. |
 | **R7** | **No auth on a localhost app that an agent can drive.** D3 accepts this; but the same port can approve and publish. | **Medium** | `APP_DECISIONS D3`, no auth middleware | Add a local PIN/session before the app is used by anyone but the owner. Cheap, additive, unblocks safe agent assist. |
-| **R8** | **No commit boundary.** 16 modified files (~500 lines) + 5 untracked modules live only in the working tree, including the guardrail override. No rollback point, no review trail. | **Medium** | `git status --porcelain` | Commit on a branch today, with the guardrail change reviewed line by line. |
+| **R8** | **No commit boundary.** 16 modified files (~500 lines) + 5 untracked modules live only in the working tree, including the guardrail override. No rollback point, no review trail. | **Medium** | `git status --porcelain` | **Fixed 2026-11-29.** Two reviewable commits: `b6e1a5b` "Phase 0: make the studio tell the truth about itself" and `6961343` (worker/scheduler honesty). `git status --porcelain` empty. |
 | **R9** | **Documentation drift.** MILESTONES still describes 6 rejected `@0.0` rows that no longer exist; README claims a "verified" stack that includes the dead scheduler. | **Low** | MILESTONES §Known data caveat; live probe | One docs-reconciliation pass, dated, with the probe output attached. |
 | **R10** | **Blender promotes renders that the image prompts forbid.** `photo_realism_negative` includes "blender render"; the Blender tab nevertheless injects renders into the same queue, so the two features contradict each other's quality bar. | **Low** | `photo_realism.py:44-50`, `/api/blender/status` | Decide: Blender is for *scene composition/staging*, not for final photoreal plates. Label its output as such, or exclude it from persona media. |
-| **R11** | **Worker thread outlives its DB.** The test run is green (196 passed) but ends with an unhandled thread exception: `sqlite3.OperationalError: no such table: job` while a job-polling thread queries a dropped test DB. | **Low–Medium** | `pytest` run 2026-11-29, `PytestUnhandledThreadExceptionWarning` | Close the worker's session/thread deterministically on shutdown (and in the test fixture), so a real DB error can never hide behind teardown noise. |
+| **R11** | **Worker thread outlives its DB.** The test run was green (196 passed) but ended with an unhandled thread exception: `sqlite3.OperationalError: no such table: job` while a job-polling thread queried a dropped test DB. | **Low–Medium** | `pytest` run 2026-11-29, `PytestUnhandledThreadExceptionWarning` | **Fixed 2026-11-29.** Root cause was worse than teardown noise: the error was raised in the "mark running" write, outside the job's `except`, so it escaped `_loop` and killed the only consumer thread — every later job would sit `queued` while `/api/jobs` still answered 200. Status writes now go through `_update_quietly()` (logged, never fatal), `is_alive()`/`status()` are exposed on `/api/health` and `/api/system/health`, and `test_worker_resilience.py` pins all four paths. 205 passed, no thread warning. |
 
 ---
 
@@ -319,3 +319,37 @@ the MVP; queue images.
 3. Kill the fabricated consistency scores; add `n=` to metrics.
 4. Fix scheduler `next_run`; prove with a test.
 5. Write `scripts/verify_all.sh` and paste its first output into the repo.
+
+---
+
+## 13. Status snapshot (2026-11-29, after Phase 0)
+
+Phase 0 is closed: `verify_all.sh` 6/6 PASS, 205 backend tests, `git status` clean, live probes
+matching the docs. Risks R1, R2, R8, R9, R11 closed; R3 reporting closed, arming open.
+
+**Blocked on an owner decision (§9):**
+
+| Decision | Blocks | Consequence of waiting |
+|---|---|---|
+| C3 publishing path (recommend C — manual export bundle) | R5 | "Live publish" stays an unreachable button; nothing can post |
+| C7 arm the scheduler (dry-run drafts, approval still required) | R3 | Assisted mode never produces anything by itself; `will_fire: false` |
+| C5 local PIN | R7 | Any local process (or agent) can approve items on the same port |
+| C6 Blender's role | R10 | Blender renders can enter the persona media queue that forbids them |
+| C1 / C4 product shape | Phase 2 start | No chat surface, no memory, no companion at all — the app is content ops only |
+
+**Not blocked — engineering work I can start without asking:**
+
+1. **R4 canonical reference sheets** (the single biggest product gap). Render front / three-quarter /
+   profile / neutral per persona, attach to `IdentityKit.canonical_refs`, then run the 12-shot
+   matrix and persist real scores under `assets/personas/<slug>/matrix/`. Until this lands, every
+   generated image is legitimately unscored and "consistent face" is an unverified promise.
+2. **R6 Windows restore.** Close pooled connections, copy-to-temp + `shutil.move` with retry, verify
+   `PRAGMA integrity_check` and the audit chain afterwards, prove it against a scratch copy.
+   A backup that cannot restore is not a backup.
+3. **Live-publish UI honesty** even before C3 is signed: gate or remove the send affordance so the
+   UI cannot imply a publish that has no code path.
+4. **Phase 2 prerequisites** that are pure writing, no code: `docs/COMPANION_POLICY.md` (age gate,
+   crisis protocol, attachment hygiene, memory transparency, turn-level disclosure) and the H4
+   "conversation is not publishing" clause in `GUARDRAILS §0`.
+5. **Metric plumbing** for §10 (approval throughput, restore-proof date, safety blocks by category)
+   so the companion work has a baseline to compare against.
