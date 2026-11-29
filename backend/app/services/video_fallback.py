@@ -51,7 +51,7 @@ def ken_burns(images: list[str | Path], out_path: str | Path, *,
     filters: list[str] = []
     for i, img in enumerate(images):
         inputs += ["-loop", "1", "-t", str(per_image_s), "-i", str(img)]
-        z = f"zoom='min(zoom+0.0015,1.1)'"
+        z = "zoom='min(zoom+0.0015,1.1)'"
         filters.append(
             f"[{i}:v]scale={width}:{height}:force_original_aspect_ratio=increase,"
             f"crop={width}:{height},zoompan={z}:d=1:s={width}x{height}:fps=24,"

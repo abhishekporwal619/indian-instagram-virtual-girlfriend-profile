@@ -10,8 +10,6 @@ from __future__ import annotations
 import time
 
 import pytest
-
-from app.models import Job
 from app.worker import Worker
 
 
@@ -82,9 +80,8 @@ def test_worker_survives_bookkeeping_db_failure(running_worker, monkeypatch):
 
 def test_worker_status_is_exposed_on_health(db_init):
     """A dead consumer is invisible unless health says so."""
-    from fastapi.testclient import TestClient
-
     from app import main as app_main
+    from fastapi.testclient import TestClient
 
     with TestClient(app_main.app) as c:
         body = c.get("/api/health").json()

@@ -11,8 +11,14 @@ from pydantic import BaseModel
 from sqlmodel import Session, select
 
 from ..models import LibraryEntry
-from ..services.content_service import (LIBRARY_KINDS, LibraryError, _engine,
-                                         library_briefs, seed_library, update_library)
+from ..services.content_service import (
+    LIBRARY_KINDS,
+    LibraryError,
+    _engine,
+    library_briefs,
+    seed_library,
+    update_library,
+)
 
 router = APIRouter(prefix="/api", tags=["library"])
 

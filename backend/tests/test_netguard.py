@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import pytest
-
 from app import netguard
 from app.netguard import EgressBlocked, is_loopback
 

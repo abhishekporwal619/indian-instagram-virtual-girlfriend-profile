@@ -16,7 +16,7 @@ violates GUARDRAILS H3 and §2 — that option was explicitly rejected by the ow
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
@@ -99,7 +99,7 @@ def burn_label(image_path: str | Path, out_path: str | Path, *,
         "persona": persona,
         "seed": seed,
         "model_hash": model_hash,
-        "created_utc": datetime.now(timezone.utc).isoformat(),
+        "created_utc": datetime.now(UTC).isoformat(),
     }
     src.save(out, format="PNG", pnginfo=_png_text(meta))
     _write_sidecar(out, meta)

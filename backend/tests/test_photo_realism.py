@@ -12,7 +12,7 @@ from pathlib import Path
 
 from app.models import IdentityKit, Persona
 from app.services.content_service import image_prompt_from_kit
-from app.services.photo_realism import (PHOTO_REALISM_NEGATIVE, PHOTO_REALISM_POSITIVE)
+from app.services.photo_realism import PHOTO_REALISM_NEGATIVE, PHOTO_REALISM_POSITIVE
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 SLUGS = ("ananya-iyer", "meera-sharma", "zoya-khan")
@@ -78,11 +78,9 @@ def test_seed_personas_still_resolve(tmp_path, monkeypatch):
 
     reload_settings()
     try:
-        from sqlmodel import Session, select
-
         from app.db import get_engine, init_db
-        from app.seed import SEED_PERSONAS
         from app.main import seed_personas
+        from sqlmodel import Session, select
 
         init_db()
         seed_personas()

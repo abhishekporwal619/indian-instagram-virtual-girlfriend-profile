@@ -20,8 +20,9 @@ import logging
 import queue
 import threading
 import uuid
-from datetime import datetime, timezone
-from typing import Any, Callable
+from collections.abc import Callable
+from datetime import UTC, datetime
+from typing import Any
 
 from sqlmodel import Session, select
 
@@ -121,7 +122,7 @@ class Worker:
         """Best-effort status bookkeeping: never let a DB hiccup kill the consumer."""
         try:
             self._update(job_id, **fields)
-        except Exception:  # noqa: BLE001 - bookkeeping must not stop the queue
+        except Exception:
             log.exception("worker could not update job %s (%s); continuing",
                           job_id, fields.get("status"))
 
@@ -136,19 +137,19 @@ class Worker:
 
             try:
                 result = fn(**kwargs)
-            except Exception as exc:  # noqa: BLE001 - record the job's own failure
+            except Exception as exc:
                 self._update_quietly(
                     job_id,
                     status="error",
                     error=f"{type(exc).__name__}: {exc}",
-                    finished_at=datetime.now(timezone.utc),
+                    finished_at=datetime.now(UTC),
                 )
             else:
                 self._update_quietly(
                     job_id,
                     status="done",
                     result=result,
-                    finished_at=datetime.now(timezone.utc),
+                    finished_at=datetime.now(UTC),
                 )
 
     def get(self, job_id: str) -> dict | None:

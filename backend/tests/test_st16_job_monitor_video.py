@@ -2,11 +2,10 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from fastapi.testclient import TestClient
-
 from app.api import core
 from app.config import get_settings
 from app.services import video_fallback
+from fastapi.testclient import TestClient
 
 
 @pytest.fixture

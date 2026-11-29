@@ -36,9 +36,8 @@ def studio_env(tmp_path_factory):
 @pytest.fixture()
 def db_init(studio_env):
     """Fresh DB per test so state never leaks between tests."""
-    from sqlmodel import SQLModel
-
     from app.db import get_engine, init_db
+    from sqlmodel import SQLModel
 
     SQLModel.metadata.drop_all(get_engine())
     init_db()
@@ -60,10 +59,9 @@ def db_init(studio_env):
 
 @pytest.fixture()
 def persona(db_init):
-    from sqlmodel import Session, select
-
     from app.db import get_engine
-    from app.models import Persona, IdentityKit
+    from app.models import Persona
+    from sqlmodel import Session, select
 
     with Session(get_engine()) as s:
         p = s.exec(select(Persona)).first()

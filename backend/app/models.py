@@ -8,7 +8,7 @@ explicit queries. This keeps the state machine and the audit chain easy to reaso
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import JSON, Column
 from sqlmodel import Field, SQLModel
@@ -19,7 +19,7 @@ def _uuid() -> str:
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 # --- enumerations (kept as plain strings; validated in services) ---

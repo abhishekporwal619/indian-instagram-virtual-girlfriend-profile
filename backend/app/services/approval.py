@@ -6,12 +6,16 @@ There is deliberately **no auto-approve code path** anywhere in the codebase.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlmodel import Session, desc, select
 
 from ..audit import append_audit
-from ..models import APPROVAL_STATUS, CONTENT_STATUS, ApprovalQueue, ContentItem, Persona
+from ..models import (
+    ApprovalQueue,
+    ContentItem,
+    Persona,
+)
 from . import guardrails
 
 
@@ -20,7 +24,7 @@ class ApprovalError(RuntimeError):
 
 
 def pending_items(session: Session, persona_slug: str | None = None) -> list[dict]:
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     q = (
         select(ContentItem, ApprovalQueue)
@@ -30,7 +34,7 @@ def pending_items(session: Session, persona_slug: str | None = None) -> list[dic
     )
     rows = session.exec(q).all()
     out = []
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     for item, queue in rows:
         # Always resolve the persona: the payload exposes persona_slug even when no
         # filter was requested. Resolving it only inside the filter branch left
@@ -105,12 +109,12 @@ def decide(session: Session, content_item_id: str, decision: str, *,
     # An unreviewed draft is only actionable for a bounded window (ARCHITECTURE §4.2). Past it,
     # the decision must be refused rather than silently accepted: stale approvals are how a
     # queued item ends up published long after anyone looked at it.
-    if queue.expires_at and datetime.now(timezone.utc) > queue.expires_at:
+    if queue.expires_at and datetime.now(UTC) > queue.expires_at:
         raise ApprovalError(
             f"approval request expired at {queue.expires_at.isoformat()}; regenerate the draft"
         )
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     queue.status = "approved" if decision == "approve" else "rejected"
     queue.decided_by = actor
     queue.decided_at = now
@@ -134,7 +138,7 @@ def decide(session: Session, content_item_id: str, decision: str, *,
 def batch_decide(session: Session, content_item_ids: list[str], decision: str, *,
                  note: str = "", actor: str = "user") -> dict:
     """Batch-approve/reject. This is the intended minimum-interference mode (H4)."""
-    batch_id = f"batch-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S')}"
+    batch_id = f"batch-{datetime.now(UTC).strftime('%Y%m%dT%H%M%S')}"
     results = {"batch_id": batch_id, "approved": [], "rejected": [], "errors": []}
     for cid in content_item_ids:
         try:

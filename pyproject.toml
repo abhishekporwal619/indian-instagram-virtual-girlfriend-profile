@@ -1,0 +1,17 @@
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = [".venv", "frontend", "data", "assets", "content", "models"]
+
+[tool.ruff.lint]
+ignore = [
+    "E501",     # long lines are not a correctness signal; formatting is handled by review
+    "BLE001",   # optional-dependency and best-effort cleanup paths deliberately catch broadly and fail closed
+    "PLW1510",  # local kill/cleanup subprocesses intentionally tolerate non-zero exits
+    "S110",     # degraded-mode fallbacks are intentional; callers see the fail-closed result
+    "S112",     # best-effort per-item loops intentionally skip a bad item
+    "SIM117",   # nested `with` blocks here have deliberately different lifetimes
+    "RUF059",   # unpacked values sometimes document row shape without being read
+    "RUF012",   # SQLModel/Pydantic class defaults are framework-managed, not shared mutable state
+    "SIM115",   # studio_ctl keeps the child's stdout handle open for the child's lifetime
+]

@@ -1,11 +1,12 @@
 """ST-18: schedule cadence UI API checks (regression for broken first draft)."""
 
-import pytest
-from fastapi.testclient import TestClient
-from sqlmodel import Session, select
+from datetime import UTC
 
+import pytest
 from app.config import get_settings
 from app.models import ContentItem, ScheduleRun
+from fastapi.testclient import TestClient
+from sqlmodel import Session, select
 
 
 @pytest.fixture()
@@ -90,8 +91,8 @@ def test_scheduler_status_counts_armed_jobs(client, monkeypatch):
         def __init__(self, jid, nxt):
             self.id, self.next_run_time = jid, nxt
 
-    from datetime import datetime, timezone
-    jobs = [_Job("persona:a", None), _Job("persona:b", datetime(2027, 1, 4, tzinfo=timezone.utc))]
+    from datetime import datetime
+    jobs = [_Job("persona:a", None), _Job("persona:b", datetime(2027, 1, 4, tzinfo=UTC))]
     monkeypatch.setattr(sched.scheduler, "get_jobs", lambda: jobs)
 
     st = sched.status()

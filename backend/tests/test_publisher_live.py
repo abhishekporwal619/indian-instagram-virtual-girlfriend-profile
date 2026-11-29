@@ -6,12 +6,11 @@ Hermetic: uses the shared conftest DB fixtures, no network and no real tokens.
 from __future__ import annotations
 
 import pytest
-from sqlmodel import Session
-
 from app.db import get_engine
 from app.models import AccountCredential, ApprovalQueue, ContentItem
 from app.services import approval as approval_svc
 from app.services import publisher as publisher_svc
+from sqlmodel import Session
 
 
 def _draft(s: Session, persona_id: str):

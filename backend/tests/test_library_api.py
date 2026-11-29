@@ -6,15 +6,13 @@ import shutil
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
-from sqlmodel import Session, select
-
 from app.audit import verify_chain
 from app.config import get_settings
 from app.db import get_engine, init_db
 from app.main import app
 from app.models import AuditLog, LibraryEntry
-
+from fastapi.testclient import TestClient
+from sqlmodel import Session, select
 
 ROOT = Path(__file__).resolve().parents[2]
 

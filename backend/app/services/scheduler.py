@@ -10,8 +10,7 @@ Every run is persisted as a durable Job row plus a ScheduleRun record
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta, timezone
-from typing import TYPE_CHECKING
+from datetime import UTC, datetime, timedelta
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.interval import IntervalTrigger
@@ -22,9 +21,6 @@ from ..config import get_settings
 from ..db import read_automation_mode
 from ..models import Job, Persona, ScheduleRun
 from .content_service import ContentService, KilledError, PipelineError, _engine
-
-if TYPE_CHECKING:
-    from ..services.content_service import _engine as _engine_type
 
 log = logging.getLogger("studio.scheduler")
 
@@ -44,7 +40,7 @@ def cadence_clock(cadence: dict | None) -> tuple[int, int]:
 
 def next_clock_slot(hour: int, minute: int, now: datetime | None = None) -> datetime:
     """Next UTC occurrence of hh:mm (today if still ahead, else tomorrow)."""
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     slot = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
     if slot <= now:
         slot += timedelta(days=1)
@@ -171,7 +167,7 @@ class SchedulerService:
 
         # One durable Job per run: the schedule history is auditable and survives
         # process restarts just like user-submitted work.
-        started = datetime.now(timezone.utc)
+        started = datetime.now(UTC)
         job = Job(
             kind="schedule",
             actor="system:scheduler",
@@ -199,7 +195,7 @@ class SchedulerService:
             ok = False
             errors.append(f"{type(exc).__name__}: {exc}")
 
-        finished = datetime.now(timezone.utc)
+        finished = datetime.now(UTC)
         with Session(_engine()) as session:
             persisted = session.get(Job, job_id)
             if persisted:

@@ -11,9 +11,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-import shutil
 import zipfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from sqlmodel import Session, select
@@ -124,7 +123,7 @@ def build_bundle(session: Session, item_ids: list[str], *, root: Path,
     chain_ok, chain_rows, chain_bad = verify_chain(session)
     manifest = {
         "schema": "studio-export-bundle/1",
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": datetime.now(UTC).isoformat(),
         "mode": "manual_export",
         "published": False,
         "publishing_note": "Nothing was uploaded. Post by hand; keep the visible AI label and disclosure.",
@@ -136,7 +135,7 @@ def build_bundle(session: Session, item_ids: list[str], *, root: Path,
         "skipped": skipped,
     }
 
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     digest = hashlib.sha256("|".join(e["meta"]["id"] for e in included).encode()).hexdigest()[:8]
     zip_path = out_dir / f"studio-export-{stamp}-{digest}.zip"
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:

@@ -7,12 +7,11 @@ The revoke path matters most — a token that reports "revoked" but is still ret
 from __future__ import annotations
 
 import pytest
-from fastapi.testclient import TestClient
-from sqlmodel import Session, select
-
 from app.db import get_engine
 from app.models import AccountCredential
 from app.services import credentials as cred_svc
+from fastapi.testclient import TestClient
+from sqlmodel import Session, select
 
 
 @pytest.fixture()

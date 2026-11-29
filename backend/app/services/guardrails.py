@@ -28,7 +28,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..config import Settings, get_settings, reload_settings
-from ..db import persist_guardrails, read_guardrails
+from ..db import persist_guardrails
 
 #: The exact internal checks the owner may override. Deliberately small.
 OVERRIDABLE: tuple[str, ...] = (

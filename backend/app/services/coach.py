@@ -1,9 +1,17 @@
 """Guidance engine: turns studio data into recommendations. Never acts autonomously."""
 
 from __future__ import annotations
-from datetime import datetime, timedelta, timezone
-from sqlmodel import Session, select, desc
-from ..models import AuditLog, ContentItem, ApprovalQueue, Persona, IdentityKit, AccountCredential
+
+from datetime import UTC, datetime
+
+from sqlmodel import Session, select
+
+from ..models import (
+    AccountCredential,
+    ApprovalQueue,
+    ContentItem,
+    Persona,
+)
 
 
 def guidance(session: Session) -> list[dict]:
@@ -71,7 +79,7 @@ def guidance(session: Session) -> list[dict]:
         ).all()
         for item in items_result:
             items_dict[item.id] = item
-    persona_ids = list(set(i.persona_id for i in items_dict.values()))
+    persona_ids = list({i.persona_id for i in items_dict.values()})
     personas_dict = {}
     if persona_ids:
         personas_result = session.exec(
@@ -79,7 +87,7 @@ def guidance(session: Session) -> list[dict]:
         ).all()
         for p in personas_result:
             personas_dict[p.id] = p
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     for q in pending:
         item = items_dict.get(q.content_item_id)
         persona = personas_dict.get(item.persona_id) if item else None
@@ -100,7 +108,7 @@ def guidance(session: Session) -> list[dict]:
                 "scope": persona.slug,
                 "title": "Expired approval",
                 "detail": f"Draft {item.kind} expired at {q.expires_at.isoformat()}; cannot decide, must regenerate.",
-                "action": {"label": "Regenerate", "kind": "generate", "persona_slug": persona.slug, "kind": item.kind}
+                "action": {"label": "Regenerate", "kind": "generate", "persona_slug": persona.slug, "item_kind": item.kind}
             })
 
     # Consistency mean low (excluding 0.0 rows from old bug; use mean of non-zero or mean > 0.01)

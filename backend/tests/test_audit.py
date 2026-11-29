@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-from sqlmodel import Session, select
-
 from app.audit import append_audit, payload_hash, verify_chain
 from app.db import get_engine
+from sqlmodel import Session
 
 
 def test_chain_is_valid(db_init):

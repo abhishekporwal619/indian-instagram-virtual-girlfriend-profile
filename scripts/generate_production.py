@@ -24,13 +24,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
-from app.db import init_db  # noqa: E402
-from app.main import seed_personas  # noqa: E402
-from app.models import ContentItem  # noqa: E402
-from app.services.content_service import ContentService, PipelineError  # noqa: E402
-from sqlmodel import Session, select  # noqa: E402
-
-from app.db import get_engine  # noqa: E402
+from app.db import (
+    get_engine,
+    init_db,
+)
+from app.main import seed_personas
+from app.models import ContentItem
+from app.services.content_service import ContentService, PipelineError
+from sqlmodel import Session
 
 SCENES: dict[str, list[str]] = {
     "ananya-iyer": [

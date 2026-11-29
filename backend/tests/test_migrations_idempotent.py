@@ -11,11 +11,10 @@ import hashlib
 import sqlite3
 
 import pytest
-from sqlmodel import Session, select
-
 from app.db import get_engine
 from app.migrate import migrate, schema_hash, verify_migration
 from app.models import Job, ScheduleRun
+from sqlmodel import Session, select
 
 # A representative pre-Phase-2 schema: only the original tables, with no
 # edit-lineage columns and no Job/ScheduleRun tables.

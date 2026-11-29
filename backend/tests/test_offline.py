@@ -6,11 +6,10 @@ import json
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-from sqlmodel import Session
-
 from app import netguard
 from app.db import get_engine
 from app.models import ContentItem
+from sqlmodel import Session
 
 
 class _StubLLM(BaseHTTPRequestHandler):
@@ -39,7 +38,7 @@ def test_full_generation_with_egress_denied(persona):
     port = server.server_address[1]
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        from app.config import get_settings, reload_settings
+        from app.config import get_settings
 
         old_url = get_settings().llm_base_url
         get_settings().llm_base_url = f"http://127.0.0.1:{port}/v1"

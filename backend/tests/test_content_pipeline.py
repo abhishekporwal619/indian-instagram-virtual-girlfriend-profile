@@ -6,12 +6,11 @@ import io
 from pathlib import Path as _P
 
 import pytest
-from PIL import Image
-from sqlmodel import Session, select
-
 from app.db import get_engine
 from app.models import ContentItem, IdentityKit
 from app.services.content_service import ContentService, PipelineError
+from PIL import Image
+from sqlmodel import Session, select
 
 
 class FakeText:
@@ -111,7 +110,6 @@ def test_image_retry_then_reject_below_threshold(persona):
     with Session(get_engine()) as s:
         kit = s.exec(select(IdentityKit).where(IdentityKit.persona_id == persona.id)).first()
     # create a reference image that the fake output cannot match
-    import pathlib
 
     from app.config import get_settings
 

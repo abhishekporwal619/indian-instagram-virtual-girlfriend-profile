@@ -21,7 +21,7 @@ ST-19: Accounts tab (Phase 4) — account cards + publish history
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any, cast
 
 from fastapi import APIRouter, HTTPException, Request
@@ -31,8 +31,15 @@ from sqlmodel import Session, select
 from ..audit import append_audit
 from ..db import get_engine
 from ..models import AccountCredential, AuditLog, ContentItem, IdentityKit, Persona
-from ..schemas import (ActivityItem, ConnectionListOut, GuidanceItem, PersonaDetailOut,
-                       PersonaOut, PersonaUpdate, PlaybookItem, IdentityKitOut)
+from ..schemas import (
+    ActivityItem,
+    GuidanceItem,
+    IdentityKitOut,
+    PersonaDetailOut,
+    PersonaOut,
+    PersonaUpdate,
+    PlaybookItem,
+)
 from ..services import credentials as cred_svc
 from ..services.activity import activity as activity_feed
 from ..services.coach import guidance
@@ -82,9 +89,8 @@ def persona_detail(slug: str):
             elif i.status == "published":
                 if last_published is None or i.created_at > last_published:
                     last_published = i.created_at
-            elif i.status == "rejected":
-                if last_rejected is None or i.created_at > last_rejected:
-                    last_rejected = i.created_at
+            elif i.status == "rejected" and (last_rejected is None or i.created_at > last_rejected):
+                last_rejected = i.created_at
         cred = session.exec(select(AccountCredential).where(AccountCredential.persona_id == persona.id)).first()
         cred_info = {
             "credential_exists": bool(cred),
@@ -185,8 +191,8 @@ def _age_days(created_at: datetime | None) -> int | None:
     if created_at is None:
         return None
     if created_at.tzinfo is None:
-        created_at = created_at.replace(tzinfo=timezone.utc)
-    return max(0, (datetime.now(timezone.utc) - created_at).days)
+        created_at = created_at.replace(tzinfo=UTC)
+    return max(0, (datetime.now(UTC) - created_at).days)
 
 
 def _last_verify(session: Session, credential_id: str | None) -> tuple[str, str | None]:

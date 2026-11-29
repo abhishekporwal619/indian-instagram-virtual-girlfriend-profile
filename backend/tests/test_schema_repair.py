@@ -11,7 +11,6 @@ import sqlite3
 
 from app.config import PROJECT_ROOT  # noqa: F401  (import check)
 from app.db import get_engine, init_db
-from app.models import AuditLog
 
 
 def _ddl(path) -> str:
@@ -51,9 +50,8 @@ def test_legacy_bigint_auditlog_pk_is_repaired(studio_env):
     assert "BIGINT" not in ddl
     assert "INTEGER" in ddl
     # and inserts actually work now
-    from sqlmodel import Session
-
     from app.audit import append_audit
+    from sqlmodel import Session
 
     with Session(engine) as s:
         row = append_audit(s, actor="test", action="repair-check")

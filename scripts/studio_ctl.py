@@ -156,7 +156,7 @@ def status() -> int:
         s = SERVICES[name]
         pidf = PIDDIR / f"{name}.pid"
         pid = pidf.read_text().strip() if pidf.exists() else "-"
-        print(f"{name:10s} {s['port']:6d} {str(listening(s['port'])):>8s} "
+        print(f"{name:10s} {s['port']:6d} {listening(s['port'])!s:>8s} "
               f"{http_status(s['port'], s['probe']):>6s}  {pid}")
     return 0
 

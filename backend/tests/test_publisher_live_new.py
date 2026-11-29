@@ -12,12 +12,11 @@ Test scenarios:
 from __future__ import annotations
 
 import pytest
-from sqlmodel import Session, select
-
 from app.db import get_engine
 from app.models import AccountCredential, ApprovalQueue, ContentItem, Persona
 from app.services import approval as approval_svc
 from app.services import publisher as publisher_svc
+from sqlmodel import Session, select
 
 
 def _draft(s: Session, persona_id: str, *, disclosure=True, kind="image"):
@@ -172,9 +171,9 @@ def test_failed_publish_stays_recoverable_with_audit_log(persona, monkeypatch):
     A failed publish logs an audit entry with the error and leaves the item
     in a recoverable state (approved, not published).
     """
-    from app.models import AuditLog
     from app.config import get_settings
     from app.db import get_engine
+    from app.models import AuditLog
 
     with Session(get_engine()) as s:
         item = _draft(s, persona.id)
@@ -273,9 +272,9 @@ def test_live_publish_path_calls_media_then_media_publish(persona, monkeypatch):
     
     The publisher must make BOTH calls in sequence for a live publish to succeed.
     """
-    from app.models import ContentItem
     from app.config import get_settings
     from app.db import get_engine
+    from app.models import ContentItem
 
     # Happy path: both calls succeed
     media_resp = _StubResponse(201, id="ig_media_123")
@@ -315,9 +314,9 @@ def test_live_publish_path_requires_both_media_and_publish_calls(persona, monkey
     If /media succeeds but /media_publish fails, the item must NOT be marked published.
     The live path requires both calls to succeed.
     """
-    from app.models import ContentItem
     from app.config import get_settings
     from app.db import get_engine
+    from app.models import ContentItem
 
     # /media succeeds, /media_publish fails
     media_resp = _StubResponse(201, id="ig_media_123")
@@ -357,9 +356,9 @@ def test_live_publish_path_requires_both_media_and_publish_calls(persona, monkey
 
 def test_publish_429_raises_and_records_backoff(persona, monkeypatch):
     """A live publish that gets a 429 must fail loudly AND back the host off."""
-    from app.models import ContentItem
     from app.config import get_settings
     from app.db import get_engine
+    from app.models import ContentItem
 
     with Session(get_engine()) as s:
         item = _draft(s, persona.id)
@@ -399,9 +398,9 @@ def test_live_publish_with_dry_run_credential_stays_dry_run(persona, monkeypatch
     Even if /media and /media_publish would succeed, a credential with dry_run_only=true
     must keep the publish in dry-run mode.
     """
-    from app.models import ContentItem
     from app.config import get_settings
     from app.db import get_engine
+    from app.models import ContentItem
 
     with Session(get_engine()) as s:
         item = _draft(s, persona.id)

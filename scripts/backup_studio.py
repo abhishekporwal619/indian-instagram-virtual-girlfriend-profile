@@ -12,11 +12,10 @@ Usage:
 Output:
     Backups stored in backups/ directory with timestamped names.
 """
+import argparse
 import os
 import shutil
-import sqlite3
 from datetime import datetime
-import argparse
 
 WORKSPACE = r"C:\HERMES\indian-instagram-virtual-girlfriend-profile"
 BACKUP_DIR = os.path.join(WORKSPACE, "backups")

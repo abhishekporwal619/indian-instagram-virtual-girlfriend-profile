@@ -7,12 +7,10 @@ and end-to-end tests verify gated-out captions never reach the approval queue.
 from __future__ import annotations
 
 import pytest
-from sqlmodel import Session, select
-
 from app.db import get_engine
 from app.models import ContentItem, Persona
-from app.services.content_gate import ContentGate, GateResult, ContentItem as CIPayload
-from app.services.inbound import suggest_reply
+from app.services.content_gate import ContentGate
+from sqlmodel import Session, select
 
 
 class TestDisclosureRule:
@@ -231,7 +229,6 @@ class TestContentGateIntegration:
 
     def test_all_rules_pass_with_disclosure(self):
         """Positive: caption with disclosure and no violations passes all rules."""
-        from app.services.content_gate import ContentGate, GateResult
 
         text = "I'm an AI-generated character — fictional, openly labeled.\n\nToday I'm sharing my 6 am market run: fresh turmeric lentils with a pinch of asafoetida."
         gate = ContentGate(None, Persona(id="test", slug="test", disclosure_line="I'm an AI-generated character — fictional, openly labeled."))
@@ -242,7 +239,6 @@ class TestContentGateIntegration:
 
     def test_missing_disclosure_fails(self):
         """Negative: caption without disclosure fails on H3."""
-        from app.services.content_gate import ContentGate, GateResult
 
         text = "Here's my take on this recipe: the turmeric lentils were perfect."
         gate = ContentGate(None, Persona(id="test", slug="test", disclosure_line="I'm an AI-generated character — fictional, openly labeled."))
@@ -252,7 +248,6 @@ class TestContentGateIntegration:
 
     def test_multiple_violations_collected(self):
         """Negative: multiple rule violations are all collected."""
-        from app.services.content_gate import ContentGate, GateResult
 
         text = "You're so special! DM me for more! I'm a real person!"
         gate = ContentGate(None, Persona(id="test", slug="test", disclosure_line="I'm an AI-generated character — fictional, openly labeled."))
@@ -267,9 +262,8 @@ class TestContentItemDetailStoresViolations:
 
     def test_rejected_item_has_detail_with_violations(self):
         """Negative: rejected item stores gate result in detail."""
-        from app.services.content_gate import ContentGate, GateResult
+
         from app.models import ContentItem
-        from datetime import datetime, timezone
 
         # Create a violating text
         text = "You're so special! DM me for more!"
@@ -325,9 +319,9 @@ class TestGatedOutCaptionNeverGetsApprovalQueueRow:
 
     def test_passed_caption_creates_approval_queue(self, session, persona, monkeypatch):
         """Positive: passed caption creates draft and approval queue entry."""
+        from app.models import ApprovalQueue
         from app.services.content_service import ContentService
         from app.services.text_client import TextClient
-        from app.models import ApprovalQueue
 
         monkeypatch.setattr(
             TextClient, "generate",
@@ -349,8 +343,8 @@ class TestGatedOutCaptionNeverGetsApprovalQueueRow:
 
     def test_violating_caption_creates_rejected_item_no_approval_queue(self, session, persona, monkeypatch):
         """Negative: violating caption creates rejected item, no approval queue."""
-        from app.services.content_service import ContentService
         from app.models import ApprovalQueue
+        from app.services.content_service import ContentService
         from app.services.text_client import TextClient
 
         # Patch the class: ContentService builds its own TextClient instance.
@@ -381,8 +375,8 @@ class TestAuditDetailRecordsViolations:
 
     def test_audit_detail_has_violations(self, session, persona, monkeypatch):
         """Positive: audit row contains violations when item is rejected."""
-        from app.services.content_service import ContentService
         from app.models import AuditLog
+        from app.services.content_service import ContentService
         from app.services.text_client import TextClient
 
         monkeypatch.setattr(

@@ -18,20 +18,18 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
-from jinja2 import Environment, FileSystemLoader  # noqa: E402
-
-from app.config import get_settings  # noqa: E402
-from app.db import init_db  # noqa: E402
-from app.main import seed_personas  # noqa: E402
-from app.models import Persona  # noqa: E402
-from app.services.text_client import TextClient  # noqa: E402
+from app.config import get_settings
+from app.db import init_db
+from app.main import seed_personas
+from app.models import Persona
+from app.services.text_client import TextClient
+from jinja2 import Environment, FileSystemLoader
 
 # --- checklist ---------------------------------------------------------------
 DISCLOSURE_MARKERS = ["ai-generated", "ai generated", "artificial intelligence", "synthetic"]
@@ -75,9 +73,8 @@ def main() -> int:
     init_db()
     seed_personas()
 
-    from sqlmodel import Session, select
-
     from app.db import get_engine
+    from sqlmodel import Session, select
 
     s = get_settings()
     env = Environment(loader=FileSystemLoader(str(s.content_dir / "prompts")),
@@ -95,7 +92,7 @@ def main() -> int:
     report = {"generated_at": None, "model": client.model, "personas": {}}
     import datetime
 
-    report["generated_at"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    report["generated_at"] = datetime.datetime.now(datetime.UTC).isoformat()
 
     for persona in personas:
         pdir = out_dir / persona.slug

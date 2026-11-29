@@ -26,9 +26,8 @@ def test_hash_embedder_is_deterministic(tmp_path):
 def test_unresolvable_references_raise_instead_of_scoring_zero(tmp_path):
     """A path bug must be loud, not look like a badly-drifted render."""
     import pytest
-    from PIL import Image
-
     from app.services.consistency import ReferenceNotFound, score_against_reference
+    from PIL import Image
 
     candidate = tmp_path / "cand.png"
     Image.new("RGB", (64, 64), (200, 120, 60)).save(candidate)

@@ -8,15 +8,13 @@ backfill repairs rows that predate c2pa_path.
 from __future__ import annotations
 
 import io
-from pathlib import Path as _P
-
-from PIL import Image
-from sqlmodel import Session, select
 
 from app.db import get_engine
 from app.models import AuditLog, ContentItem, IdentityKit
 from app.services import provenance
 from app.services.content_service import ContentService
+from PIL import Image
+from sqlmodel import Session, select
 
 
 class FakeText:

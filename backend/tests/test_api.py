@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -93,8 +94,8 @@ def test_metrics_report_safety_blocks_and_restore_proof(client, monkeypatch, tmp
     restore log), never inferred or padded with a zero.
     """
     from app.api import core as core_mod
-    from app.db import get_engine
     from app.audit import append_audit
+    from app.db import get_engine
     from sqlmodel import Session
 
     with Session(get_engine()) as s:
@@ -131,9 +132,9 @@ def test_publish_unapproved_returns_client_error_not_server_error(client, person
     clearly communicates the precondition failure to the client (and clients can surface it
     as a friendly message).
     """
-    from app.models import ContentItem, ApprovalQueue
     from app.db import get_engine
-    from sqlmodel import Session, select
+    from app.models import ApprovalQueue, ContentItem
+    from sqlmodel import Session
 
     with Session(get_engine()) as s:
         item = ContentItem(persona_id=persona.id, kind="image", status="draft", disclosure=True,
@@ -161,12 +162,10 @@ def test_job_status_returns_terminal_status_without_blocking(client):
     3. Return the response promptly (well under a second) for a completed job.
     4. The terminal-state set must match backend/app/worker.py (done, error, queued).
     """
-    from app.worker import worker
-    import time
+
+    from app.schemas import GenerateRequest
 
     # Submit a fake generate job to get a job_id
-    from app.services import content_service as content_svc
-    from app.schemas import GenerateRequest
 
     # Submit a generate job (will complete instantly in dry_run mode)
     req = GenerateRequest(persona_slug="ananya-iyer", kind="caption", prompt="hello", batch_size=1)
@@ -198,8 +197,6 @@ def test_job_status_list_returns_terminal_states(client):
     The worker uses terminal statuses: "done", "error", "queued" (see worker.py).
     This test asserts that the list endpoint returns jobs with these expected states.
     """
-    from app.worker import worker
-    from app.services import content_service as content_svc
     from app.schemas import GenerateRequest
 
     # Submit a generate job
@@ -210,9 +207,7 @@ def test_job_status_list_returns_terminal_states(client):
     job_id = body["job_id"]
 
     # List jobs and verify the submitted job appears with a valid status
-    start = time.perf_counter()
     r = _get_with_timeout(client, "/api/jobs")
-    elapsed = time.perf_counter() - start
     assert r.status_code == 200
     jobs = r.json()
     found = None

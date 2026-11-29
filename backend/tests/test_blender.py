@@ -7,14 +7,13 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from PIL import Image
-from sqlmodel import Session, select
-
 from app.audit import verify_chain
 from app.config import get_settings
 from app.db import get_engine
 from app.models import ApprovalQueue, AuditLog, ContentItem
 from app.services import blender as svc
+from PIL import Image
+from sqlmodel import Session, select
 
 
 def _configure(monkeypatch, tmp_path: Path) -> tuple[Path, Path]:

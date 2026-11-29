@@ -22,12 +22,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
-from sqlmodel import Session, select  # noqa: E402
-
-from app.config import PROJECT_ROOT, get_settings  # noqa: E402
-from app.db import get_engine, init_db  # noqa: E402
-from app.models import Persona  # noqa: E402
-from app.services.identity_refs import import_kit_refs  # noqa: E402
+from app.config import PROJECT_ROOT, get_settings
+from app.db import get_engine, init_db
+from app.models import Persona
+from app.services.identity_refs import import_kit_refs
+from sqlmodel import Session, select
 
 
 def main() -> int:

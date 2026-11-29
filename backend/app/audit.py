@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import desc, func, insert
@@ -80,7 +80,7 @@ def append_audit(
     stmt = (
         insert(AuditLog)
         .values(
-            ts=datetime.now(timezone.utc),
+            ts=datetime.now(UTC),
             actor=actor,
             action=action,
             subject_type=subject_type,

@@ -22,7 +22,7 @@ for slug, status in personas:
     print(f"   - {slug}: {status}")
 
 # 2. Content items per persona
-print(f"\n2. CONTENT ITEMS PER PERSONA:")
+print("\n2. CONTENT ITEMS PER PERSONA:")
 cur.execute("""
     SELECT p.slug, COUNT(*) as count, 
            GROUP_CONCAT(ci.status) as statuses
@@ -35,7 +35,7 @@ for slug, count, statuses in cur.fetchall():
     print(f"   {slug}: {count} items (statuses: {statuses})")
 
 # 3. Check for orphan audit rows
-print(f"\n3. ORPHAN AUDIT ROWS:")
+print("\n3. ORPHAN AUDIT ROWS:")
 cur.execute("""
     SELECT COUNT(*) 
     FROM auditlog 
@@ -48,7 +48,7 @@ orphan_count = cur.fetchone()[0]
 print(f"   Orphan audit rows: {orphan_count}")
 
 # 4. Expired queue rows
-print(f"\n4. EXPIRED QUEUE ROWS:")
+print("\n4. EXPIRED QUEUE ROWS:")
 now = datetime.now()
 expired_threshold = now - timedelta(hours=24)
 cur.execute("""
@@ -65,7 +65,7 @@ if earliest:
         print(f"   Latest: {latest}")
 
 # 5. Generated content distribution
-print(f"\n5. GENERATED CONTENT DISTRIBUTION:")
+print("\n5. GENERATED CONTENT DISTRIBUTION:")
 cur.execute("""
     SELECT p.slug, ci.kind, COUNT(*) as count,
            AVG(LENGTH(ci.full_prompt)) as avg_prompt_len
@@ -79,7 +79,7 @@ for persona_slug, kind, count, avg_len in cur.fetchall():
     print(f"   {persona_slug}, {kind}: {count} items (avg prompt len: {avg_len:.0f})")
 
 # 6. Payload paths referenced in DB but missing on disk
-print(f"\n6. MISSING PAYLOAD FILES:")
+print("\n6. MISSING PAYLOAD FILES:")
 cur.execute("""
     SELECT DISTINCT payload_path
     FROM contentitem
@@ -95,7 +95,7 @@ for row in cur.fetchall():
 print(f"   Total missing: {missing_count}")
 
 # 7. System state
-print(f"\n7. SYSTEM STATE:")
+print("\n7. SYSTEM STATE:")
 cur.execute("SELECT key, value FROM systemstate")
 for key, value in cur.fetchall():
     print(f"   {key}: {value}")

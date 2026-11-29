@@ -20,12 +20,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
-from app.db import init_db  # noqa: E402
-from app.main import seed_personas  # noqa: E402
-from app.models import IdentityKit, Persona  # noqa: E402
-from sqlmodel import Session, select  # noqa: E402
-
-from app.db import get_engine  # noqa: E402
+from app.db import (
+    get_engine,
+    init_db,
+)
+from app.main import seed_personas
+from app.models import IdentityKit, Persona
+from sqlmodel import Session, select
 
 LABEL_SPEC = """# AI-generated label placement (brand kit)
 

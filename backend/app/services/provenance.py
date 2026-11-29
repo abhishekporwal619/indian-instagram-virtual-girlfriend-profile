@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import argparse
 import logging
-
 from pathlib import Path
 
 from sqlmodel import Session, select

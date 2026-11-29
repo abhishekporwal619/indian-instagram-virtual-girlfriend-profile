@@ -24,7 +24,7 @@ sys.path.insert(0, str(ROOT / "backend"))
 
 
 class _StubLLM(BaseHTTPRequestHandler):
-    def do_POST(self):  # noqa: N802
+    def do_POST(self):
         n = int(self.headers.get("Content-Length", 0))
         self.rfile.read(n)
         body = json.dumps({"choices": [{"message": {
@@ -67,13 +67,11 @@ def main() -> int:
     # 2. full generation with the guard active
     netguard.BLOCKED_ATTEMPTS.clear()
     try:
-        from app.db import init_db
+        from app.db import get_engine, init_db
         from app.main import seed_personas
         from app.models import ContentItem
         from app.services.content_service import ContentService
         from sqlmodel import Session
-
-        from app.db import get_engine
 
         init_db()
         seed_personas()
@@ -83,7 +81,7 @@ def main() -> int:
             item = s.get(ContentItem, ids[0])
             ok = item is not None and item.status == "draft"
         results.append(("full generation completed (text → draft)", bool(ok), f"item {ids[0][:8]}"))
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         results.append(("full generation completed (text → draft)", False, f"{type(exc).__name__}: {exc}"))
     finally:
         server.shutdown()

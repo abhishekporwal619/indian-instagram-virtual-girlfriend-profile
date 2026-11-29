@@ -7,9 +7,8 @@ code is exercised directly by the tests. All model calls are loopback (netguard)
 from __future__ import annotations
 
 import hashlib
-import json
 import random
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader
@@ -17,18 +16,30 @@ from sqlmodel import Session, select
 
 from ..audit import append_audit
 from ..config import PROJECT_ROOT, get_settings
-from ..models import (APPROVAL_STATUS, CONTENT_STATUS, PERSONA_STATUS, ApprovalQueue,
-                      ContentItem, IdentityKit, LibraryEntry, Persona)
+from ..models import (
+    ApprovalQueue,
+    ContentItem,
+    IdentityKit,
+    LibraryEntry,
+    Persona,
+)
 from .approval import ApprovalError
-from .consistency import (EmbeddingError, ReferenceNotFound, get_embedder, phash_hamming,
-                          phash_of, score_against_reference)
+from .consistency import (
+    EmbeddingError,
+    ReferenceNotFound,
+    get_embedder,
+    phash_hamming,
+    phash_of,
+    score_against_reference,
+)
+from .content_gate import ContentGate
 from .image_client import ImageClient, ImageError
 from .labeling import burn_label, sidecar_path_for
 from .photo_realism import negatives as photorealism_negatives
 from .photo_realism import positives as photorealism_positives
-from .safety import SafetyVerdict, check as safety_check
-from .text_client import TextClient, TextError
-from .content_gate import ContentGate
+from .safety import SafetyVerdict
+from .safety import check as safety_check
+from .text_client import TextClient
 
 
 class PipelineError(RuntimeError):
@@ -189,7 +200,7 @@ def update_library(session: Session, key: str, content: str,
         tmp.replace(path)
         row.content = content
         row.sha256 = new_hash
-        row.updated_at = datetime.now(timezone.utc)
+        row.updated_at = datetime.now(UTC)
         row.updated_by = actor
         session.add(row)
         append_audit(session, actor=actor, action="library_update", subject_type="library_file",
@@ -555,7 +566,7 @@ class ContentService:
         return False
 
     def _enqueue(self, session, item: ContentItem, actor: str) -> None:
-        expires = datetime.now(timezone.utc) + timedelta(days=7)
+        expires = datetime.now(UTC) + timedelta(days=7)
         q = ApprovalQueue(content_item_id=item.id, status="pending", expires_at=expires)
         session.add(q)
         session.flush()
@@ -609,7 +620,7 @@ class ContentService:
         session.add(new_item)
         session.flush()  # Generate ID before referencing it in queue/audit rows.
 
-        expires = datetime.now(timezone.utc) + timedelta(days=7)
+        expires = datetime.now(UTC) + timedelta(days=7)
         q = ApprovalQueue(content_item_id=new_item.id, status="pending", expires_at=expires)
         session.add(q)
         session.flush()

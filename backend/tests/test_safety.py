@@ -18,14 +18,13 @@ import pathlib
 
 import numpy as np
 import pytest
-from PIL import Image
-from sqlmodel import Session, select
-
-from app.config import get_settings, reload_settings
+from app.config import get_settings
 from app.db import get_engine
-from app.models import ApprovalQueue, ContentItem, IdentityKit
+from app.models import ApprovalQueue, ContentItem
 from app.services import safety as safety_mod
 from app.services.content_service import ContentService
+from PIL import Image
+from sqlmodel import Session, select
 
 
 class FakeImage:
@@ -73,7 +72,7 @@ def _png_bytes(color=(200, 160, 140)) -> bytes:
     return buf.getvalue()
 
 
-def _stub_weights(tmp_path) -> "pathlib.Path":
+def _stub_weights(tmp_path) -> pathlib.Path:
     """A present-but-fake weights file.
 
     `check()` now fails on a missing weights path *before* decoding the image, so every test that

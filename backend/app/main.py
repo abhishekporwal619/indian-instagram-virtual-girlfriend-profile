@@ -15,9 +15,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from sqlmodel import Session, select
 
-from .api import core_router, library_router, management_router, audit_router, blender_router
+from .api import (
+    audit_router,
+    blender_router,
+    core_router,
+    library_router,
+    management_router,
+)
 from .config import get_settings
-from .db import init_db, read_kill_switch
+from .db import init_db
 from .models import IdentityKit, Persona
 from .services.content_service import ContentService
 from .services.scheduler import SchedulerService

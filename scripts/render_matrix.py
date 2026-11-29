@@ -11,23 +11,24 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
-from app.config import get_settings  # noqa: E402
-from app.db import init_db  # noqa: E402
-from app.main import seed_personas  # noqa: E402
-from app.models import IdentityKit, Persona  # noqa: E402
-from app.services.consistency import get_embedder, score_against_reference  # noqa: E402
-from app.services.content_service import image_prompt_from_kit  # noqa: E402
-from app.services.image_client import DEFAULT_IP_WEIGHT, ImageClient  # noqa: E402
-from app.services.labeling import burn_label  # noqa: E402
-from sqlmodel import Session, select  # noqa: E402
-
-from app.db import get_engine  # noqa: E402
+from app.config import get_settings
+from app.db import (
+    get_engine,
+    init_db,
+)
+from app.main import seed_personas
+from app.models import IdentityKit, Persona
+from app.services.consistency import get_embedder, score_against_reference
+from app.services.content_service import image_prompt_from_kit
+from app.services.image_client import DEFAULT_IP_WEIGHT, ImageClient
+from app.services.labeling import burn_label
+from sqlmodel import Session, select
 
 POSES = ["front-facing", "three-quarter", "profile"]
 LIGHTING = ["soft window light", "courtyard shade, warm bounce"]
@@ -132,7 +133,7 @@ def main() -> int:
                 "threshold": threshold,
                 "matrix_pass": bool(passed >= 11 and verified),
                 "embedder": embedder.name,
-                "scored_at": datetime.now(timezone.utc).isoformat(),
+                "scored_at": datetime.now(UTC).isoformat(),
                 "scores": scores,
             }
             (mdir / "scores.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")

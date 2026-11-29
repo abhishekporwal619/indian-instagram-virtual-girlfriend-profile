@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from functools import lru_cache
 from pathlib import Path
 
@@ -98,8 +97,9 @@ def get_settings() -> Settings:
 
     # Load persisted switches from DB (fail open to defaults if the DB is unavailable).
     try:
+        from sqlmodel import Session, create_engine, select
+
         from .models import SystemState
-        from sqlmodel import Session, select, create_engine
         engine = create_engine(f"sqlite:///{s.db_path}")
         with Session(engine) as session:
             keys = {"global_kill_switch", "guardrails_enabled"}

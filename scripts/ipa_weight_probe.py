@@ -12,8 +12,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
-from app.services.consistency import InsightFaceEmbedder  # noqa: E402
-from app.services.image_client import ImageClient  # noqa: E402
+from app.services.consistency import InsightFaceEmbedder
+from app.services.image_client import ImageClient
 
 ANCHOR = ROOT / "assets/personas/zoya-khan/reference/front.png"
 

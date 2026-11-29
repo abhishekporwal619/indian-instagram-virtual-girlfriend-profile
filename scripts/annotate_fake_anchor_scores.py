@@ -24,16 +24,15 @@ from __future__ import annotations
 import argparse
 import shutil
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 
-from sqlmodel import Session, select  # noqa: E402
-
-from app.audit import append_audit  # noqa: E402
-from app.db import get_engine  # noqa: E402
-from app.models import ContentItem  # noqa: E402
+from app.audit import append_audit
+from app.db import get_engine
+from app.models import ContentItem
+from sqlmodel import Session, select
 
 SUSPECT_SCORE = 1.0
 MARK = "unscored_no_reference"
@@ -90,7 +89,7 @@ def main() -> int:
                 payload={"field": "consistency_score", "from": old, "to": None,
                          "reason": "fabricated first-run anchor (no canonical reference)"},
                 detail={"source": "scripts/annotate_fake_anchor_scores.py",
-                        "at": datetime.now(timezone.utc).isoformat(timespec="seconds")},
+                        "at": datetime.now(UTC).isoformat(timespec="seconds")},
             )
         session.commit()
         print(f"annotated {len(suspects)} item(s); score set to NULL, audit rows appended")

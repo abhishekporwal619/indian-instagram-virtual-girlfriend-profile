@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import httpx
-
 from ..config import get_settings
 from ..netguard import EgressBlocked, async_client, sync_client
 

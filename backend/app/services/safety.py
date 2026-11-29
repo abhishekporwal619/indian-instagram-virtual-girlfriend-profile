@@ -31,7 +31,7 @@ class SafetyError(RuntimeError):
 
 
 class SafetyVerdict:
-    __slots__ = ("safe", "nsfw_prob", "threshold", "error")
+    __slots__ = ("error", "nsfw_prob", "safe", "threshold")
 
     def __init__(self, safe: bool, nsfw_prob: float, threshold: float, error: str | None = None):
         self.safe = safe
@@ -83,7 +83,7 @@ def classify(image: Image.Image, model_path, threshold: float) -> float:
     name = inputs[0].name
     try:
         logits = session.run(None, {name: preprocess(image)})[0]
-    except Exception as exc:  # noqa: BLE001 - surfaced verbatim to the audit log
+    except Exception as exc:
         raise SafetyError(f"safety inference failed: {exc}") from exc
 
     row = np.asarray(logits, dtype=np.float64).reshape(-1)
@@ -128,7 +128,7 @@ def check(image_source, model_path=None, threshold: float | None = None) -> Safe
         prob = classify(img, path, thr)
     except SafetyError as exc:
         return SafetyVerdict(safe=False, nsfw_prob=1.0, threshold=thr, error=str(exc))
-    except Exception as exc:  # noqa: BLE001 - unreadable/corrupt image is unverified, not safe
+    except Exception as exc:
         return SafetyVerdict(safe=False, nsfw_prob=1.0, threshold=thr,
                              error=f"could not read image: {exc}")
 

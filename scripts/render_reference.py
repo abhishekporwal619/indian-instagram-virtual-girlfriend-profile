@@ -18,17 +18,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
-from PIL import Image, ImageDraw  # noqa: E402
-
-from app.config import get_settings  # noqa: E402
-from app.db import init_db  # noqa: E402
-from app.main import seed_personas  # noqa: E402
-from app.models import IdentityKit, Persona  # noqa: E402
-from app.services.content_service import image_prompt_from_kit  # noqa: E402
-from app.services.image_client import DEFAULT_IP_WEIGHT, ImageClient  # noqa: E402
-from sqlmodel import Session, select  # noqa: E402
-
-from app.db import get_engine  # noqa: E402
+from app.db import (
+    get_engine,
+    init_db,
+)
+from app.main import seed_personas
+from app.models import IdentityKit, Persona
+from app.services.content_service import image_prompt_from_kit
+from app.services.image_client import DEFAULT_IP_WEIGHT, ImageClient
+from PIL import Image, ImageDraw
+from sqlmodel import Session, select
 
 VIEWS = {
     "front": {"pose": "front-facing portrait, direct gaze, neutral expression"},
@@ -76,7 +75,6 @@ def main() -> int:
 
     init_db()
     seed_personas()
-    s = get_settings()
     client = ImageClient()
 
     with Session(get_engine()) as session:

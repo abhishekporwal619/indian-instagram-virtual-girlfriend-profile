@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from app.services import scheduler as scheduler_mod
-from app.services.content_service import KilledError
 
 
 def test_scheduler_job_generates_drafts_only(persona, monkeypatch):
@@ -41,8 +40,8 @@ def _sync(svc, monkeypatch, arm, persona):
     from app.config import get_settings
 
     monkeypatch.setattr(get_settings(), "arm_scheduler", arm, raising=False)
-    from sqlmodel import Session
     from app.db import get_engine
+    from sqlmodel import Session
 
     with Session(get_engine()) as session:
         return svc.sync_jobs(session)
@@ -74,9 +73,9 @@ def test_sync_jobs_arms_at_configured_clock_time(persona, monkeypatch):
 
 def test_sync_jobs_drops_disabled_cadence(persona, monkeypatch):
     """`enabled: false` must actually remove the job, not just cosmetically report it."""
-    from sqlmodel import Session, select
     from app.db import get_engine
     from app.models import Persona
+    from sqlmodel import Session, select
 
     svc = scheduler_mod.SchedulerService()
     _sync(svc, monkeypatch, True, persona)

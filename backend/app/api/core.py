@@ -18,7 +18,7 @@ import subprocess
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -29,19 +29,38 @@ from sqlmodel import Session, col, select
 
 from ..audit import append_audit, verify_chain
 from ..config import get_settings, reload_settings
-from ..db import (get_engine, persist_automation_mode, persist_kill_switch,
-                  read_automation_mode, read_kill_switch, VALID_AUTOMATION_MODES)
+from ..db import (
+    VALID_AUTOMATION_MODES,
+    get_engine,
+    persist_automation_mode,
+    persist_kill_switch,
+    read_automation_mode,
+    read_kill_switch,
+)
 from ..models import ApprovalQueue, AuditLog, ContentItem, Persona
-from ..schemas import (ApprovalDecision, AutomationModeRequest, BatchApproval,
-                       BatchApprovalConfirmation, BatchWarning, EditCaptionRequest,
-                       ExportBundleRequest, GenerateRequest, GuardrailsRequest, KillSwitch, MetricRow,
-                       PersonaCreate, PersonaOut)
+from ..schemas import (
+    ApprovalDecision,
+    AutomationModeRequest,
+    BatchApproval,
+    BatchApprovalConfirmation,
+    BatchWarning,
+    EditCaptionRequest,
+    ExportBundleRequest,
+    GenerateRequest,
+    GuardrailsRequest,
+    KillSwitch,
+    MetricRow,
+    PersonaCreate,
+    PersonaOut,
+)
 from ..services import approval as approval_svc
 from ..services import guardrails as guardrails_svc
 from ..services import inbound as inbound_svc
 from ..services import publisher as publisher_svc
-from ..services.content_service import _engine
-from ..services.content_service import ContentService, PipelineError, KilledError
+from ..services.content_service import (
+    ContentService,
+    _engine,
+)
 
 log = logging.getLogger("studio.api")
 
@@ -411,7 +430,7 @@ def system_backup(body: dict | None = None):
     """Copy the DB + content tree into backups/<timestamp>/ and record it in the audit chain."""
     reason = str((body or {}).get("reason") or "")[:200]
     s = get_settings()
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     name = f"backup-{stamp}-{os.urandom(3).hex()}"
     if not SAFE_BACKUP_NAME.fullmatch(name):
         raise HTTPException(400, "invalid generated backup name")
@@ -438,7 +457,7 @@ def system_backup(body: dict | None = None):
         db_sha = hashlib.sha256((staging / "studio.db").read_bytes()).hexdigest()
         meta = {
             "name": name,
-            "created_at": datetime.now(timezone.utc).isoformat(),
+            "created_at": datetime.now(UTC).isoformat(),
             "reason": reason,
             "db_sha256": db_sha,
             "stats": _db_stats(),
@@ -557,7 +576,7 @@ def system_restore(body: dict):
     # operation beside the backups instead of appending to the restored chain.
     with (BACKUPS_DIR / "restore-log.jsonl").open("a", encoding="utf-8") as f:
         f.write(json.dumps({
-            "ts": datetime.now(timezone.utc).isoformat(),
+            "ts": datetime.now(UTC).isoformat(),
             "name": name, "force": force, "db_sha256": db_sha,
         }) + "\n")
     return {"ok": True, "name": name, "db_sha256": db_sha, "force": force}
@@ -985,7 +1004,7 @@ def metrics():
             try:
                 then = datetime.fromisoformat(restore_last)
                 restore_age_days = round(
-                    (datetime.now(timezone.utc) - then).total_seconds() / 86400.0, 2
+                    (datetime.now(UTC) - then).total_seconds() / 86400.0, 2
                 )
             except ValueError:
                 restore_age_days = None
@@ -1025,7 +1044,7 @@ def metrics():
 # Schedule Cadence API (Phase 4)
 # =============================================================================
 
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 
 
 def _cadence(persona):
@@ -1048,7 +1067,7 @@ def _cadence(persona):
 
 def _next_run(days: int, hhmm: str, *, now=None) -> str:
     """Server-computed next slot for the cadence (no client-side guessing)."""
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     hour, minute = (int(part) for part in hhmm.split(":"))
     candidate = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
     if candidate <= now:

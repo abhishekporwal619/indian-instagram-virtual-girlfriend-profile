@@ -10,13 +10,11 @@ import json
 from pathlib import Path
 
 import pytest
-
-from fastapi.testclient import TestClient
-from sqlmodel import Session, select
-
 from app.audit import append_audit
 from app.db import get_engine
 from app.models import AccountCredential, AuditLog, ContentItem, Persona
+from fastapi.testclient import TestClient
+from sqlmodel import Session, select
 
 
 @pytest.fixture()

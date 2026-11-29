@@ -9,9 +9,7 @@ canned 429.
 from __future__ import annotations
 
 import pytest
-
 from app.services import publisher as publisher_svc
-
 
 # ---------------------------------------------------------------- rate limiter
 
@@ -103,10 +101,9 @@ def _approved_item_with_live_credential(session, persona):
 
 def test_graph_429_raises_and_records_backoff(persona, monkeypatch):
     """A live publish that gets a 429 must fail loudly AND back the host off."""
-    from sqlmodel import Session
-
     from app.config import get_settings
     from app.db import get_engine
+    from sqlmodel import Session
 
     with Session(get_engine()) as s:
         item_id = _approved_item_with_live_credential(s, persona)
@@ -134,10 +131,9 @@ def test_graph_429_raises_and_records_backoff(persona, monkeypatch):
 
 def test_non_429_graph_error_is_surfaced(persona, monkeypatch):
     """Other Graph API failures must carry the status code, not be swallowed."""
-    from sqlmodel import Session
-
     from app.config import get_settings
     from app.db import get_engine
+    from sqlmodel import Session
 
     with Session(get_engine()) as s:
         item_id = _approved_item_with_live_credential(s, persona)
@@ -159,11 +155,10 @@ def test_non_429_graph_error_is_surfaced(persona, monkeypatch):
 
 def test_successful_live_publish_marks_item_published(persona, monkeypatch):
     """Happy path: approved + live credential + 201 -> item becomes published, audit row written."""
-    from sqlmodel import Session
-
     from app.config import get_settings
     from app.db import get_engine
     from app.models import ContentItem
+    from sqlmodel import Session
 
     with Session(get_engine()) as s:
         item_id = _approved_item_with_live_credential(s, persona)

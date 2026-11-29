@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-from sqlmodel import Session
-
 from app.db import get_engine
 from app.models import ContentItem
 from app.services import inbound
+from sqlmodel import Session
 
 
 def test_sanitize_flags_instruction_like_content():

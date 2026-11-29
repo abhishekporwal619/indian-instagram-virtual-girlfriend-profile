@@ -7,12 +7,11 @@ A kill must survive a process restart and reload_settings(): it is stored in the
 from __future__ import annotations
 
 import pytest
-from fastapi.testclient import TestClient
-from sqlmodel import Session, select
-
 from app.config import get_settings, reload_settings
 from app.db import get_engine, persist_kill_switch, read_kill_switch
 from app.models import AuditLog, SystemState
+from fastapi.testclient import TestClient
+from sqlmodel import Session, select
 
 
 @pytest.fixture(autouse=True)
@@ -98,8 +97,7 @@ def test_all_four_read_sites_see_persisted_value():
     get_settings.cache_clear()
 
     from app.config import get_settings as site_get_settings
-    from app.services import inbound, publisher, scheduler
-    from app.services import content_service
+    from app.services import content_service, inbound, publisher, scheduler
 
     assert site_get_settings().global_kill_switch is True
     assert content_service.get_settings().global_kill_switch is True

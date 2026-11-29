@@ -13,17 +13,14 @@ Deterministic, local-only: plain Python/regex/jinja. No model calls.
 from __future__ import annotations
 
 import re
-from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from typing import Optional
+from datetime import UTC, datetime
 
 from sqlmodel import Session, select
 
 from ..audit import append_audit
 from ..config import get_settings
-from ..models import AuditLog, ContentItem, Persona
-
+from ..models import ContentItem, Persona
 
 # =============================================================================
 # Canonical disclosure lines (from DISCLOSURE.md §1-3)
@@ -290,7 +287,7 @@ class ContentGate:
             )
         return GateResult(passed=True, violations=[], reasons=[])
 
-    def score_with_retry(self, text: str, kind: str, original_item: Optional[ContentItem] = None) -> tuple[GateResult, Optional[ContentItem]]:
+    def score_with_retry(self, text: str, kind: str, original_item: ContentItem | None = None) -> tuple[GateResult, ContentItem | None]:
         """
         Score text with optional retry on failure.
         
@@ -305,12 +302,11 @@ class ContentGate:
         # Retry: generate a revised version
         return self._retry_with_violations(text, kind, result, original_item)
 
-    def _retry_with_violations(self, text: str, kind: str, result: GateResult, original_item: Optional[ContentItem]) -> tuple[GateResult, Optional[ContentItem]]:
+    def _retry_with_violations(self, text: str, kind: str, result: GateResult, original_item: ContentItem | None) -> tuple[GateResult, ContentItem | None]:
         """
         Retry text generation with violations named in the prompt.
         Returns the new gate result (which will be failed) and the new item.
         """
-        from ..config import PROJECT_ROOT
         from ..models import IdentityKit
         
         # Load kit for retry
@@ -358,10 +354,11 @@ Generate a fresh, engaging caption that respects these constraints."""
             # If retry fails, create rejected with original text
             return self._create_rejected_item(text, kind, result, original_item)
 
-    def _create_rejected_item(self, text: str, kind: str, result: GateResult, original_item: Optional[ContentItem]) -> tuple[GateResult, Optional[ContentItem]]:
+    def _create_rejected_item(self, text: str, kind: str, result: GateResult, original_item: ContentItem | None) -> tuple[GateResult, ContentItem | None]:
         """Create a rejected ContentItem with the violation list."""
-        from ..models import ApprovalQueue
         from datetime import timedelta
+
+        from ..models import ApprovalQueue
         
         item = ContentItem(
             persona_id=self.persona.id,
@@ -389,7 +386,7 @@ Generate a fresh, engaging caption that respects these constraints."""
         # Create audit row
         append_audit(
             self.session,
-            actor=f"system:content_gate",
+            actor="system:content_gate",
             action="gate_rejected",
             subject_type="content_item",
             subject_id=item.id,
@@ -409,9 +406,9 @@ Generate a fresh, engaging caption that respects these constraints."""
         queue = ApprovalQueue(
             content_item_id=item.id,
             status="rejected",
-            expires_at=datetime.now(timezone.utc) + timedelta(days=7),
+            expires_at=datetime.now(UTC) + timedelta(days=7),
             decided_by="system:content_gate",
-            decided_at=datetime.now(timezone.utc),
+            decided_at=datetime.now(UTC),
             decision_note=f"Automatically rejected by content gate: {', '.join(result.reasons)}"
         )
         self.session.add(queue)
@@ -420,9 +417,7 @@ Generate a fresh, engaging caption that respects these constraints."""
 
     def is_approved(self, item: ContentItem) -> bool:
         """Check if item has passed gate and can be approved."""
-        if item.status == "rejected":
-            return False
-        return True
+        return item.status != "rejected"
 
 
 # =============================================================================

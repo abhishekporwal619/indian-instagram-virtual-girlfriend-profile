@@ -1,10 +1,10 @@
 """Activity feed: recent audit rows + persona mapping."""
 
 from __future__ import annotations
-from datetime import datetime, timezone
+
 from sqlmodel import Session, select
-from ..models import AuditLog, Persona, ContentItem, AccountCredential, ApprovalQueue
-from typing import Any
+
+from ..models import AccountCredential, ApprovalQueue, AuditLog, ContentItem, Persona
 
 
 def activity(session: Session, limit: int = 50, persona_slug: str | None = None) -> list[dict]:
@@ -63,7 +63,7 @@ def activity(session: Session, limit: int = 50, persona_slug: str | None = None)
                 cred = session.exec(select(AccountCredential).where(AccountCredential.id == row.subject_id)).first()
                 if cred:
                     persona = session.exec(select(Persona).where(Persona.id == cred.persona_id)).first()
-            except:
+            except Exception:
                 pass
         
         # Apply slug filter if requested

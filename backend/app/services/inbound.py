@@ -8,15 +8,15 @@ No auto-DMs, no third-party comments — there is no code path for them.
 from __future__ import annotations
 
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
-from sqlmodel import Session, select
+from sqlmodel import Session
 
 from ..audit import append_audit
 from ..config import get_settings
 from ..models import ContentItem, Persona
-from .content_service import PromptRenderer
 from .content_gate import ContentGate
+from .content_service import PromptRenderer
 from .credentials import CredentialError, get_token
 from .text_client import TextClient
 
@@ -94,7 +94,7 @@ def suggest_reply(session: Session, persona: Persona, inbound_text: str) -> Cont
         session.flush()
         from ..models import ApprovalQueue
         session.add(ApprovalQueue(content_item_id=item.id, status="pending",
-                                  expires_at=datetime.now(timezone.utc) + timedelta(days=7)))
+                                  expires_at=datetime.now(UTC) + timedelta(days=7)))
         append_audit(session, actor="system:inbound", action="draft", subject_type="content_item",
                      subject_id=item.id,
                      payload={"kind": "reply", "inbound_sanitized": safe, "draft": body})

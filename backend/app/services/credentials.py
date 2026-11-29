@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlmodel import Session, select
 
@@ -69,7 +69,7 @@ def revoke(session: Session, persona_id: str, *, actor: str = "user") -> Account
     ).first()
     if not cred:
         raise CredentialError("no credential for persona")
-    cred.revoked_at = datetime.now(timezone.utc)
+    cred.revoked_at = datetime.now(UTC)
     session.add(cred)
     append_audit(session, actor=actor, action="credential_revoke",
                  subject_type="account_credential", subject_id=cred.id, payload={})

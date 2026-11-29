@@ -4,16 +4,14 @@ from __future__ import annotations
 
 import csv
 import io
-import json
-from datetime import datetime, timedelta, timezone
-
-from fastapi.testclient import TestClient
-from sqlmodel import Session, col, select
+from datetime import UTC, datetime, timedelta
 
 from app.audit import append_audit
 from app.db import get_engine
 from app.main import app
 from app.models import AuditLog, ContentItem, Persona
+from fastapi.testclient import TestClient
+from sqlmodel import Session, col, select
 
 ROOT = __import__("pathlib").Path(__file__).resolve().parents[2]
 
@@ -50,8 +48,8 @@ def test_01_audit_filters(db_init):
         assert c.get("/api/audit?persona=" + ananya).json()[0]["action"] == "generate"
         assert c.get("/api/audit?action=generate&actor=system").json() == []
         assert c.get("/api/audit?subject_type=content_item").json()[0]["subject_type"] == "content_item"
-        future = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
-        past = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+        future = (datetime.now(UTC) + timedelta(days=1)).isoformat()
+        past = (datetime.now(UTC) - timedelta(days=1)).isoformat()
         assert c.get("/api/audit", params={"since": future}).json() == []
         assert c.get("/api/audit", params={"until": past}).json() == []
 

@@ -13,7 +13,6 @@ self-consistent.
 
 from __future__ import annotations
 
-import json
 import time
 import uuid
 from pathlib import Path
@@ -174,7 +173,7 @@ class ImageClient:
         """True when the comfyui-ipadapter-plus node is loaded on the server."""
         try:
             return "IPAdapterAdvanced" in self.object_info()
-        except Exception:  # noqa: BLE001 — offline/absent node both mean "no"
+        except Exception:
             return False
 
     def queue_depth(self) -> int:

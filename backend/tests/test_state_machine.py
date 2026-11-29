@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-import pytest
-from sqlmodel import Session, select
+from datetime import UTC
 
+import pytest
 from app.db import get_engine
-from app.models import AccountCredential, ApprovalQueue, ContentItem, Persona
+from app.models import AccountCredential, ApprovalQueue, ContentItem
 from app.services import approval as approval_svc
 from app.services import publisher as publisher_svc
+from sqlmodel import Session, select
 
 
 def _draft(session, persona_id, *, disclosure=True, kind="image"):
@@ -96,14 +97,14 @@ def test_kill_switch_blocks_publish(persona):
 
 def test_expired_approval_request_cannot_be_decided(persona):
     """ARCHITECTURE §4.2: unreviewed drafts expire. A stale queue must not be approvable."""
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
 
     with Session(get_engine()) as s:
         item = _draft(s, persona.id)
         s.flush()
         q = s.exec(select(ApprovalQueue).where(
             ApprovalQueue.content_item_id == item.id)).first()
-        q.expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+        q.expires_at = datetime.now(UTC) - timedelta(seconds=1)
         s.add(q)
         s.commit()
         item_id = item.id
@@ -116,14 +117,14 @@ def test_expired_approval_request_cannot_be_decided(persona):
 
 
 def test_unexpired_approval_request_still_decides(persona):
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
 
     with Session(get_engine()) as s:
         item = _draft(s, persona.id)
         s.flush()
         q = s.exec(select(ApprovalQueue).where(
             ApprovalQueue.content_item_id == item.id)).first()
-        q.expires_at = datetime.now(timezone.utc) + timedelta(days=7)
+        q.expires_at = datetime.now(UTC) + timedelta(days=7)
         s.add(q)
         s.commit()
         item_id = item.id

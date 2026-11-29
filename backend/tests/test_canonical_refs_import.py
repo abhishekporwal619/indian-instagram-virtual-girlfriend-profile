@@ -11,13 +11,16 @@ from __future__ import annotations
 import json
 
 import pytest
-from sqlmodel import Session, select
-
 from app.audit import verify_chain
 from app.db import get_engine
 from app.models import IdentityKit, Persona
-from app.services.identity_refs import (RefError, import_kit_refs,
-                                        normalize_project_ref, read_matrix_summary)
+from app.services.identity_refs import (
+    RefError,
+    import_kit_refs,
+    normalize_project_ref,
+    read_matrix_summary,
+)
+from sqlmodel import Session, select
 
 SLUG = "ananya-iyer"
 VIEWS = ["front.png", "three_quarter.png", "profile.png", "neutral.png"]

@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 import shutil
 import subprocess
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from sqlmodel import Session
@@ -20,11 +20,11 @@ from ..audit import append_audit
 from ..config import PROJECT_ROOT, get_settings
 from ..models import ApprovalQueue, ContentItem
 from . import guardrails
+from .consistency import phash_of
 from .content_gate import ContentGate
 from .content_service import _engine, _persona_by_slug
-from .consistency import phash_of
 from .labeling import burn_label, sidecar_path_for
-from .safety import SafetyVerdict, check as safety_check
+from .safety import check as safety_check
 
 _SAFE_STEM = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 _DISCLOSURE = "I'm an AI-generated character — fictional, openly labeled."
@@ -169,7 +169,7 @@ def render_scene_job(scene: str, persona_slug: str, prompt: str | None = None,
         raise RuntimeError("Blender executable not found; set STUDIO_BLENDER_BIN")
 
     version = blender_version(binary)
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     out_dir = s.blender_output_dir
     out_dir.mkdir(parents=True, exist_ok=True)
     raw_base = out_dir / f"{stem}_{stamp}_"
@@ -290,7 +290,7 @@ def render_scene_job(scene: str, persona_slug: str, prompt: str | None = None,
         if gate_passed and approval_on:
             session.add(ApprovalQueue(
                 content_item_id=item.id, status="pending",
-                expires_at=datetime.now(timezone.utc) + timedelta(days=7),
+                expires_at=datetime.now(UTC) + timedelta(days=7),
             ))
             append_audit(session, actor=actor, action="queue", subject_type="content_item",
                          subject_id=item.id, payload={"source": "blender"})

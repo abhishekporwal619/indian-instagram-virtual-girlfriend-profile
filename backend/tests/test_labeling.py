@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import json
 
-from PIL import Image, ImageChops, ImageDraw
-
 from app.services import labeling
+from PIL import Image, ImageChops, ImageDraw
 
 
 def test_label_is_visible_and_metadata_written(tmp_path):

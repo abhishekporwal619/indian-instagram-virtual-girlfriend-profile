@@ -21,12 +21,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
-from sqlmodel import Session, select  # noqa: E402
-
-from app.db import get_engine  # noqa: E402
-from app.models import AccountCredential, ApprovalQueue, ContentItem, Persona  # noqa: E402
-from app.services import approval as approval_svc  # noqa: E402
-from app.services import publisher as publisher_svc  # noqa: E402
+from app.db import get_engine
+from app.models import AccountCredential, ApprovalQueue, ContentItem, Persona
+from app.services import approval as approval_svc
+from app.services import publisher as publisher_svc
+from sqlmodel import Session, select
 
 
 def _best_pending(session: Session, persona_id: str) -> ContentItem | None:

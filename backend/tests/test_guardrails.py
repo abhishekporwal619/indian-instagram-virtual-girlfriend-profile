@@ -193,9 +193,8 @@ def test_guardrails_off_drops_the_queue_but_never_auto_publishes(
 @pytest.fixture()
 def api_client(monkeypatch, db_init):
     """A test client with background loops disabled."""
-    from fastapi.testclient import TestClient
-
     from app import main as app_main
+    from fastapi.testclient import TestClient
 
     monkeypatch.setattr(app_main.scheduler, "start", lambda: None)
     monkeypatch.setattr(app_main.scheduler, "shutdown", lambda: None)

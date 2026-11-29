@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Optional
 
 from pydantic import BaseModel, Field, field_validator, model_validator
-
 
 # ---------------------------------------------------------------------------
 # Personas
@@ -90,7 +88,7 @@ class PersonaDetailOut(BaseModel):
     # credential summary (masked)
     credential_exists: bool
     credential_dry_run_only: bool
-    credential_revoked_at: Optional[str]
+    credential_revoked_at: str | None
     credential_scopes: list
     # stats
     drafts_count: int
@@ -98,11 +96,11 @@ class PersonaDetailOut(BaseModel):
     scheduled_count: int
     published_count: int
     rejected_count: int
-    consistency_mean: Optional[float]
-    consistency_min: Optional[float]
-    last_draft_at: Optional[str]
-    last_published_at: Optional[str]
-    last_rejected_at: Optional[str]
+    consistency_mean: float | None
+    consistency_min: float | None
+    last_draft_at: str | None
+    last_published_at: str | None
+    last_rejected_at: str | None
 
 
 class PersonaUpdate(BaseModel):
@@ -209,8 +207,8 @@ class AuditOut(BaseModel):
 
 class MetricRow(BaseModel):
     metric: str
-    value: Optional[float]  # None = not measurable yet (never a fake 0.0)
-    note: Optional[str] = None  # human-readable context (an ISO timestamp, a category name)
+    value: float | None  # None = not measurable yet (never a fake 0.0)
+    note: str | None = None  # human-readable context (an ISO timestamp, a category name)
 
 
 # ---------------------------------------------------------------------------
@@ -227,7 +225,7 @@ class ConnectionListOut(BaseModel):
     scopes: list[str]
     owner: str
     created_at: str
-    revoked_at: Optional[str]
+    revoked_at: str | None
     verified: bool
 
 
@@ -240,9 +238,9 @@ class ActivityItem(BaseModel):
     subject_type: str
     subject_id: str
     payload_hash: str
-    persona: Optional[str]
-    persona_name: Optional[str]
-    persona_handle: Optional[str]
+    persona: str | None
+    persona_name: str | None
+    persona_handle: str | None
     detail: dict
 
 

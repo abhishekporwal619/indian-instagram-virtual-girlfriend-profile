@@ -4,14 +4,13 @@ import copy
 import hashlib
 from pathlib import Path
 
-from fastapi.testclient import TestClient
-from sqlmodel import Session, SQLModel, create_engine, select
-
 from app.api import core
 from app.audit import append_audit, verify_chain
 from app.config import get_settings
 from app.main import app
 from app.models import AuditLog
+from fastapi.testclient import TestClient
+from sqlmodel import Session, SQLModel, create_engine, select
 
 
 def _sha(path: Path) -> str:
@@ -84,8 +83,6 @@ def test_backup_restore_roundtrip_and_force_guard(db_init, monkeypatch, tmp_path
         append_audit(s, actor="user", action="persona.create", subject_type="system", subject_id="seed")
         s.commit()
     core._checkpoint_db()
-    original_hash = _sha(db_path)
-
     with TestClient(app) as client:
         backup = client.post("/api/system/backup", json={"reason": "unit round-trip"})
         assert backup.status_code == 200, backup.text

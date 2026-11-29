@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
-
-from sqlmodel import Session, select
+from datetime import UTC, datetime, timedelta
 
 from app.db import get_engine
 from app.models import ApprovalQueue, ContentItem
 from app.services import approval as approval_svc
+from sqlmodel import Session, select
 
 
 def _draft(s: Session, persona_id: str, *, expires_in_days: int | None = 7):
@@ -18,7 +17,7 @@ def _draft(s: Session, persona_id: str, *, expires_in_days: int | None = 7):
     s.flush()
     q = ApprovalQueue(content_item_id=item.id, status="pending")
     if expires_in_days is not None:
-        q.expires_at = datetime.now(timezone.utc) + timedelta(days=expires_in_days)
+        q.expires_at = datetime.now(UTC) + timedelta(days=expires_in_days)
     s.add(q)
     s.flush()
     return item

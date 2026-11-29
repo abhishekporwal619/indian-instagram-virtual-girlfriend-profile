@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import random
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import httpx
 from sqlmodel import Session, select
@@ -156,7 +156,7 @@ def publish(session: Session, content_item_id: str, *, actor: str = "user") -> d
     
     item.status = "published"
     item.published_as = media_id
-    item.status_changed_at = datetime.now(timezone.utc)
+    item.status_changed_at = datetime.now(UTC)
     session.add(item)
     append_audit(session, actor=actor, action="publish", subject_type="content_item",
                  subject_id=item.id, payload=payload,

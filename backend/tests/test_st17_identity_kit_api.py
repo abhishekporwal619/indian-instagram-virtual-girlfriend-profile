@@ -1,11 +1,10 @@
 """ST-17: identity-kit matrix runner endpoint checks (regression for session.app bug)."""
 
 import pytest
-from fastapi.testclient import TestClient
-from sqlmodel import Session, select
-
 from app.config import get_settings
 from app.models import AuditLog, IdentityKit, Persona
+from fastapi.testclient import TestClient
+from sqlmodel import Session, select
 
 
 @pytest.fixture()

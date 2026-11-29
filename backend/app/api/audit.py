@@ -10,12 +10,12 @@ from __future__ import annotations
 import csv
 import io
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query
-from pydantic import BaseModel, Field
 from fastapi.responses import Response
+from pydantic import BaseModel, Field
 from sqlalchemy import desc
 from sqlmodel import Session, col, select
 
@@ -41,15 +41,15 @@ class AuditExportRequest(BaseModel):
 
 def _parse_ts(value: str, field: str) -> datetime:
     try:
-        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        dt = datetime.fromisoformat(value)
     except ValueError:
         raise HTTPException(400, detail=f"Invalid '{field}' timestamp format: {value}")
-    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
 
 
 def _row_ts(row: AuditLog) -> datetime:
     ts = row.ts
-    return ts if ts.tzinfo else ts.replace(tzinfo=timezone.utc)
+    return ts if ts.tzinfo else ts.replace(tzinfo=UTC)
 
 
 def _audit_out(row: AuditLog) -> dict:
