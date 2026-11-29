@@ -529,7 +529,8 @@ in tests:
 | `/api/schedules` agrees | all three rows `will_run_automatically:true, next_run:2026-11-30T09:00:00+00:00, blocked_by:[]` |
 | audited | audit row 406 `scheduler_arm_change {from:false,to:true}`; `GET /api/audit/verify` → `{ok:true, rows:406}` |
 | survives a restart | `studio_ctl.py restart backend`, then the same GET → `switch_armed:true, armed_jobs:3` |
-| nothing generated or published | `GET /api/schedule/runs` → `[]`; arming schedules, it does not run |
+| nothing generated or published | `GET /api/schedule/runs` → `[]` at arming time; arming schedules, it does not run |
+| **the armed path actually fires** | cadence temporarily set to 11:06 UTC → `ScheduleRun` `trigger:"cron"`, `ok:true`, `items_created:2`, 11:06:00.005→11:06:52; two drafts written (`consistency_score 0.804`, disclosure + C2PA + labelled plate); `status=published` still empty; cadence restored to `09:00`, `next_run 2026-11-30T09:00:00+00:00` |
 | tests | `237 passed` backend (5 new in `backend/tests/test_scheduler_arming.py`), `10 passed` Vitest (1 new arm-confirmation test), `ruff check backend/app backend/tests scripts` clean, `npm run build` green |
 
 Still true after this: `dry_run=true`, mocked Graph API, no publish path, approval is
