@@ -152,6 +152,11 @@ class ApprovalDecision(BaseModel):
     batch_id: str | None = None
 
 
+class ExportBundleRequest(BaseModel):
+    """Ids of already-approved content items to include in a manual export bundle."""
+    ids: list[str]
+
+
 class EditCaptionRequest(BaseModel):
     caption: str
 

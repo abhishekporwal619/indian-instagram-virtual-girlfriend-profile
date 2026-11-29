@@ -357,6 +357,23 @@ export default function App() {
     }
   };
 
+  const exportBundle = async (ids) => {
+    try {
+      const { blob, headers } = await api.exportBundle(ids);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `studio-export-${Date.now()}.zip`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      notify(`bundle: ${headers["x-export-items"] ?? "?"} items, ${headers["x-export-skipped"] ?? "?"} skipped — nothing published`);
+    } catch (e) {
+      notify(`export failed: ${e.response?.data?.detail || e.message}`);
+    }
+  };
+
   const loadSystem = async (opts = {}) => {
     const params = {};
     if (opts.service !== undefined) params.service = opts.service === "all" ? "" : opts.service;
@@ -694,7 +711,15 @@ export default function App() {
 
         {tab === "Content" && (
           <div className="card">
-            <h3>All content ({content.length})</h3>
+            <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
+              <h3>All content ({content.length})</h3>
+              <button className="btn sm secondary" disabled={!content.some((c) => c.status === "approved")}
+                      title="Download a ZIP of approved items for manual posting. Nothing is uploaded."
+                      onClick={() => exportBundle(content.filter((c) => c.status === "approved").map((c) => c.id))}>
+                Export approved bundle
+              </button>
+            </div>
+            <p className="small muted">Manual export is the supported publishing path: a ZIP of approved items with captions, labels, C2PA provenance and an audit verdict. Nothing is uploaded or auto-posted.</p>
             {health?.dry_run === true
               ? <p className="small muted">Dry-run: Publish logs a Graph API payload locally; nothing is sent to Instagram.</p>
               : health?.dry_run === false
@@ -713,6 +738,9 @@ export default function App() {
                     <td><Score value={c.consistency_score} threshold={scoreThreshold} /></td>
                     <td className="mono">{c.published_as || "—"}</td>
                     <td>
+                      {c.status === "approved" && (
+                        <button className="btn sm secondary" title="Download this approved item as a manual export bundle" onClick={() => exportBundle([c.id])}>Export</button>
+                      )}
                       {c.status === "approved" && (
                         <button className="btn sm" title={health?.dry_run === true ? "Logs a payload locally; nothing is sent" : "Publishes via the official Instagram Graph API"} onClick={() => publish(c.id)}>
                           {health?.dry_run === true ? "Dry-run publish" : "Publish"}

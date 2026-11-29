@@ -17,3 +17,5 @@ backend/.env
 
 # runtime backup/restore artifacts
 backups/
+# manually exported bundles (may contain unreleased labelled content)
+exports/

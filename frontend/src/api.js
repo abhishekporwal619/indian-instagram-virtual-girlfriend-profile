@@ -43,6 +43,8 @@ export const api = {
   }).then((r) => r.data),
   auditVerify: () => http.get("/audit/verify").then((r) => r.data),
   auditExport: (payload) => http.post("/audit/export", payload, { responseType: "blob" }).then((r) => r.data),
+  exportBundle: (ids) => http.post("/export/bundle", { ids }, { responseType: "blob" })
+    .then((r) => ({ blob: r.data, headers: r.headers })),
   systemHealth: () => http.get("/system/health").then((r) => r.data),
   systemLogs: (params = {}) => http.get("/system/logs", { params }).then((r) => r.data),
   systemSettings: () => http.get("/system/settings").then((r) => r.data),

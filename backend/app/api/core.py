@@ -23,6 +23,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import FileResponse
 from sqlalchemy import desc
 from sqlmodel import Session, col, select
 
@@ -33,7 +34,7 @@ from ..db import (get_engine, persist_automation_mode, persist_kill_switch,
 from ..models import ApprovalQueue, AuditLog, ContentItem, Persona
 from ..schemas import (ApprovalDecision, AutomationModeRequest, BatchApproval,
                        BatchApprovalConfirmation, BatchWarning, EditCaptionRequest,
-                       GenerateRequest, GuardrailsRequest, KillSwitch, MetricRow,
+                       ExportBundleRequest, GenerateRequest, GuardrailsRequest, KillSwitch, MetricRow,
                        PersonaCreate, PersonaOut)
 from ..services import approval as approval_svc
 from ..services import guardrails as guardrails_svc
@@ -866,6 +867,35 @@ def publish(content_id: str):
         except publisher_svc.PublishError as exc:
             raise HTTPException(400, str(exc)) from exc
         return result
+
+
+# --------------------------------------------------------------------------- manual export bundle (C3/R5)
+@router.post("/export/bundle")
+def export_bundle(body: ExportBundleRequest):
+    """ZIP approved items for manual posting. No upload, no publish, no automation.
+
+    Fail closed: an item without an asset, disclosure or C2PA sidecar is skipped and
+    reported, never bundled as if complete. Only ``approved`` items are eligible.
+    """
+    from ..services.export_bundle import ExportError, build_bundle
+
+    with Session(_engine()) as session:
+        try:
+            result = build_bundle(session, body.ids, root=ROOT)
+        except ExportError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        append_audit(session, actor="user", action="export_bundle",
+                     subject_type="contentitem", subject_id=",".join(result["items"]),
+                     payload={"sha256": result["sha256"], "items": result["items"],
+                              "skipped": result["skipped"]})
+        session.commit()
+    name = Path(result["zip"]).name
+    return FileResponse(
+        result["zip"], media_type="application/zip", filename=name,
+        headers={"X-Export-Items": str(len(result["items"])),
+                 "X-Export-Skipped": str(len(result["skipped"])),
+                 "X-Export-SHA256": result["sha256"]},
+    )
 
 
 # --------------------------------------------------------------------------- inbox
