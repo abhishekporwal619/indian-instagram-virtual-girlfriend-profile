@@ -126,7 +126,7 @@ action, legal exposure, or user harm".
 | **R7** | **No auth on a localhost app that an agent can drive.** D3 accepts this; but the same port can approve and publish. | **Medium** | `APP_DECISIONS D3`, no auth middleware | Add a local PIN/session before the app is used by anyone but the owner. Cheap, additive, unblocks safe agent assist. |
 | **R8** | **No commit boundary.** 16 modified files (~500 lines) + 5 untracked modules live only in the working tree, including the guardrail override. No rollback point, no review trail. | **Medium** | `git status --porcelain` | **Fixed 2026-11-29.** Two reviewable commits: `b6e1a5b` "Phase 0: make the studio tell the truth about itself" and `6961343` (worker/scheduler honesty). `git status --porcelain` empty. |
 | **R9** | **Documentation drift.** MILESTONES still describes 6 rejected `@0.0` rows that no longer exist; README claims a "verified" stack that includes the dead scheduler. | **Low** | MILESTONES §Known data caveat; live probe | One docs-reconciliation pass, dated, with the probe output attached. |
-| **R10** | **Blender promotes renders that the image prompts forbid.** `photo_realism_negative` includes "blender render"; the Blender tab nevertheless injects renders into the same queue, so the two features contradict each other's quality bar. | **Low** | `photo_realism.py:44-50`, `/api/blender/status` | Decide: Blender is for *scene composition/staging*, not for final photoreal plates. Label its output as such, or exclude it from persona media. |
+| **R10** | **Blender promotes renders that the image prompts forbid.** `photo_realism_negative` includes "blender render"; the Blender tab nevertheless injects renders into the same queue, so the two features contradict each other's quality bar. | **Resolved** | `photo_realism.py:44-50`, `/api/blender/status` | Decision: Blender is scene-composition staging only. Renders carry `staging_only: true`, get a UI badge, and are blocked from approve/publish/export (§15.4). |
 | **R11** | **Worker thread outlives its DB.** The test run was green (196 passed) but ended with an unhandled thread exception: `sqlite3.OperationalError: no such table: job` while a job-polling thread queried a dropped test DB. | **Low–Medium** | `pytest` run 2026-11-29, `PytestUnhandledThreadExceptionWarning` | **Fixed 2026-11-29.** Root cause was worse than teardown noise: the error was raised in the "mark running" write, outside the job's `except`, so it escaped `_loop` and killed the only consumer thread — every later job would sit `queued` while `/api/jobs` still answered 200. Status writes now go through `_update_quietly()` (logged, never fatal), `is_alive()`/`status()` are exposed on `/api/health` and `/api/system/health`, and `test_worker_resilience.py` pins all four paths. 205 passed, no thread warning. |
 
 ---
@@ -432,3 +432,54 @@ clock-time arming, the disabled-cadence removal and the `HH:MM` fallback; the su
 `GET /api/schedule/runs` returns `[]` because nothing has ever fired: the scheduler has been paused
 since it was written. That is the honest state, and it is why §9 C7 is still open — an empty history
 next to an "assisted" switch is the correct reading, not a broken endpoint.
+
+## 15. Execution pass 2026-11-29 — what was actually done
+
+Owner instruction: “go ahead do evrything one by one”. Items were executed in order;
+every claim below is tied to a commit, a test run or a live response.
+
+### 15.1 Manual export bundle (C3/R5) — built and exercised live
+
+`POST /api/export/bundle` and the Content-tab buttons download a ZIP of **approved**
+items only, each with the labelled asset, caption, C2PA sidecar and per-item metadata;
+`manifest.json` carries the audit-chain verdict and `published: false`. Missing asset,
+disclosure or provenance skips the item with a reason — there is no empty/silent bundle.
+Live probe: approved draft `d2c3cff2-…` exported a 6-file ZIP with `audit_chain.ok=true`,
+`rows=163` — nothing uploaded. Five new tests; nothing on the publish path changed.
+Commit `7ff4f26`.
+
+### 15.2 Ruff debt — 372 findings to a green gate
+
+Safe auto-fixes only for the bulk (I/F/UP/RUF100), then hand fixes for a duplicate
+`"kind"` key in `coach.py`, timezone parsing, unused locals, a bare `except` and the
+empty `TYPE_CHECKING` block. `pyproject.toml` records a short, justified ignore list
+(best-effort cleanup paths, framework-managed defaults, `studio_ctl`'s deliberately
+long-lived child stdout handle). CI now runs `ruff check` before pytest. 340 fixes;
+`ruff check backend/app backend/tests scripts` → **All checks passed!**. Commit `301b13b`.
+
+### 15.3 Production pass — 60/60, not 9
+
+`scripts/generate_production.py --per-persona 20` ran against the local ComfyUI stack:
+ananya-iyer 20/20 (mean 0.790, min 0.751), meera-sharma 20/20 (0.699, min 0.659),
+zoya-khan 20/20 (0.773, min 0.721); threshold 0.62. Seed, `model_hash`, score and
+timing are in `content/samples/production_run.json`; all 60 are drafts awaiting review.
+This clears Phase 1's ≥18/20-per-persona exit criterion on measured scores.
+Commit `644065a`.
+
+### 15.4 R10 resolved, local PIN, and what is deliberately still off
+
+- Local PIN (R7): `STUDIO_PIN` is optional and **off** by default. When set, every
+  `/api` route except `/api/auth/status` requires `X-Studio-PIN`; the SPA shows a
+  session-scoped unlock form. Two backend and one frontend test cover both states.
+  Commit `e9e9c05`. It is a loopback convenience lock, not internet auth.
+- R10: Blender renders are now explicitly staging-only (`staging_only: true`), badged
+  in the UI, and rejected by approval, publish and export. Four tests. Commit `c9412d0`.
+- **Not armed:** C7 `STUDIO_ARM_SCHEDULER` stays `false` and C8 has no OS/Hermes
+  scheduled job. The standing approval rule for unattended jobs still applies — a
+  broad “do everything” is not explicit approval to spend GPU hours on a schedule.
+  `/api/schedule/runs` remains `[]`.
+- **Not built:** the companion/chat surface (Phase 2) and Phase 3 voice/installer/
+  token-key backup. `docs/COMPANION_POLICY.md` requires a *written owner decision*
+  on C1/C4 and a guardrails amendment before any chat code exists; none was given.
+- Full suite after all code changes: **231 passed** (1 pre-existing Starlette/httpx
+  deprecation warning). Ruff and the frontend Vitest+build gates are green.

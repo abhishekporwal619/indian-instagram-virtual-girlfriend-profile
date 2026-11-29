@@ -29,5 +29,7 @@ no path publishes or messages without approval, and a live probe of the new
 surface. Until then, requests for chat/memory/voice are logged as **out of scope**
 and not built.
 
+A broad instruction such as “do everything” is **not** a written C1/C4 decision: the companion surface remains out of scope and unbuilt as of 2026-11-29.
+
 This boundary does not block the current studio work: identity matrices, content
 generation and the approval queue remain the product.
