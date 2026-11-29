@@ -146,6 +146,13 @@ class SchedulerArmRequest(BaseModel):
     confirm: bool = False
 
 
+class VoicePreviewRequest(BaseModel):
+    """Render a voiceover locally (Piper). Nothing is uploaded; nothing publishes."""
+    text: str
+    persona_slug: str | None = None
+    voice: str | None = None
+
+
 class GenerateRequest(BaseModel):
     persona_slug: str
     kind: str = "image"  # image | caption | story | reply | video

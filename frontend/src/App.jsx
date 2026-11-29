@@ -5,7 +5,7 @@ import JobMonitor from "./JobMonitor.jsx";
 import ReviewDrawer from "./ReviewDrawer.jsx";
 
 const TABS = ["Overview", "Personas", "Approval queue", "Content", "Inbox", "Audit log",
-  "System", "Blender", "Persona detail", "Accounts", "Activity", "Guidance", "Playbook", "Identity", "Schedule", "Library"];
+  "System", "Blender", "Voice", "Persona detail", "Accounts", "Activity", "Guidance", "Playbook", "Identity", "Schedule", "Library"];
 
 function Score({ value, threshold }) {
   if (value == null) return <span className="muted small">—</span>;
@@ -86,6 +86,13 @@ export default function App() {
   const [blenderPrompt, setBlenderPrompt] = useState("");
   const [blenderJob, setBlenderJob] = useState(null);
   const [blenderResult, setBlenderResult] = useState(null);
+  // Phase 3: local Piper TTS voiceover. Renders a WAV on this machine only.
+  const [voice, setVoice] = useState(null);
+  const [voiceText, setVoiceText] = useState("");
+  const [voicePersona, setVoicePersona] = useState("");
+  const [voiceResult, setVoiceResult] = useState(null);
+  const [voiceBusy, setVoiceBusy] = useState(false);
+  const [voiceClips, setVoiceClips] = useState([]);
   const [pinRequired, setPinRequired] = useState(false);
   const [pinInput, setPinInput] = useState("");
   const [pinError, setPinError] = useState("");
@@ -219,6 +226,30 @@ export default function App() {
       setToast("Blender render is still running; check Audit log");
     } catch (e) {
       setToast(`Blender render failed: ${e.message}`);
+    }
+  };
+
+  const loadVoice = useCallback(async () => {
+    try {
+      const [s, c] = await Promise.all([api.voiceStatus(), api.voiceClips()]);
+      setVoice(s);
+      setVoiceClips(c.clips || []);
+    } catch (e) {
+      setToast(`voice status failed: ${e.message}`);
+    }
+  }, []);
+
+  const previewVoice = async () => {
+    setVoiceBusy(true);
+    try {
+      const r = await api.voicePreview(voiceText, voicePersona || undefined);
+      setVoiceResult(r);
+      setToast(`voiceover rendered locally (${r.duration_s?.toFixed?.(2) ?? "?"}s)`);
+      loadVoice();
+    } catch (e) {
+      setToast(`voice render failed: ${e.response?.data?.detail || e.message}`);
+    } finally {
+      setVoiceBusy(false);
     }
   };
 
@@ -543,6 +574,7 @@ export default function App() {
             if (t === "System") loadSystem();
             if (t === "Inbox") loadInbox();
             if (t === "Blender") loadBlender();
+            if (t === "Voice") loadVoice();
           }}>
             {t}
             {t === "Approval queue" && queue.filter((q) => !q.expired).length > 0 && ` (${queue.filter((q) => !q.expired).length})`}
@@ -679,6 +711,86 @@ export default function App() {
                          src={assetUrl(blenderResult.image)} alt="Blender render draft" />
                     <p className="small muted">Now pending in the approval queue.</p>
                   </>
+                )}
+              </div>
+            </div>
+          </>
+        )}
+
+        {tab === "Voice" && (
+          <>
+            <div className="grid cols-2">
+              <div className="card">
+                <h3>Reel voiceover</h3>
+                <p className="small muted">
+                  {voice?.available
+                    ? `Piper voice ${voice.voice}`
+                    : (voice?.error || "checking local TTS…")}
+                </p>
+                <label className="small">
+                  Persona (optional — labelled on the render)
+                  <select value={voicePersona} onChange={(e) => setVoicePersona(e.target.value)}>
+                    <option value="">No persona</option>
+                    {personas.map((p) => (
+                      <option key={p.slug} value={p.slug}>{p.display_name}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="small">
+                  Script
+                  <textarea rows={7} value={voiceText} maxLength={voice?.max_chars || 1200}
+                            onChange={(e) => setVoiceText(e.target.value)}
+                            placeholder="Lines to speak over the reel…" />
+                </label>
+                <p className="small muted">
+                  {voiceText.length}/{voice?.max_chars || 1200} characters
+                </p>
+                <div className="row">
+                  <button className="btn ok" onClick={previewVoice}
+                          disabled={voiceBusy || !voice?.available || !voiceText.trim()}>
+                    {voiceBusy ? "Rendering…" : "Render voiceover"}
+                  </button>
+                  <button className="btn secondary" onClick={loadVoice}>Refresh</button>
+                </div>
+                <p className="small muted">
+                  Runs entirely on this machine — no cloud, no upload, no network egress. The WAV
+                  lands in <code>assets/audio/</code>; nothing enters the approval queue and nothing
+                  is published. Publishing still needs the Graph API and your explicit approval.
+                </p>
+              </div>
+              <div className="card">
+                <h3>Render</h3>
+                {voiceResult ? (
+                  <>
+                    <audio controls src={assetUrl(voiceResult.path)} style={{ width: "100%" }}>
+                      <track kind="captions" />
+                    </audio>
+                    <p className="small">
+                      {voiceResult.voice} · {voiceResult.duration_s?.toFixed(2)}s ·{" "}
+                      {(voiceResult.size_bytes / 1024).toFixed(0)} KB · {voiceResult.chars} chars
+                    </p>
+                    <p className="small muted" style={{ wordBreak: "break-all" }}>
+                      {voiceResult.path}
+                    </p>
+                  </>
+                ) : (
+                  <p className="small muted">No render in this session yet.</p>
+                )}
+                <h4>Recent clips</h4>
+                {voiceClips.length === 0 ? (
+                  <p className="small muted">No voiceover files on disk.</p>
+                ) : (
+                  <ul className="small" style={{ paddingLeft: 16 }}>
+                    {voiceClips.slice(0, 12).map((c) => (
+                      <li key={c.name} style={{ marginBottom: 6 }}>
+                        <a href={assetUrl(c.path)} target="_blank" rel="noreferrer">{c.name}</a>
+                        <span className="muted">
+                          {" "}· {(c.size_bytes / 1024).toFixed(0)} KB ·{" "}
+                          {new Date(c.modified_at).toLocaleString()}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
                 )}
               </div>
             </div>

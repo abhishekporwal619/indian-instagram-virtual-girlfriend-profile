@@ -73,6 +73,35 @@ Verify the restart actually landed by comparing a field you just changed in `cur
 2. **The job only generates drafts.** `_run_job` writes text + image drafts into the approval queue and never publishes. Publishing still requires an explicit approved action through the Graph API path.
 3. **`cadence.enabled` and `cadence.time` are live.** `PATCH /api/schedules/{slug}` calls `sync_jobs` immediately (no restart): `enabled: false` removes the job, `time` sets the first fire slot (UTC `HH:MM`), `every_days` sets the interval. A cadence edit that does not change `/api/schedules` output is a bug, not a UI lag.
 
+### Local TTS voiceover (Piper, offline)
+
+Reel voiceover is rendered on this machine by `models/piper/piper.exe` — CPU only, no network, no cloud call. Install or repair it with the models bootstrap:
+
+```bash
+bash scripts/bootstrap_models.sh          # step [6] fetches Piper + en_US-lessac-medium
+```
+
+Step `[6]` is idempotent: `piper.exe` is checked at exactly 509,952 B and each voice file is skipped when non-empty, so a re-run prints `present` and downloads nothing. Use `en_US-lessac-medium`; the `en_US-amy-medium` that may be lying beside it **aborts** on the 2023.11 runtime (`"aɪ" is not a single codepoint`).
+
+```bash
+curl -s http://127.0.0.1:8000/api/voice/status     # enabled/available/binary_present/voice_present/error
+curl -s http://127.0.0.1:8000/api/voice/clips      # newest-first, max 50
+curl -s -X POST -H "Content-Type: application/json" \
+  -d '{"text":"Two minutes of your morning, that is all I need.","persona_slug":"ananya-iyer"}' \
+  http://127.0.0.1:8000/api/voice/preview
+```
+
+Or use the **Voice** tab. Output lands in `assets/audio/voiceover-<digest>.wav` and is served from `/assets/audio/…` (also through the `:5173` proxy). Naming is `sha1("<voice>:<sanitized text>")[:10]`, so the same script never renders twice.
+
+Operational rules:
+
+1. `available:false` with `error` naming `bootstrap_models.sh step [6]` means the runtime or the voice file is missing — run the bootstrap, then restart the backend (`/api/voice/status` is read live, but a missing engine that was installed mid-flight still needs the restart to pick up the derived paths).
+2. Preview writes **no** database rows and queues nothing. Nothing is uploaded, nothing is published. Kill switch on → `409 kill switch is active`.
+3. Rejections are deliberate: whitespace-only → `422 text is required`; emoji/control-only → `422 nothing to speak: the text is empty after cleaning`; over `tts_max_chars` (1200) → `422 text is N characters; the local voice accepts at most 1200`.
+4. `tts_max_chars` (1200) and `tts_timeout_s` (120) are in `backend/app/config.py`; the Voice tab's script box mirrors the character cap.
+5. Measured CPU real-time factor is 0.0419 (~24× realtime), so no GPU is involved. Voiceover is a standalone render: **muxing audio into a reel is not implemented**, and `feature_video` is still `false`.
+6. Delivered WAVs are `pcm_s16le`, 22050 Hz, mono, 16-bit.
+
 ## 3. Health and readiness checks
 
 ```bash
@@ -124,7 +153,7 @@ posting remains a human action with the visible AI label intact.
 ## 5. Tests and build gates
 
 ```bash
-./.venv/Scripts/python.exe -m pytest backend/tests -q   # 237 backend tests (including PIN, export-bundle, scheduler-arming and backup-manifest gates)
+./.venv/Scripts/python.exe -m pytest backend/tests -q   # 247 backend tests (including PIN, export-bundle, scheduler-arming, backup-manifest and local-TTS gates)
 cd frontend && npm test                                 # Vitest smoke tests
 cd frontend && npm run build                            # prebuild runs npm test, then Vite build
 ```
@@ -180,6 +209,7 @@ Restore validates hashes and refuses to overwrite newer audit/content rows witho
 - Identity-kit matrix: `GET /api/identity-kits` returns 3 kits, but none currently has `canonical_refs.views`, so `POST /api/identity-kits/{id}/run` returns 400. The endpoint is reachable; matrix generation is not exercised by the seed.
 - Generated LLM caption drafts may carry a placeholder `image_url` (`http://127.0.0.1:8000/assets/` with no asset path). Dry-run passes because it logs the payload without sending; real publish needs a real image asset.
 - Backup does not include `data/.token_key` (see §8).
+- Voiceover is render-only: the **Voice** tab and `/api/voice/preview` produce a local WAV, but nothing muxes that audio into a reel and no voice is attached to a content item automatically. Video features stay behind `feature_video=false`. See §2 "Local TTS voiceover".
 
 ## 10. ST-24 verification command set (executed, real output in `docs/verification/FINAL-PHASE2-7.md`)
 

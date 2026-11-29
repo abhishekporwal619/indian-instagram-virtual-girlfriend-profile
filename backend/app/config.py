@@ -63,6 +63,19 @@ class Settings(BaseSettings):
     safety_threshold: float = 0.70       # p(nsfw) at/above which a render is unsafe
     safety_required: bool = True
 
+    # --- local text-to-speech (Phase 3 voice, Piper) ---
+    # CPU-only, MIT-licensed, no network at runtime: piper.exe + a .onnx voice are both
+    # local files. `tts_enabled` is a kill switch for the feature; the service still fails
+    # CLOSED with an actionable message when the binary or the voice is missing.
+    tts_enabled: bool = True
+    tts_bin: Path = PROJECT_ROOT / "models" / "piper" / "piper.exe"
+    tts_voices_dir: Path = PROJECT_ROOT / "models" / "piper" / "voices"
+    # en_US-lessac-medium is the voice this Piper build can actually phonemise —
+    # en_US-amy-medium aborts with "…is not a single codepoint" on the 2023.11 runtime.
+    tts_voice: str = "en_US-lessac-medium"
+    tts_timeout_s: float = 120.0
+    tts_max_chars: int = 1200
+
     # --- graph api ---
     graph_base_url: str = "https://graph.instagram.com"
     graph_api_version: str = "v21.0"
@@ -74,6 +87,20 @@ class Settings(BaseSettings):
     @property
     def loopback_only(self) -> bool:
         return True
+
+    @model_validator(mode="after")
+    def _derive_tts_paths(self):
+        """Keep the Piper runtime under ``models_dir`` unless it was set explicitly.
+
+        ``models_dir`` is relocatable (tests point it at a tmpdir), so the TTS paths must
+        follow it; otherwise a suite that relocates models would still pick up the
+        developer's real 159 MB Piper install and stop being hermetic.
+        """
+        if "tts_bin" not in self.model_fields_set:
+            self.tts_bin = Path(self.models_dir) / "piper" / "piper.exe"
+        if "tts_voices_dir" not in self.model_fields_set:
+            self.tts_voices_dir = Path(self.models_dir) / "piper" / "voices"
+        return self
 
     @model_validator(mode="after")
     def _validate_loopback(self):

@@ -54,11 +54,13 @@ from ..schemas import (
     PersonaCreate,
     PersonaOut,
     SchedulerArmRequest,
+    VoicePreviewRequest,
 )
 from ..services import approval as approval_svc
 from ..services import guardrails as guardrails_svc
 from ..services import inbound as inbound_svc
 from ..services import publisher as publisher_svc
+from ..services import voice as voice_svc
 from ..services.content_service import (
     ContentService,
     _engine,
@@ -1343,3 +1345,91 @@ def get_schedule_runs():
             }
             for run in runs
         ]
+
+
+# --------------------------------------------------------------------- voice (Phase 3)
+# Local Piper TTS. CPU-only, offline: piper.exe reads a local .onnx voice and writes a
+# WAV under assets/audio/, which main.py already serves at /assets. Nothing is uploaded,
+# nothing is approved, nothing publishes — a preview is a file on this machine.
+@router.get("/voice/status")
+def voice_status():
+    """Whether the local voice can render, and exactly what is missing if not."""
+    st = voice_svc.status()
+    st["max_chars"] = get_settings().tts_max_chars
+    st["timeout_s"] = get_settings().tts_timeout_s
+    return st
+
+
+@router.get("/voice/clips")
+def voice_clips():
+    """Voiceovers already rendered on this machine (newest first, bounded)."""
+    audio_dir = Path(get_settings().assets_dir) / "audio"
+    if not audio_dir.is_dir():
+        return {"clips": [], "count": 0}
+    files = sorted(
+        (p for p in audio_dir.glob("*.wav") if p.is_file()),
+        key=lambda p: p.stat().st_mtime,
+        reverse=True,
+    )[:50]
+    clips = [
+        {
+            "name": p.name,
+            "path": voice_svc_relative(p),
+            "size_bytes": p.stat().st_size,
+            "modified_at": datetime.fromtimestamp(p.stat().st_mtime, UTC).isoformat(),
+        }
+        for p in files
+    ]
+    return {"clips": clips, "count": len(clips)}
+
+
+def voice_svc_relative(p: Path) -> str:
+    try:
+        return p.resolve().relative_to(
+            Path(get_settings().assets_dir).resolve().parent
+        ).as_posix()
+    except ValueError:
+        return p.as_posix()
+
+
+@router.post("/voice/preview")
+def voice_preview(payload: VoicePreviewRequest):
+    """Render ``text`` to speech locally and return the playable path.
+
+    Draft-safe by construction: the text is spoken and written to disk. Nothing is sent
+    anywhere and nothing enters the approval queue.
+    """
+    if read_kill_switch():
+        raise HTTPException(status_code=409, detail="kill switch is active")
+    text = (payload.text or "").strip()
+    if not text:
+        raise HTTPException(status_code=422, detail="text is required")
+
+    try:
+        spoken = voice_svc.sanitize_text(text)
+    except voice_svc.VoiceError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    voice = payload.voice or get_settings().tts_voice
+    digest = hashlib.sha1(f"{voice}:{spoken}".encode()).hexdigest()[:10]
+    out = Path(get_settings().assets_dir) / "audio" / f"voiceover-{digest}.wav"
+
+    try:
+        result = voice_svc.synthesize(spoken, out, voice=voice)
+    except voice_svc.VoiceError as exc:
+        # 503: the engine is missing/disabled, which is an environment problem, not a
+        # bad request — the UI shows this text verbatim next to the bootstrap command.
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    log.info("voice preview %s chars=%s dur=%ss", result.voice, result.chars,
+             result.duration_s)
+    return {
+        "path": result.path,
+        "url": "/" + result.path.lstrip("/"),   # /assets/audio/voiceover-....wav
+        "voice": result.voice,
+        "chars": result.chars,
+        "duration_s": result.duration_s,
+        "size_bytes": result.size_bytes,
+        "persona_slug": payload.persona_slug,
+        "message": "Rendered locally on this machine. Nothing was uploaded and nothing published.",
+    }

@@ -89,6 +89,12 @@ export const api = {
   // Blender: local headless renders -> approval queue (drafts only)
   blenderStatus: () => http.get("/blender/status").then((r) => r.data),
   blenderRender: (payload) => http.post("/blender/render", payload).then((r) => r.data),
+  // Phase 3: local Piper TTS. Renders a WAV on this machine only — nothing is
+  // uploaded, nothing enters the approval queue, and no publish path exists.
+  voiceStatus: () => http.get("/voice/status").then((r) => r.data),
+  voiceClips: () => http.get("/voice/clips").then((r) => r.data),
+  voicePreview: (text, persona_slug) =>
+    http.post("/voice/preview", { text, persona_slug }).then((r) => r.data),
 };
 
 export const assetUrl = (p) => (p ? `/assets/${p.replace(/^\/?assets\//, "")}` : "");

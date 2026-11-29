@@ -19,3 +19,6 @@ backend/.env
 backups/
 # manually exported bundles (may contain unreleased labelled content)
 exports/
+
+# generated reel voiceover WAVs (regenerable from /api/voice/preview)
+assets/audio/voiceover-*.wav

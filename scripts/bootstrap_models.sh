@@ -63,5 +63,29 @@ else
     https://huggingface.co/onnx-community/nsfw_image_detection-ONNX/resolve/main/onnx/model_int8.onnx
 fi
 
+echo "[6] Piper TTS runtime + en_US-lessac-medium voice (local reel voiceover)"
+PIPER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/models/piper"
+PIPER_ZIP="$(dirname "$PIPER_DIR")/piper_windows_amd64.zip"
+PIPER_EXE="$PIPER_DIR/piper.exe"
+if [[ -f "$PIPER_EXE" ]] && [[ $(stat -c%s "$PIPER_EXE") -eq 509952 ]]; then
+  echo "    runtime present ($(du -sh "$PIPER_DIR" | cut -f1))"
+else
+  mkdir -p "$PIPER_DIR"
+  curl -sL --retry 3 -o "$PIPER_ZIP" \
+    https://github.com/rhasspy/piper/releases/download/2023.11.14-2/piper_windows_amd64.zip
+  unzip -qo "$PIPER_ZIP" -d "$(dirname "$PIPER_DIR")"
+  rm -f "$PIPER_ZIP"
+fi
+mkdir -p "$PIPER_DIR/voices"
+for f in en_US-lessac-medium.onnx en_US-lessac-medium.onnx.json; do
+  DEST="$PIPER_DIR/voices/$f"
+  if [[ -s "$DEST" ]]; then
+    echo "    voice $f present ($(du -h "$DEST" | cut -f1))"
+  else
+    curl -sL --retry 3 -o "$DEST" \
+      "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/$f"
+  fi
+done
+
 echo
 echo "Restart ComfyUI so it loads the new node, then run scripts/check_env.sh."

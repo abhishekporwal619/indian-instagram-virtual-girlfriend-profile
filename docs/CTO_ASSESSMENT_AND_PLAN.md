@@ -562,3 +562,57 @@ Opening the live Schedule tab (not just reading the code) surfaced two wrong thi
 Verified in the browser: `data-theme="day"`, the card renders **armed** with
 `jobs registered: 3 · armed: 3 · will fire: yes · mode: assisted` and a **Disarm
 scheduler** button.
+
+---
+
+## 17. Phase 3 started — local TTS voiceover (2026-11-29, third pass)
+
+The first post-Phase-0 roadmap item was executed: **reel voiceover rendered on this machine,
+offline**. This is Phase 3 step 1, TTS half only. STT (whisper.cpp), the signed installer and the
+second-machine restore test are **not** started, so the Phase 3 exit criteria are still open.
+
+### 17.1 What was built
+
+| Piece | Where | Fact |
+|---|---|---|
+| Engine | `models/piper/` (gitignored via `models/`) | Piper `2023.11.14-2` Windows amd64, MIT, CPU-only, 159 MB with voices |
+| Voice | `models/piper/voices/en_US-lessac-medium.onnx` | 63,201,294 B; `en_US-amy-medium` ships too but **aborts** on this runtime (`"aɪ" is not a single codepoint`) |
+| Service | `backend/app/services/voice.py` (198 lines) | `status()`, `sanitize_text()`, `synthesize()`, `available_voices()`, `voice_file()` (refuses caller-built paths) |
+| Config | `backend/app/config.py` | `tts_enabled=True`, `tts_bin`, `tts_voices_dir`, `tts_voice="en_US-lessac-medium"`, `tts_max_chars=1200`, `tts_timeout_s=120.0`; paths derived from `models_dir` so tests stay hermetic |
+| Routes | `backend/app/api/core.py` (`/voice/status`, `/voice/clips`, `/voice/preview`) | preview is draft-safe: 409 on kill switch, 422 on bad text, 503 when the engine is missing, output named `voiceover-{sha1(voice:text)[:10]}.wav` under `assets/audio/` |
+| UI | `frontend/src/App.jsx` + `api.js` | **Voice** tab: engine status, persona picker, script box capped at the server limit, render button, playable result, recent-clips list |
+| Gate | `backend/tests/test_voice.py` | **10 passed** — missing-engine 503, whitespace 422, emoji-only 422, over-limit 422, real render, clips listing |
+| Bootstrap | `scripts/bootstrap_models.sh` step **[6]** | idempotent runtime + voice download; re-run on 2026-11-29 printed `runtime present (159M)` / `voice … present (61M)` |
+
+### 17.2 Proof it works, from the live process
+
+- `GET /api/voice/status` → `200`, `enabled:true`, `available:true`, `binary_present:true`,
+  `voice_present:true`, `error:null`, `voices:["en_US-amy-medium","en_US-lessac-medium"]`,
+  `max_chars:1200`, `timeout_s:120.0`.
+- `POST /api/voice/preview` with an 82-character script → `200`,
+  `voiceover-f6e442d979.wav`, `duration_s:5.148`, `size_bytes:227092`, message "Rendered locally on
+  this machine. Nothing was uploaded and nothing published."
+- The WAV was fetched back over `:8000/assets/…` **and** through the `:5173` proxy (both `200
+  audio/wav`); header bytes confirm `RIFF/WAVE`, PCM, 22050 Hz, mono, 16-bit, data chunk 227,048 B.
+- Failure paths exercised live: whitespace-only → `422 text is required`; emoji-only sent as real
+  UTF-8 → `422 nothing to speak: the text is empty after cleaning`; kill switch on → `409 kill
+  switch is active`.
+- Preview writes **no database rows**: the live schema is still only
+  `accountcredential, approvalqueue, auditlog, contentitem, identitykit, job, libraryentry, persona,
+  schedulerun, systemstate`. Nothing is queued, nothing is uploaded, nothing can publish.
+
+### 17.3 Honest limits
+
+1. **No GPU is required.** Measured real-time factor on CPU is **0.0419** (~24× realtime, a 5.1 s
+   clip in ~0.21 s), so the earlier assumption that local TTS needs GPU time was wrong.
+2. **Not wired into the reel pipeline yet.** Voiceover is a separate render step; muxing audio into
+   a video is not implemented and `ffmpeg` presence on `PATH` is unverified. `feature_video` is
+   still `false`.
+3. **No STT, no voice cloning, no per-persona voice.** Every persona speaks with the same
+   `en_US-lessac-medium` voice.
+4. **`tts_enabled` is the switch, not a `feature_voice` flag** — Phase 3 step 1 in §7 said
+   `feature_voice`; what shipped is the `tts_*` settings block, which is equally effective and
+   clearer.
+5. **Emoji and control characters are stripped before synthesis**, by design — a script that is
+   nothing but emoji is rejected rather than spoken as garbage.
+6. Async render jobs, per-clip deletion from the UI, and waveform previews are not built.
