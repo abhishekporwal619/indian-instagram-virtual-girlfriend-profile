@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { api, assetUrl } from "./api.js";
 import Management from "./Management.jsx";
 import JobMonitor from "./JobMonitor.jsx";
@@ -84,6 +84,10 @@ export default function App() {
   const [blenderPrompt, setBlenderPrompt] = useState("");
   const [blenderJob, setBlenderJob] = useState(null);
   const [blenderResult, setBlenderResult] = useState(null);
+  const [pinRequired, setPinRequired] = useState(false);
+  const [pinInput, setPinInput] = useState("");
+  const [pinError, setPinError] = useState("");
+  const pinRequiredRef = useRef(false);
 
   const refresh = useCallback(async () => {
     try {
@@ -193,10 +197,18 @@ export default function App() {
   };
 
   useEffect(() => {
-    refresh();
-    const t = setInterval(refresh, 8000);
-    return () => clearInterval(t);
+    const onPin = () => { setPinError("PIN rejected — enter the local studio PIN"); setPinRequired(true); };
+    window.addEventListener("studio-pin-required", onPin);
+    api.authStatus()
+      .then((s) => {
+        if (s.required && !sessionStorage.getItem("studio_pin")) { setPinRequired(true); return; }
+        refresh();
+      })
+      .catch(() => refresh());
+    const t = setInterval(() => { if (!pinRequiredRef.current) refresh(); }, 8000);
+    return () => { clearInterval(t); window.removeEventListener("studio-pin-required", onPin); };
   }, [refresh]);
+  useEffect(() => { pinRequiredRef.current = pinRequired; }, [pinRequired]);
 
   const notify = (m) => setToast(m);
   const scoreThreshold = health?.consistency_threshold ?? 0.62;
@@ -429,6 +441,24 @@ export default function App() {
 
   return (
     <>
+      {pinRequired && (
+        <div className="modal-backdrop">
+          <form className="modal" onSubmit={async (e) => {
+            e.preventDefault();
+            try {
+              await api.submitPin(pinInput);
+              sessionStorage.setItem("studio_pin", pinInput);
+              setPinInput(""); setPinError(""); setPinRequired(false); refresh();
+            } catch { setPinError("incorrect PIN"); }
+          }}>
+            <h2>Local studio PIN</h2>
+            <p className="small muted">A local access PIN is configured. Enter it to use the studio. Stored for this browser tab only.</p>
+            <input type="password" autoFocus value={pinInput} onChange={(e) => setPinInput(e.target.value)} placeholder="PIN" aria-label="Local studio PIN" />
+            {pinError && <p className="bad">{pinError}</p>}
+            <button className="btn" type="submit">Unlock</button>
+          </form>
+        </div>
+      )}
       <header className="top">
         <h1>AI Instagram Studio</h1>
         <span className={`badge ${health?.dry_run === true ? "ok" : "warn"}`}>

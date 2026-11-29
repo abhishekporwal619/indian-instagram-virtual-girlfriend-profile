@@ -39,6 +39,10 @@ class Settings(BaseSettings):
     # --- feature flags / switches ---
     feature_video: bool = False          # video module OFF by default (LOCAL_STACK.md §5)
     dry_run: bool = True                 # publishing dry-run is the default (H2/H4)
+    # Optional local access PIN (R7). Empty = off for single-user loopback use. When set,
+    # every /api call except /api/auth/status requires the X-Studio-PIN header. This is a
+    # convenience lock for a shared localhost, NOT an internet-facing auth system.
+    pin: str = ""
     global_kill_switch: bool = False     # global halt
     # Scheduler arming. Drafts are the only thing the scheduler produces and it never
     # publishes, but an armed job still spends GPU time unattended — so the switch is

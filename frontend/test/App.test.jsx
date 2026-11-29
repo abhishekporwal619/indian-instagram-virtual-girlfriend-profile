@@ -10,6 +10,7 @@ vi.mock('../src/api.js', () => ({
     runIdentityKitMatrix: vi.fn(async () => ({ job_count: 0, job_ids: [] })),
   },
   api: {
+    authStatus: vi.fn(async () => ({ required: false })),
     health: vi.fn(async () => ({ consistency_threshold: 0.75, feature_video: true })),
     personas: vi.fn(async () => [{ slug: 'aria', display_name: 'Aria', account_handle: '@aria', active: true }]),
     queue: vi.fn(async () => [{
@@ -32,6 +33,17 @@ vi.mock('../src/api.js', () => ({
 }));
 
 vi.mock('../src/JobMonitor.jsx', () => ({ default: () => null }));
+
+describe('PIN gate', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('blocks the dashboard until the local PIN is entered', async () => {
+    api.authStatus.mockResolvedValueOnce({ required: true });
+    render(<App />);
+    expect(await screen.findByLabelText('Local studio PIN')).toBeInTheDocument();
+    expect(api.personas).not.toHaveBeenCalled();
+  });
+});
 
 describe('App dashboard smoke tests', () => {
   beforeEach(() => {

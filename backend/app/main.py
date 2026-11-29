@@ -6,12 +6,14 @@ The app owns lifecycle, static mounts and seeding; all HTTP endpoints live in
 
 from __future__ import annotations
 
+import hmac
 import logging
 import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlmodel import Session, select
 
@@ -67,6 +69,25 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+@app.middleware("http")
+async def pin_guard(request, call_next):
+    """Optional localhost PIN gate (R7): every API call needs X-Studio-PIN when set.
+
+    The status probe and CORS preflight stay open so the UI can render a PIN form;
+    nothing else can be read, approved or published without the PIN.
+    """
+    required = get_settings().pin
+    path = request.url.path
+    if (not required or request.method == "OPTIONS" or not path.startswith("/api/")
+            or path == "/api/auth/status"):
+        return await call_next(request)
+    if not hmac.compare_digest(request.headers.get("x-studio-pin", ""), required):
+        return JSONResponse(status_code=401,
+                            content={"detail": "studio PIN required or invalid"},
+                            headers={"WWW-Authenticate": "StudioPin"})
+    return await call_next(request)
+
 
 s = get_settings()
 app.mount("/assets", StaticFiles(directory=str(s.assets_dir)), name="assets")

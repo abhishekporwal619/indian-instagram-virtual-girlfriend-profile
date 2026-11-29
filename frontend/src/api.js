@@ -5,6 +5,20 @@ import axios from "axios";
 // the `/api` routes, so the browser talks to one origin either way.
 const http = axios.create({ baseURL: "/api", timeout: 30000 });
 
+// Optional local PIN (R7). Kept in sessionStorage only — never persisted to disk.
+http.interceptors.request.use((config) => {
+  const pin = sessionStorage.getItem("studio_pin");
+  if (pin) config.headers["X-Studio-PIN"] = pin;
+  return config;
+});
+http.interceptors.response.use(undefined, (error) => {
+  if (error.response?.status === 401) {
+    sessionStorage.removeItem("studio_pin");
+    window.dispatchEvent(new Event("studio-pin-required"));
+  }
+  return Promise.reject(error);
+});
+
 export const management = {
   persona: (slug) => http.get(`/personas/${slug}`).then((r) => r.data),
   createPersona: (body) => http.post("/personas", body).then((r) => r.data),
@@ -26,6 +40,8 @@ export const management = {
 };
 
 export const api = {
+  authStatus: () => http.get("/auth/status").then((r) => r.data),
+  submitPin: (pin) => http.get("/personas", { headers: { "X-Studio-PIN": pin } }).then(() => true),
   health: () => http.get("/health").then((r) => r.data),
   personas: () => http.get("/personas").then((r) => r.data),
   generate: (payload) => http.post("/generate", payload).then((r) => r.data),

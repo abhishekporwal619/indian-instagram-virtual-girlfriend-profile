@@ -93,10 +93,30 @@ Settings are **read-only** in `/api/system/settings`. To change them:
 
 Do not claim an edit worked until step 3 shows the new value. The web UI does not write settings.
 
+### Optional local PIN (R7)
+
+`STUDIO_PIN=...` in `backend/.env` gates **every** `/api` call except `/api/auth/status`
+with the `X-Studio-PIN` header. Leave it unset for single-user loopback use. To enable:
+
+1. Add `STUDIO_PIN=<your-pin>` to `backend/.env`.
+2. Restart the backend (`scripts/studio_ctl.py restart backend`). Settings are cached.
+3. Confirm `curl -s http://127.0.0.1:8000/api/auth/status` returns `{"required":true}`.
+4. The UI shows a PIN form on load; the browser keeps the PIN in `sessionStorage` only.
+
+This is a convenience lock for a shared localhost, not internet-facing authentication:
+the studio still binds loopback only and has no TLS, accounts or rate limiting.
+
+### Manual export bundle (C3/R5)
+
+`POST /api/export/bundle` with `{"ids":[...]}` downloads a ZIP containing only **approved**
+items with their labelled asset, caption, C2PA sidecar, per-item metadata and an audit-chain
+verdict. The UI exposes per-item and bulk "Export" buttons under Content. Nothing is uploaded;
+posting remains a human action with the visible AI label intact.
+
 ## 5. Tests and build gates
 
 ```bash
-./.venv/Scripts/python.exe -m pytest backend/tests -q   # 180 backend tests
+./.venv/Scripts/python.exe -m pytest backend/tests -q   # 227 backend tests (including PIN + export-bundle gates)
 cd frontend && npm test                                 # Vitest smoke tests
 cd frontend && npm run build                            # prebuild runs npm test, then Vite build
 ```

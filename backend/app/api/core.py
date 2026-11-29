@@ -101,6 +101,13 @@ def _content_out(i: ContentItem) -> dict:
     }
 
 # --------------------------------------------------------------------------- meta
+# --------------------------------------------------------------------------- local PIN (R7)
+@router.get("/auth/status")
+def auth_status():
+    """Unauthenticated probe: tells the UI whether a local PIN is configured."""
+    return {"required": bool(get_settings().pin)}
+
+
 @router.get("/health")
 def health(request: Request):
     scheduler = request.app.state.scheduler

@@ -6,6 +6,7 @@ import { api, management } from '../src/api.js';
 vi.mock('../src/api.js', () => ({
   assetUrl: (p) => p || '',
   api: {
+    authStatus: vi.fn(async () => ({ required: false })),
     personas: vi.fn(async () => []),
     killSwitch: vi.fn(async () => ({})),
     generate: vi.fn(async () => ({})),
