@@ -472,7 +472,7 @@ The first CI run with the new gate (`46251834943`) failed on 16 `EXE001` finding
 shebang scripts whose executable bit is not set on Linux, while the local Windows
 ruff ignores them. `pyproject.toml` now documents why `EXE001` is ignored (scripts
 are invoked as `python scripts/...`), and CI pins `ruff==0.17.6` to the locally
-verified version so the gate cannot drift.
+verified version so the gate cannot drift. Re-run `46252156052` was **green** (lint, 231 tests, frontend build).
 
 ### 15.4 R10 resolved, local PIN, and what is deliberately still off
 
