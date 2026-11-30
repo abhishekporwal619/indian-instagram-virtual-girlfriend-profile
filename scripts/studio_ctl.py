@@ -167,8 +167,11 @@ def start_one(name: str, quiet: bool = False) -> bool:
             proc = subprocess.Popen(
                 s["cmd"], cwd=s["cwd"], stdin=subprocess.DEVNULL, stdout=out,
                 stderr=subprocess.STDOUT, close_fds=True,
-                creationflags=(subprocess.DETACHED_PROCESS
-                               | subprocess.CREATE_NEW_PROCESS_GROUP),
+                # CREATE_NO_WINDOW and DETACHED_PROCESS are mutually exclusive;
+                # using both on Windows lets a console host (Windows Terminal)
+                # still open a visible window for each service.
+                creationflags=(subprocess.CREATE_NEW_PROCESS_GROUP
+                               | subprocess.CREATE_NO_WINDOW),
             )
         else:
             proc = subprocess.Popen(
