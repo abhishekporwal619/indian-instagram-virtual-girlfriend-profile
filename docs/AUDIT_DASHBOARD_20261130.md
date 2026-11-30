@@ -147,7 +147,7 @@ Guardrails on the monitor itself: loopback-only URLs, no credential values in th
 
 ## 7. Execution record (2026-11-30, same day)
 
-Executed in the order of §5. Every item below was verified against the running app, not just compiled.
+Executed in the order of section 5. Every item below was verified against the running app, not just compiled.
 
 | # | Status | What changed |
 |---|---|---|

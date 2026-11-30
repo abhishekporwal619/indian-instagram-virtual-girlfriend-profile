@@ -133,6 +133,6 @@ Enforced by `backend/app/netguard.py` (loopback-only HTTP transport) + `scripts/
 ## 7. Startup order (summary)
 
 `check_env.sh` → llama.cpp (:18434) → ComfyUI (:8188) → backend (:8000) → frontend (:5173) →
-optional per-persona live tokens. Full detail: `docs/LOCAL_STACK.md` §7 and `docs/RUNBOOK.md` §2.
+optional per-persona live tokens. Full detail: `docs/LOCAL_STACK.md` section 7 and `docs/RUNBOOK.md` section 2.
 
 Signed: `@wehpet` (task `t_a2ada28c`) · 2026-11-21.

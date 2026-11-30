@@ -191,7 +191,7 @@ def get_guardrails():
 
 @router.post("/guardrails")
 def set_guardrails(body: GuardrailsRequest):
-    """Owner override for *internal* checks only (docs/GUARDRAILS.md §4a).
+    """Owner override for *internal* checks only (docs/GUARDRAILS.md section 4a).
 
     Publishing is still an explicit action through the official Graph API.
     This endpoint never enables auto-approve or unattended publishing.
@@ -782,7 +782,7 @@ def generate(body: GenerateRequest, request: Request):
     if body.kind == "video" and not settings.feature_video:
         raise HTTPException(
             status_code=400,
-            detail="video module is disabled (FEATURE_VIDEO off; docs/LOCAL_STACK.md §5)",
+            detail="video module is disabled (FEATURE_VIDEO off; docs/LOCAL_STACK.md section 5)",
         )
 
     worker = request.app.state.worker

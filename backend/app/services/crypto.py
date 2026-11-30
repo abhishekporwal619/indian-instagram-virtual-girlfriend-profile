@@ -1,4 +1,4 @@
-"""Encryption at rest for Graph API tokens (ARCHITECTURE §4.2 AccountCredential)."""
+"""Encryption at rest for Graph API tokens (ARCHITECTURE section 4.2 AccountCredential)."""
 
 from __future__ import annotations
 

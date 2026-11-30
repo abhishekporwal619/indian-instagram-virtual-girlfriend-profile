@@ -1,4 +1,4 @@
-"""Approval-gated Instagram Graph API publisher (GUARDRAILS H2/H4/H7; ARCHITECTURE §5 step 8).
+"""Approval-gated Instagram Graph API publisher (GUARDRAILS H2/H4/H7; ARCHITECTURE section 5 step 8).
 
 - Dry-run is the DEFAULT. A dry run builds the exact Graph API payload, writes it to the
   audit log, and sends nothing.

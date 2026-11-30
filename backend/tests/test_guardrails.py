@@ -2,7 +2,7 @@
 
 Scope after Phase 0: the toggle covers *content policy* only (content gate,
 approval queue). Safety filter, AI disclosure and the kill switches are always
-on — see docs/GUARDRAILS.md §4a.
+on — see docs/GUARDRAILS.md section 4a.
 """
 
 from __future__ import annotations

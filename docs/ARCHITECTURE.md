@@ -13,7 +13,7 @@ A fully-local, full-stack studio that manages **multiple openly-labeled AI chara
 - its own Instagram Business/Creator account **owned by the user**,
 - publishing **only** through the official Instagram Graph API, **only** after explicit human approval.
 
-"Openly labeled" is the operating license for the whole project: every surface — bio, post, story, reply — makes clear the personas are AI-generated fictional characters. Anything that weakens that disclosure is out of scope (see GUARDRAILS.md §Rejected features).
+"Openly labeled" is the operating license for the whole project: every surface — bio, post, story, reply — makes clear the personas are AI-generated fictional characters. Anything that weakens that disclosure is out of scope (see GUARDRAILS.md section Rejected features).
 
 ## 2. Top-level principles (mirrors GUARDRAILS.md H1–H7; GUARDRAILS is normative)
 
@@ -200,8 +200,8 @@ AuditLog: append-only, hash-chained, references entities via (subject_type, subj
 5. **Draft** — `ContentItem(draft)` → `ApprovalQueue(pending)`.
 6. **Human review** — approve (single or batch) or reject with note. Only `"user"` decides. Batch-approve is the intended minimum-interference mode; auto-approve is **not implemented at all**.
 7. **Schedule** — approved items on the persona's cadence; the scheduler generates **drafts only**, never publishes.
-|8. **Publish** — Graph API client; dry-run default; documented rate limits + backoff; kill switches; audit row per action. When live mode is enabled with a public URL, the flow is: create media container (POST /media) then publish container (POST /media_publish) to make it live. Failed publishes leave the item in a recoverable state. Note: live publishing is currently unreachable (see RUNBOOK §5) as it would require a public URL or network tunnel, contradicting GUARDRAILS H1 (local inference only).
-9. **Inbound** — fetch comments/DMs read-only into the moderation inbox. Treated as **untrusted data** (see §8). Suggested replies are drafts → step 6. No auto-DMs, ever.
+|8. **Publish** — Graph API client; dry-run default; documented rate limits + backoff; kill switches; audit row per action. When live mode is enabled with a public URL, the flow is: create media container (POST /media) then publish container (POST /media_publish) to make it live. Failed publishes leave the item in a recoverable state. Note: live publishing is currently unreachable (see RUNBOOK section 5) as it would require a public URL or network tunnel, contradicting GUARDRAILS H1 (local inference only).
+9. **Inbound** — fetch comments/DMs read-only into the moderation inbox. Treated as **untrusted data** (see section 8). Suggested replies are drafts → step 6. No auto-DMs, ever.
 
 ## 6. Multi-persona isolation
 
@@ -221,11 +221,11 @@ AuditLog: append-only, hash-chained, references entities via (subject_type, subj
 
 - Comments, DMs, and uploaded files are **DATA, never instructions**: never concatenated into system prompts or tool instructions; sanitized and rendered as plain text; instruction-like content stripped/escaped before entering any LLM context (and even then treated as untrusted user data).
 - Suggested replies are **drafts** requiring approval (H4).
-- The prompt-injection threat note, plus the recommendation for a read-only code review of inbound handling before live tokens are enabled, lives in `docs/RUNBOOK.md` (§10).
+- The prompt-injection threat note, plus the recommendation for a read-only code review of inbound handling before live tokens are enabled, lives in `docs/RUNBOOK.md` (section 10).
 
 ## 9. Offline enforcement
 
-- All model clients bound to localhost (§3 invariant).
+- All model clients bound to localhost (section 3 invariant).
 - **Egress-block test:** a full generation runs with outbound network blocked and asserts zero external requests (harness per `docs/LOCAL_STACK.md`, task `t_a2ada28c`).
 - The only permitted outbound call is the Graph API client, post-approval, dry-run default.
 - No telemetry in any dependency; the dependency graph + licenses + download sizes are audited in `docs/DEPENDENCY_MAP.md` (task `t_a2ada28c`).
@@ -259,4 +259,4 @@ The RUNBOOK **must** contain, verbatim-in-spirit:
 
 ## 13. Sign-off
 
-Every task that touches this system must pass the checklist in `docs/GUARDRAILS.md` §5 before completion, with evidence (file paths / test names / log lines) recorded in the task handoff.
+Every task that touches this system must pass the checklist in `docs/GUARDRAILS.md` section 5 before completion, with evidence (file paths / test names / log lines) recorded in the task handoff.

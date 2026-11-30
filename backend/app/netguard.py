@@ -1,4 +1,4 @@
-"""Loopback-only network guard (GUARDRAILS H1/S1; docs/LOCAL_STACK.md §8).
+"""Loopback-only network guard (GUARDRAILS H1/S1; docs/LOCAL_STACK.md section 8).
 
 Every outbound HTTP call in the studio goes through ``GuardTransport``, which refuses any
 request whose host is not loopback. The Graph API client is the single exception and must

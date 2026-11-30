@@ -108,7 +108,7 @@ GUARDRAILS_KEY = "guardrails_enabled"
 
 
 def persist_guardrails(value: bool) -> None:
-    """Persist the owner-authorized internal guardrail override (docs/GUARDRAILS.md §4a)."""
+    """Persist the owner-authorized internal guardrail override (docs/GUARDRAILS.md section 4a)."""
     from .models import SystemState
 
     with Session(get_engine()) as session:

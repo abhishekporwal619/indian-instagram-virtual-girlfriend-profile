@@ -1,4 +1,4 @@
-"""S8 / ARCHITECTURE §4.3 invariant 4: append-only hash chain, tamper-evident."""
+"""S8 / ARCHITECTURE section 4.3 invariant 4: append-only hash chain, tamper-evident."""
 
 from __future__ import annotations
 

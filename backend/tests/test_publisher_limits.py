@@ -1,6 +1,6 @@
 """M3 acceptance: rate limiting, 429 backoff, and kill-switch behaviour of the publisher.
 
-The publisher owns the ONLY outbound external call in the codebase (ARCHITECTURE §5 step 8), so
+The publisher owns the ONLY outbound external call in the codebase (ARCHITECTURE section 5 step 8), so
 its limiter is the thing standing between us and Instagram's rate limits. These tests pin the
 behaviour without touching the network: `sync_client` is replaced with a stub that returns a
 canned 429.

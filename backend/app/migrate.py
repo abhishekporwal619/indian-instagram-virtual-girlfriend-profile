@@ -1,4 +1,4 @@
-"""Additive, idempotent schema migrations (APP_INTEGRATION_PLAN §4).
+"""Additive, idempotent schema migrations (APP_INTEGRATION_PLAN section 4).
 
 Applies to an existing ``studio.db`` without dropping or rewriting any table:
 

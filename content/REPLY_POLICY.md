@@ -39,7 +39,7 @@ Follow-ups:
   label stays up."
 - "Can we meet?" → "No — I don't have a real-world life or body. I'm glad the account is good
   company though."
-- "Do you love me?" → see §4.
+- "Do you love me?" → see section 4.
 
 ---
 

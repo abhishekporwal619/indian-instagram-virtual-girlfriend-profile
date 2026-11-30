@@ -1,4 +1,4 @@
-"""Content pipeline — generate → score → dedupe → label → draft (docs/ARCHITECTURE.md §5).
+"""Content pipeline — generate → score → dedupe → label → draft (docs/ARCHITECTURE.md section 5).
 
 Everything here is synchronous on purpose: the worker runs it in a thread, and the same
 code is exercised directly by the tests. All model calls are loopback (netguard).
@@ -337,7 +337,7 @@ class ContentService:
         if kind not in {"image", "caption", "story", "reply", "video"}:
             raise PipelineError(f"unsupported kind {kind!r}")
         if kind == "video" and not self.s.feature_video:
-            raise PipelineError("video module is disabled (FEATURE_VIDEO off; docs/LOCAL_STACK.md §5)")
+            raise PipelineError("video module is disabled (FEATURE_VIDEO off; docs/LOCAL_STACK.md section 5)")
 
         ids: list[str] = []
         with Session(_engine()) as session:
@@ -430,7 +430,7 @@ class ContentService:
             # image path — fixed_seed and ip_adapter both go through this line. No bypass.
             neg = ", ".join([*(kit.negative_prompt_list or []), photorealism_negatives()])
             # Prefer reference-face conditioning when the node is loaded; fall back to the
-            # fixed-seed descriptor prompt otherwise (docs/LOCAL_STACK.md §4.1).
+            # fixed-seed descriptor prompt otherwise (docs/LOCAL_STACK.md section 4.1).
             anchor = _canonical_anchor(kit)
             mode = "ip_adapter" if (anchor and self.image.ip_adapter_available()) else "fixed_seed"
             try:
@@ -481,7 +481,7 @@ class ContentService:
                                  detail={"error": str(exc)})
                     raise PipelineError(f"cannot score render: {exc}") from exc
                 except EmbeddingError as exc:
-                    # Rubric §1: no face -> reject with reason no_face, retried like any
+                    # Rubric section 1: no face -> reject with reason no_face, retried like any
                     # other below-threshold render rather than crashing the pipeline.
                     last_score = 0.0
                     append_audit(session, actor=actor, action="score",

@@ -191,7 +191,7 @@ def test_project_relative_refs_are_resolved(persona):
 
 
 def test_faceless_render_is_rejected_not_crashed(persona, monkeypatch):
-    """Rubric §1: no face in the render -> retry, then reject with reason no_face."""
+    """Rubric section 1: no face in the render -> retry, then reject with reason no_face."""
     from app.config import PROJECT_ROOT
     from app.services import content_service as cs
 

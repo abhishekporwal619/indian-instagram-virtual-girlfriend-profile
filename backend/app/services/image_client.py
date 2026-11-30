@@ -1,6 +1,6 @@
 """Local image generation client (ComfyUI HTTP API, loopback only).
 
-Implements the two identity modes from docs/LOCAL_STACK.md §4.1:
+Implements the two identity modes from docs/LOCAL_STACK.md section 4.1:
   - ``fixed_seed``  : base seed + locked descriptor prompt (PRIMARY, zero extra models)
   - ``ip_adapter``  : reference-face conditioned (requires the comfyui-ipadapter-plus
                       custom node — see docs/LOCAL_STACK.md)

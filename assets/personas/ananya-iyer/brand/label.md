@@ -3,7 +3,7 @@
 **Owner decision (kanban t_e6eeb3ee):** the disclosure stays **visible**. It is intentionally
 smaller and lower-profile than the previous design, but it is not removed, not hidden and not
 reduced to metadata only. Removing or concealing synthetic-origin disclosure would violate
-`docs/GUARDRAILS.md` H3 and §2 (permanently rejected) and breaks the RUNBOOK Instagram compliance
+`docs/GUARDRAILS.md` H3 and section 2 (permanently rejected) and breaks the RUNBOOK Instagram compliance
 checklist.
 
 **Text:** `AI-GENERATED • fictional character`

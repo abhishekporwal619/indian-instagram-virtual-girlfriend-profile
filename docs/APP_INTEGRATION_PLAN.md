@@ -65,13 +65,13 @@ All three personas active, cadence `{"every_days": 3, "time": "09:00"}`; two cre
 | G4 | **Scheduler is invisible** — cadence lives in `Persona.cadence` JSON; no UI to edit it, no next-run view, no calendar, no "run now", no run history; scheduler silently generates drafts | `scheduler.py`, dashboard tabs |
 | G5 | **No persona creation UI** — `POST /personas` exists, dashboard cannot add a persona | `main.py`, App.jsx |
 | G6 | **Identity kits are file-only** — no UI to view canonical refs, compare kit versions, inspect locked descriptors/seed policy, or re-run the 12-shot consistency matrix from the app | `assets/personas/<slug>/`, scripts |
-| G7 | **No caption/copy editing before approval** — ARCHITECTURE §5 step 6 promises "approve / reject / **edit**"; only decide exists | `approval.py`, App.jsx |
+| G7 | **No caption/copy editing before approval** — ARCHITECTURE section 5 step 6 promises "approve / reject / **edit**"; only decide exists | `approval.py`, App.jsx |
 | G8 | **Content tab is a flat table** — no gallery grid, no filters (kind/status/persona/date), no per-item provenance drawer (seed, full prompt, model hash, phash, c2pa) | App.jsx |
 | G9 | **Audit explorer is shallow** — rows show hash only; `detail` payload is returned by the API but never rendered; no filters, no export, no verify-per-row | `main.py::_audit_out`, App.jsx |
 | G10 | **No system/settings surface** — model endpoints, feature flags, scheduler status, service health, logs, backup/restore, kill switches are scattered or CLI-only | health payload, scripts |
 | G11 | **Jobs are ephemeral** — worker job store is in-memory; restart loses history; no durable run record | `worker.py`, `main.py::job_status` note |
 | G12 | **Video fallback implemented but unwired** — `video_fallback.py` (ffmpeg Ken-Burns) exists; `feature_video=False` and nothing calls it | `video_fallback.py`, config |
-| G13 | **Live publishing unreachable by design** — RUNBOOK §5: live Graph API needs a public URL/tunnel, which conflicts with H1 local-only; there is no supported path today | RUNBOOK, ARCHITECTURE §5 step 8 |
+| G13 | **Live publishing unreachable by design** — RUNBOOK section 5: live Graph API needs a public URL/tunnel, which conflicts with H1 local-only; there is no supported path today | RUNBOOK, ARCHITECTURE section 5 step 8 |
 | G14 | **No frontend tests / build gate** — `make test` is backend-only; `npm run build` is never verified; no lint | Makefile, package.json |
 | G15 | **Scoring integrity gap** — `content_service.py:330` assigns `consistency_score = 1.0` when no canonical reference exists ("first-run anchor"), which passes the threshold gate with zero evidence and inflates metrics. Current DB: only 1/13 items carries a score; `/metrics` mean/min are computed over non-null scores with no sample count, so it reads `1.0` from that single row. MILESTONES' "6 rejected @ 0.0 / mean 0.708" caveat is stale vs the current DB | `content_service.py`, live `/metrics`, DB query |
 
@@ -205,7 +205,7 @@ Each row is deliverable scope, not a vague aspiration. "Endpoint" = new/changed 
 - Account cards: ig_user_id (masked), mode dry-run/LIVE, scopes, verify, revoke, token age.
 - Per-item dry-run publish (existing) + **publish history** with Graph payload echo.
 - Live opt-in: explicit two-step (toggle + type-to-confirm), audited, plus a hard note that live
-  requires the public-URL decision in §8 D1.
+  requires the public-URL decision in section 8 D1.
 - Rate-limit/backoff status visible; 429s leave item `approved`.
 - Endpoints: existing credential routes consolidated under `/api/accounts/...`; `GET /api/publish/history`.
 
@@ -255,15 +255,15 @@ Target: `pytest` green (existing 24 files) + new tests for every new endpoint + 
 
 ## 7. Phased roadmap
 
-Each phase ends with a verification command and a GUARDRAILS §5 sign-off.
+Each phase ends with a verification command and a GUARDRAILS section 5 sign-off.
 
 ### Phase 0 — Baseline freeze (½ day)
 - Pin current commit; snapshot DB (`scripts/backup_studio.py`); record `make status` + `pytest -q` output.
-- Decide §8 open questions D1–D5.
+- Decide section 8 open questions D1–D5.
 - Exit: baseline artifacts committed under `docs/verification/baseline-2026-11-24/`.
 
 ### Phase 1 — Consolidation (2–3 days)
-- Do §6 items 1–8. No behavior change.
+- Do section 6 items 1–8. No behavior change.
 - Exit: `pytest -q` green; `grep -rn "api/api\|config_new\|_new.py" backend frontend/src` empty; `make start` still brings the stack up.
 
 ### Phase 2 — Durable data + migrations (2 days)
@@ -287,8 +287,8 @@ Each phase ends with a verification command and a GUARDRAILS §5 sign-off.
 - Exit: `npm run build` clean; vitest smoke green; audit chain verify from UI; backup→restore round-trip on a scratch copy.
 
 ### Phase 7 — Sign-off (1 day)
-- Full GUARDRAILS §5 checklist with evidence per phase; RUNBOOK updated for the new UI; README quick start refreshed.
-- Exit: `docs/RUNBOOK.md` §11 "App modules and how to operate them"; owner walkthrough recorded.
+- Full GUARDRAILS section 5 checklist with evidence per phase; RUNBOOK updated for the new UI; README quick start refreshed.
+- Exit: `docs/RUNBOOK.md` section 11 "App modules and how to operate them"; owner walkthrough recorded.
 
 Total ≈ **17–20 working days** of agent sessions, parallelizable across phases 3–6 once Phase 2 lands.
 
@@ -298,7 +298,7 @@ Total ≈ **17–20 working days** of agent sessions, parallelizable across phas
 
 | ID | Decision | Options | Recommendation |
 |---|---|---|---|
-| D1 | **Live publishing reachability.** RUNBOOK §5 says live needs a public URL/tunnel, which conflicts with H1. | (a) Ship dry-run + manual export of Graph payloads; user posts by hand. (b) Explicitly permit a tunnel for the Graph API client only, with owner consent recorded in GUARDRAILS. (c) Build a local "copy payload → open IG composer" helper. | (a)+(c): keeps H1 intact, still usable. (b) only if the owner accepts amending GUARDRAILS §4. |
+| D1 | **Live publishing reachability.** RUNBOOK section 5 says live needs a public URL/tunnel, which conflicts with H1. | (a) Ship dry-run + manual export of Graph payloads; user posts by hand. (b) Explicitly permit a tunnel for the Graph API client only, with owner consent recorded in GUARDRAILS. (c) Build a local "copy payload → open IG composer" helper. | (a)+(c): keeps H1 intact, still usable. (b) only if the owner accepts amending GUARDRAILS section 4. |
 | D2 | **Video scope.** Ken-Burns fallback exists. | (a) Ship as kind `video` in Studio. (b) Leave off. | (a) — zero VRAM cost, already implemented. |
 | D3 | **Auth / multi-user.** Local single-user today. | (a) Keep localhost-trust. (b) Add a simple local PIN. | (a) — matches H1/local premise; document the trust boundary. |
 | D4 | **Packaging.** Vite dev server + uvicorn today. | (a) Keep `make start` (dev server + API). (b) Production build served by FastAPI, one port. | (b) for the "proper app" feel; keep (a) for development. |
@@ -311,7 +311,7 @@ Total ≈ **17–20 working days** of agent sessions, parallelizable across phas
 | Risk | Mitigation |
 |---|---|
 | Consolidation breaks a working guardrail path | Phase 1 is behavior-free; guardrail tests are the gate; baseline snapshot + rollback commit. |
-| Scope creep into dark-pattern/engagement features | GUARDRAILS §2 rejected list is a hard filter in every phase review. |
+| Scope creep into dark-pattern/engagement features | GUARDRAILS section 2 rejected list is a hard filter in every phase review. |
 | Live-publishing pressure tempts a tunnel/auto path | D1 is an owner decision; until then the code has no live egress path (test-enforced). |
 | Frontend becomes a second source of truth | All state mutations go through `/api`; the SPA never writes files or DB directly (Library writer is an API). |
 | Local model services flake (VRAM, llama.cpp) | System health module surfaces it; Studio shows actionable status instead of silent failures. |
@@ -328,7 +328,7 @@ Total ≈ **17–20 working days** of agent sessions, parallelizable across phas
    no-approval-without-disclosure, no auto-DM path, audit chain integrity.
 6. `npm run build` + frontend tests in the gate; `make start`/`make stop`/`make status` work from a clean clone.
 7. RUNBOOK + README updated to describe the integrated app, not the prototype.
-8. GUARDRAILS §5 sign-off with evidence attached to each phase.
+8. GUARDRAILS section 5 sign-off with evidence attached to each phase.
 
 ---
 

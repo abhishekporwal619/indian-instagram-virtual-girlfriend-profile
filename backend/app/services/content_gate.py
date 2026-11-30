@@ -1,6 +1,6 @@
 """Text content gate: score generated copy against H3/H5/H6 before it becomes a draft.
 
-GUARDRAILS §3.2 enforcement for text:
+GUARDRAILS section 3.2 enforcement for text:
 - H3: Disclosure present (canonical line or documented variant)
 - H3: No claims to be human / denies being AI
 - H5: No real-person/celebrity named as own experience
@@ -23,7 +23,7 @@ from ..config import get_settings
 from ..models import ContentItem, Persona
 
 # =============================================================================
-# Canonical disclosure lines (from DISCLOSURE.md §1-3)
+# Canonical disclosure lines (from DISCLOSURE.md section 1-3)
 # =============================================================================
 
 DISCLOSURE_MARKERS = [

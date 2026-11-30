@@ -37,7 +37,7 @@ class Settings(BaseSettings):
     blender_render_timeout_s: float = 300.0
 
     # --- feature flags / switches ---
-    feature_video: bool = False          # video module OFF by default (LOCAL_STACK.md §5)
+    feature_video: bool = False          # video module OFF by default (LOCAL_STACK.md section 5)
     dry_run: bool = True                 # publishing dry-run is the default (H2/H4)
     # Optional local access PIN (R7). Empty = off for single-user loopback use. When set,
     # every /api call except /api/auth/status requires the X-Studio-PIN header. This is a
@@ -46,12 +46,12 @@ class Settings(BaseSettings):
     global_kill_switch: bool = False     # global halt
     # Scheduler arming. Drafts are the only thing the scheduler produces and it never
     # publishes, but an armed job still spends GPU time unattended — so the switch is
-    # explicit and OFF by default (docs/CTO_ASSESSMENT_AND_PLAN.md §9, decision C7).
+    # explicit and OFF by default (docs/CTO_ASSESSMENT_AND_PLAN.md section 9, decision C7).
     arm_scheduler: bool = False
-    guardrails_enabled: bool = True      # owner override; see docs/GUARDRAILS.md §4a
+    guardrails_enabled: bool = True      # owner override; see docs/GUARDRAILS.md section 4a
     max_retries: int = 3                 # bounded consistency retries
     consistency_threshold: float = 0.62  # docs/CONSISTENCY_RUBRIC.md
-    # Labelled pHash fallback is opt-in only (docs/CONSISTENCY_RUBRIC.md §5). Production
+    # Labelled pHash fallback is opt-in only (docs/CONSISTENCY_RUBRIC.md section 5). Production
     # must fail closed when InsightFace is unavailable; tests opt in explicitly.
     allow_hash_embedder: bool = False
 

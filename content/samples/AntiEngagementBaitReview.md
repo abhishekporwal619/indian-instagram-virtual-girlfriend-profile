@@ -37,11 +37,11 @@ sets and the generation guidance, and why. Reviewers should apply the same list.
 - The prompt templates (`content/prompts/*.jinja`) carry the hard rules and the disclosure line.
 - `scripts/generate_samples.py` scores every sample; `content/samples/score_report.json` records
   the pass/fail per sample.
-- The reviewer checklist is `docs/GUARDRAILS.md` §5 (S5 = no dark patterns).
+- The reviewer checklist is `docs/GUARDRAILS.md` section 5 (S5 = no dark patterns).
 
 ## 4. Reviewer note
 
 If a sample fails S5 it is **rejected with the reason recorded**, not quietly dropped. A reviewer
-who finds a new pattern should add it to §1 and to the prompt templates.
+who finds a new pattern should add it to section 1 and to the prompt templates.
 
 Signed: `@writer` (task `t_cf36de1e`) · 2026-11-21.

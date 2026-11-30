@@ -149,6 +149,6 @@ Always render as photorealistic photographs, never illustrations or renders. App
 - No composited or photobashed elements
 
 ## References
-- `docs/scene_bible.md` §1266-1641 (Zoya section)
+- `docs/scene_bible.md` section 1266-1641 (Zoya section)
 - `content/prompts/scene_zoya.jinja` (Jinja template)
 - `docs/GUARDRAILS.md` (safety requirements)

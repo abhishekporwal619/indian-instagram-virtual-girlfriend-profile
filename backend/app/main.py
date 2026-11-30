@@ -1,4 +1,4 @@
-"""FastAPI application — studio backend (docs/ARCHITECTURE.md §3, §5).
+"""FastAPI application — studio backend (docs/ARCHITECTURE.md section 3, section 5).
 
 The app owns lifecycle, static mounts and seeding; all HTTP endpoints live in
 ``app/api/core.py`` and ``app/api/management.py`` under the single ``/api`` prefix.
@@ -34,7 +34,7 @@ from .worker import worker
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 # GUARDRAILS H1: no telemetry. FastAPI 0.165 ships an optional OpenTelemetry middleware;
 # make sure the OTel SDK is disabled and never auto-configured, and that no exporter env
-# is honoured. See docs/DEPENDENCY_MAP.md §2.
+# is honoured. See docs/DEPENDENCY_MAP.md section 2.
 os.environ["OTEL_SDK_DISABLED"] = "true"
 os.environ.pop("FASTAPI_OTEL_AUTO_CONFIGURE", None)
 log = logging.getLogger("studio")

@@ -2,7 +2,7 @@
 
 **Review type:** read-only review. **No code was changed.** Findings below are verified against
 `data/studio.db` (264 audit rows, 74 content items) and the source at commit `822856f`.
-Scope: `docs/GUARDRAILS.md` §3/S8, `docs/ARCHITECTURE.md` §4.2/§4.3 invariant 4,
+Scope: `docs/GUARDRAILS.md` section 3/S8, `docs/ARCHITECTURE.md` section 4.2/section 4.3 invariant 4,
 `backend/app/audit.py`, `backend/app/db.py`, `backend/app/config.py`, `backend/app/main.py`,
 `backend/app/services/{content_service,scheduler,labeling,crypto}.py`, `backend/app/worker.py`.
 
@@ -36,7 +36,7 @@ exist and both call `ContentService.generate`, which calls `append_audit` many t
 Each `generate()` opens its own `Session` (`content_service.py:177`), so the two threads use
 different sessions against the same SQLite file. Interleaving `read → read → insert → insert`
 gives two consecutive ids the **same `prev_row_hash`**, which `verify_chain()` rejects
-(`audit.py:93-94`). The hash chain is the project's core trust claim (ARCHITECTURE §4.3
+(`audit.py:93-94`). The hash chain is the project's core trust claim (ARCHITECTURE section 4.3
 invariant 4), so a race that can break it is the highest-severity item here.
 
 **Exploitability.** Requires both writers to generate concurrently — exactly what the worker +
@@ -164,7 +164,7 @@ guard module-level startup with an env flag.
 **Evidence.** `data/.token_key` sits in the same directory as `data/studio.db`, mode `644`.
 `crypto.py:20-27` attempts `os.chmod(path, 0o600)` inside `try/except Exception: pass`, which
 is a no-op on Windows — so the key is world-readable by the OS's default ACL. `docs/RUNBOOK.md`
-§10 tells the operator to back up "`data/studio.db` + `assets/` + the audit log" and **omits
+section 10 tells the operator to back up "`data/studio.db` + `assets/` + the audit log" and **omits
 `.token_key`**. Restoring the DB without the key leaves every `AccountCredential` ciphertext
 undecryptable (`crypto.py:34-35`), with no documented recovery path.
 

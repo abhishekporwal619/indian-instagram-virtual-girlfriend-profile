@@ -1,7 +1,7 @@
 # MILESTONES.md — Delivery Plan
 
 Project: `indian-instagram-virtual-girlfriend-profile`
-Gate rule: **M1 → M2 → M3 are sequential gates.** A milestone may not start until the previous one passes acceptance **and** every contributing task has signed off the checklist in `docs/GUARDRAILS.md` §5.
+Gate rule: **M1 → M2 → M3 are sequential gates.** A milestone may not start until the previous one passes acceptance **and** every contributing task has signed off the checklist in `docs/GUARDRAILS.md` section 5.
 
 Dependency chain (kanban):
 
@@ -29,7 +29,7 @@ t_cf36de1e (voices/copy) ──┘
 2. Three complete kits; reference sheets actually rendered offline; 12-shot matrix generated **and scored** against the rubric with results recorded.
 3. Disclosure label visible in every template; all samples pass the checklist (disclosure present, no dark pattern, no real-person claims, voice match, cultural respect).
 4. Every generated image carries the burned-in label + C2PA/EXIF metadata + full provenance (seed, full prompt, model hash, consistency score).
-5. Sign-off checklist (GUARDRAILS §5) passed by every contributing task with evidence.
+5. Sign-off checklist (GUARDRAILS section 5) passed by every contributing task with evidence.
 
 **Gate to M2:** items 1–5 above, documented in the milestone record.
 
@@ -64,7 +64,7 @@ t_cf36de1e (voices/copy) ──┘
 **Work items (kanban):**
 | Task | Deliverables |
 |---|---|
-| `t_504f1e46` (scheduler + publishing) | APScheduler/Celery-beat scheduler generating **drafts only** on a per-persona cadence (conservative defaults); Graph API client (per-account tokens, encrypted at rest, dry-run default, documented rate limits + backoff); global + per-persona kill switches; append-only tamper-evident audit log (who approved, what, when, payload hash); inbound read-only moderation queue; suggested replies as drafts; metrics limited to content quality / consistency / approval throughput (no addiction/dependency proxies); `docs/RUNBOOK.md` per ARCHITECTURE.md §10 (startup order, approval workflow, publishing, IG platform-policy compliance checklist, prompt-injection threat note recommending a read-only review before live tokens, incident response, maintenance) |
+| `t_504f1e46` (scheduler + publishing) | APScheduler/Celery-beat scheduler generating **drafts only** on a per-persona cadence (conservative defaults); Graph API client (per-account tokens, encrypted at rest, dry-run default, documented rate limits + backoff); global + per-persona kill switches; append-only tamper-evident audit log (who approved, what, when, payload hash); inbound read-only moderation queue; suggested replies as drafts; metrics limited to content quality / consistency / approval throughput (no addiction/dependency proxies); `docs/RUNBOOK.md` per ARCHITECTURE.md section 10 (startup order, approval workflow, publishing, IG platform-policy compliance checklist, prompt-injection threat note recommending a read-only review before live tokens, incident response, maintenance) |
 
 **Acceptance (all must hold):**
 1. End-to-end dry run for all 3 personas (payload logged, nothing sent).
@@ -141,8 +141,8 @@ t_cf36de1e (voices/copy) ──┘
    `test_state_machine.py` and `test_scheduler.py`. The network is stubbed throughout.
 4. **Audit log complete and tamper-evident** — UI reports `chain valid · N rows`; tests
    `test_chain_is_valid` / `test_tampering_breaks_chain` pin the hash chain.
-5. **RUNBOOK** — §6 Instagram platform-policy compliance checklist, §7 prompt-injection threat
-   note, §8 incident response, §9 metrics scope.
+5. **RUNBOOK** — section 6 Instagram platform-policy compliance checklist, section 7 prompt-injection threat
+   note, section 8 incident response, section 9 metrics scope.
 6. **No auto-DMs, no third-party-comment paths** — `grep` over `backend/app/` finds no
    `direct_message`/`auto_dm`/`third_party`/`comment_id` send path; inbound is read-only and
    reply suggestions are created as drafts (`test_suggest_reply_creates_draft_not_sent`).
@@ -160,7 +160,7 @@ caption end-to-end through `/generate`:
 
 `check_env.sh` went from `20 PASS / 1 FAIL / 1 WARN` to **`21 PASS / 1 FAIL / 0 WARN`**; the lone
 remaining FAIL is free VRAM (environmental — desktop GPU apps holding memory), not a project
-defect. Exact startup command now in `docs/RUNBOOK.md` §2.
+defect. Exact startup command now in `docs/RUNBOOK.md` section 2.
 
 ### Known data caveat
 

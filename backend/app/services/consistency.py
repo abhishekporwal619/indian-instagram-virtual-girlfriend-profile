@@ -50,7 +50,7 @@ class InsightFaceEmbedder(FaceEmbedder):
             except Exception as exc:  # pragma: no cover
                 raise EmbeddingError(
                     "InsightFace is not installed. Install onnxruntime + insightface and the "
-                    "buffalo_l model (docs/LOCAL_STACK.md §6)."
+                    "buffalo_l model (docs/LOCAL_STACK.md section 6)."
                 ) from exc
             self.model_dir.mkdir(parents=True, exist_ok=True)
             self._app = FaceAnalysis(name="buffalo_l", root=str(self.model_dir),
@@ -142,9 +142,9 @@ def get_embedder() -> FaceEmbedder:
         return InsightFaceEmbedder()
     if s.allow_hash_embedder:
         # Explicitly opted in; scores from this embedder are labelled via ``name``
-        # and are test-only, never proof of the rubric threshold (§5).
+        # and are test-only, never proof of the rubric threshold (section 5).
         return HashEmbedder()
     raise EmbeddingError(
         "InsightFace models unavailable and STUDIO_ALLOW_HASH_EMBEDDER is not set; "
-        "refusing a silent fallback scorer (docs/CONSISTENCY_RUBRIC.md §5)"
+        "refusing a silent fallback scorer (docs/CONSISTENCY_RUBRIC.md section 5)"
     )

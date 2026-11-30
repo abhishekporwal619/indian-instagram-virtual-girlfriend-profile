@@ -23,7 +23,7 @@ Precedence unchanged: `docs/GUARDRAILS.md` > `docs/ARCHITECTURE.md` > this docum
    unreachable by design (Graph API fetches `image_url` server-side; the stack is loopback-only).
 4. **One change is a product-level blocker.** `services/photo_realism.py` mandates that output
    "read as a real young woman" and bans "blender render"/"CGI" in negatives, while
-   `GUARDRAILS.md §4a` gives a toggle that disables the AI label, the safety filter and the
+   `GUARDRAILS.md section 4a` gives a toggle that disables the AI label, the safety filter and the
    approval queue. Individually defensible; together they produce undisclosed synthetic humans
    on a platform that now requires synthetic-media disclosure. That is not a settings question —
    it is the licence to operate.
@@ -117,16 +117,16 @@ action, legal exposure, or user harm".
 
 | # | Risk | Sev | Evidence | Action |
 |---|---|---|---|---|
-| **R1** | **Undisclosed synthetic humans.** `photo_realism.py` demands "genuine candid photo of a real young woman" and negatively prompts away "3d render"/"cgi"; `GUARDRAILS §4a` lets one toggle disable AI label + safety filter + approval queue + kill switch. The combination can publish photoreal people with no disclosure. | **Critical** | `services/photo_realism.py:20-60`, `services/guardrails.py:OVERRIDABLE`, `POST /api/guardrails` | Split the toggle: `ai_label`, `safety_filter`, `kill_switch` become **non-overridable**. Keep realism as "photorealistic, not stylised" and keep the visible label + C2PA on every asset. Do this before any live token exists. **Done 2026-11-29:** override narrowed to `{content_gate, approval_queue}`; the three controls are unconditionally on and published as `guardrails.always_on`; an overridden gate now records `gate_passed: null` instead of a fake pass. |
+| **R1** | **Undisclosed synthetic humans.** `photo_realism.py` demands "genuine candid photo of a real young woman" and negatively prompts away "3d render"/"cgi"; `GUARDRAILS section 4a` lets one toggle disable AI label + safety filter + approval queue + kill switch. The combination can publish photoreal people with no disclosure. | **Critical** | `services/photo_realism.py:20-60`, `services/guardrails.py:OVERRIDABLE`, `POST /api/guardrails` | Split the toggle: `ai_label`, `safety_filter`, `kill_switch` become **non-overridable**. Keep realism as "photorealistic, not stylised" and keep the visible label + C2PA on every asset. Do this before any live token exists. **Done 2026-11-29:** override narrowed to `{content_gate, approval_queue}`; the three controls are unconditionally on and published as `guardrails.always_on`; an overridden gate now records `gate_passed: null` instead of a fake pass. |
 | **R2** | **Approval gate has no evidence behind it.** 0 of 28 items have a real consistency score; 4 carry a hardcoded `1.0`, so `/api/metrics` reports `consistency_mean = 1.0` from fabricated values with no `n=`. | **High** | DB query; `/api/metrics`; `content_service.py` fake-anchor path; decision D5 still unimplemented | Implement D5 fail-closed: no anchor → no image draft. Delete/annotate the 4 `1.0` rows with an audit note. Add `n` to every metric. **Partly done 2026-11-29:** `/api/metrics` no longer invents `0.0` — unmeasured values are `null` and `consistency_samples` carries the count. **D5 is now implemented** in `content_service.py`: with no canonical reference the render is unscored (`consistency_score = null`, `detail.consistency = "unscored_no_reference"`, status `draft`, queued for a human) instead of being blessed with `1.0`. The 4 historical `1.0` rows were annotated to `null` with `metrics_correction` audit rows by `scripts/annotate_fake_anchor_scores.py` (live DB: `/api/metrics` now reports `consistency_samples: 0`, `consistency_mean: null`; audit chain verifies `ok, 118 rows`). |
-| **R3** | **Cadence automation is dead.** Every scheduler job reports `next_run: null`; `schedulerun` is empty. `/api/schedules` computes a plausible `next_run` (2026-11-30) while `/api/health` reports null — two sources of truth, one of them wrong. | **High** | `/api/health`, `/api/schedules`, `scheduler.py::sync_jobs` | Fix `next_run_time` wiring; assert in a test that `next_run` is non-null after start; make `/api/schedules` read the same source. **Partly done 2026-11-29:** `/api/schedules` now reads APScheduler directly (`scheduler.job_state()`) and reports the truth — `next_run: null`, `blocked_by: ["job_registered_paused"]`, `will_run_automatically: false`, with the local computation demoted to `projected_slot`. Remaining: jobs are still registered with `next_run_time=None` (`scheduler.py:66`), so no cadence has ever fired. Arming them means unattended draft generation → owner decision, see §9. |
+| **R3** | **Cadence automation is dead.** Every scheduler job reports `next_run: null`; `schedulerun` is empty. `/api/schedules` computes a plausible `next_run` (2026-11-30) while `/api/health` reports null — two sources of truth, one of them wrong. | **High** | `/api/health`, `/api/schedules`, `scheduler.py::sync_jobs` | Fix `next_run_time` wiring; assert in a test that `next_run` is non-null after start; make `/api/schedules` read the same source. **Partly done 2026-11-29:** `/api/schedules` now reads APScheduler directly (`scheduler.job_state()`) and reports the truth — `next_run: null`, `blocked_by: ["job_registered_paused"]`, `will_run_automatically: false`, with the local computation demoted to `projected_slot`. Remaining: jobs are still registered with `next_run_time=None` (`scheduler.py:66`), so no cadence has ever fired. Arming them means unattended draft generation → owner decision, see section 9. |
 | **R4** | **Identity consistency is unmeasurable.** All 3 kits have `canonical_refs: {}`; matrix run returns 400. "Consistent face" — the core promise — has no working verification. | **High** | `/api/identity-kits`; ST-24 gap G5 | **Fixed 2026-11-29.** The four sheets and 12-shot matrices already existed on disk; the live DB never imported them. `scripts/sync_canonical_refs.py` + `app/services/identity_refs.py` normalise Windows paths, verify every file, refuse silent overwrite, and audit each change. Live API now reports 4 refs per persona and 12/12 `matrix_pass: true` from `insightface-buffalo_l` for all 36 shots, with `embedder`/`scored_at` provenance. UI shows ref count and certified/uncertified matrix; a perceptual-hash fallback is explicitly refused as certification. |
-| **R5** | **Live publishing is structurally unreachable.** Graph API fetches `image_url` server-side; no public host, and building a tunnel contradicts H1. D1's option A therefore cannot work as written. | **High** | `ARCHITECTURE §5.8`, `APP_DECISIONS D1`, `publisher.py` | Choose honestly: **C (manual export bundle)** is the only path that works today and is compliant. Re-label "live publish" as not-supported until a public host decision is made in writing. |
-| **R6** | **Restore is broken on Windows** (`WinError 5` on `os.replace`). Backup without restore is not a backup. | **Medium** | ST-24 §3.10 | **Fixed 2026-11-29.** Restore now checkpoints, switches to DELETE journal mode, disposes the pooled engine, removes stale `-wal`/`-shm`, retries Windows sharing violations with backoff, then verifies `PRAGMA integrity_check` and the audit hash chain before reporting success. `test_system_api.py` simulates WinError 5 on the first replace and proves byte-exact restore + valid chain. Caveat: `data/.token_key` is still excluded from backups and must be copied separately. |
+| **R5** | **Live publishing is structurally unreachable.** Graph API fetches `image_url` server-side; no public host, and building a tunnel contradicts H1. D1's option A therefore cannot work as written. | **High** | `ARCHITECTURE section 5.8`, `APP_DECISIONS D1`, `publisher.py` | Choose honestly: **C (manual export bundle)** is the only path that works today and is compliant. Re-label "live publish" as not-supported until a public host decision is made in writing. |
+| **R6** | **Restore is broken on Windows** (`WinError 5` on `os.replace`). Backup without restore is not a backup. | **Medium** | ST-24 section 3.10 | **Fixed 2026-11-29.** Restore now checkpoints, switches to DELETE journal mode, disposes the pooled engine, removes stale `-wal`/`-shm`, retries Windows sharing violations with backoff, then verifies `PRAGMA integrity_check` and the audit hash chain before reporting success. `test_system_api.py` simulates WinError 5 on the first replace and proves byte-exact restore + valid chain. Caveat: `data/.token_key` is still excluded from backups and must be copied separately. |
 | **R7** | **No auth on a localhost app that an agent can drive.** D3 accepts this; but the same port can approve and publish. | **Medium** | `APP_DECISIONS D3`, no auth middleware | Add a local PIN/session before the app is used by anyone but the owner. Cheap, additive, unblocks safe agent assist. |
 | **R8** | **No commit boundary.** 16 modified files (~500 lines) + 5 untracked modules live only in the working tree, including the guardrail override. No rollback point, no review trail. | **Medium** | `git status --porcelain` | **Fixed 2026-11-29.** Two reviewable commits: `b6e1a5b` "Phase 0: make the studio tell the truth about itself" and `6961343` (worker/scheduler honesty). `git status --porcelain` empty. |
-| **R9** | **Documentation drift.** MILESTONES still describes 6 rejected `@0.0` rows that no longer exist; README claims a "verified" stack that includes the dead scheduler. | **Low** | MILESTONES §Known data caveat; live probe | One docs-reconciliation pass, dated, with the probe output attached. |
-| **R10** | **Blender promotes renders that the image prompts forbid.** `photo_realism_negative` includes "blender render"; the Blender tab nevertheless injects renders into the same queue, so the two features contradict each other's quality bar. | **Resolved** | `photo_realism.py:44-50`, `/api/blender/status` | Decision: Blender is scene-composition staging only. Renders carry `staging_only: true`, get a UI badge, and are blocked from approve/publish/export (§15.4). |
+| **R9** | **Documentation drift.** MILESTONES still describes 6 rejected `@0.0` rows that no longer exist; README claims a "verified" stack that includes the dead scheduler. | **Low** | MILESTONES section Known data caveat; live probe | One docs-reconciliation pass, dated, with the probe output attached. |
+| **R10** | **Blender promotes renders that the image prompts forbid.** `photo_realism_negative` includes "blender render"; the Blender tab nevertheless injects renders into the same queue, so the two features contradict each other's quality bar. | **Resolved** | `photo_realism.py:44-50`, `/api/blender/status` | Decision: Blender is scene-composition staging only. Renders carry `staging_only: true`, get a UI badge, and are blocked from approve/publish/export (section 15.4). |
 | **R11** | **Worker thread outlives its DB.** The test run was green (196 passed) but ended with an unhandled thread exception: `sqlite3.OperationalError: no such table: job` while a job-polling thread queried a dropped test DB. | **Low–Medium** | `pytest` run 2026-11-29, `PytestUnhandledThreadExceptionWarning` | **Fixed 2026-11-29.** Root cause was worse than teardown noise: the error was raised in the "mark running" write, outside the job's `except`, so it escaped `_loop` and killed the only consumer thread — every later job would sit `queued` while `/api/jobs` still answered 200. Status writes now go through `_update_quietly()` (logged, never fatal), `is_alive()`/`status()` are exposed on `/api/health` and `/api/system/health`, and `test_worker_resilience.py` pins all four paths. 205 passed, no thread warning. |
 
 ---
@@ -156,7 +156,7 @@ Non-negotiables carried from GUARDRAILS (unchanged):
 - H1 local inference; H3 disclosure on every surface; H5 adults, non-explicit, no real-person
   likeness; H6 no dark patterns; H7 no outbound platform automation.
 - New H4 interpretation for chat: the *human* is the author of anything that leaves the machine.
-  In-app conversation is not "publishing" — that distinction must be written into GUARDRAILS §0
+  In-app conversation is not "publishing" — that distinction must be written into GUARDRAILS section 0
   and the companion's own policy file before code lands.
 
 Additions the companion needs (new document: `docs/COMPANION_POLICY.md`):
@@ -188,7 +188,7 @@ Goal: the repo and the running stack say only true things.
    egress proof, health probe — one command, one report.
 
 **Exit criteria:** `scripts/verify_all.sh` green; `/api/schedules` never reports a next_run the scheduler has not committed to
-(`next_run` non-null **only** when APScheduler has one); `/api/metrics` carries `n`; guardrail matrix in `GUARDRAILS §4a`
+(`next_run` non-null **only** when APScheduler has one); `/api/metrics` carries `n`; guardrail matrix in `GUARDRAILS section 4a`
 shows label/safety/kill as non-overridable; `git status` clean.
 
 **Phase 0 execution log (2026-11-29, branch `phase0/freeze-and-honest`)**
@@ -198,7 +198,7 @@ shows label/safety/kill as non-overridable; `git status` clean.
 | 1. Guardrail override reviewed and narrowed | **done** | `guardrails.OVERRIDABLE = {content_gate, approval_queue}`; `require_safety()`/`require_label()` unconditional; `state()["always_on"]` in `/api/health`; 8 new tests in `test_guardrails.py`; live probe confirms `overridable: [content_gate, approval_queue]` |
 | 2. D5 fail-closed scoring, metrics `n` | **done** | `content_service.py`: no reference → `consistency_score = null`, `detail.consistency = "unscored_no_reference"`, status `draft`, audit `verdict: unscored_no_reference`; 4 historical `1.0` rows annotated by `scripts/annotate_fake_anchor_scores.py` (backup `data/studio.db.pre-anchor-fix.bak`); `/api/metrics` → `consistency_samples: 0`, `consistency_mean: null`; UI renders `—` + "not measured"; audit chain `ok (118 rows)` |
 | 3. Scheduler `next_run` honesty | **reporting done, arming open** | `scheduler.job_state()`; `/api/schedules` → `next_run: null`, `blocked_by: [job_registered_paused]`; `projected_slot` kept but labelled; 3 tests cover paused/armed/blocked |
-| 4. README/MILESTONES reconciliation | **done** | README "Verified state (2026-11-29 probe)"; MILESTONES §Known data caveat superseded with a dated correction and the old text kept in a `<details>` block; `APP_DECISIONS` I1 updated |
+| 4. README/MILESTONES reconciliation | **done** | README "Verified state (2026-11-29 probe)"; MILESTONES section Known data caveat superseded with a dated correction and the old text kept in a `<details>` block; `APP_DECISIONS` I1 updated |
 | 5. `scripts/verify_all.sh` | **done** | env check, pytest, frontend tests, frontend build, egress proof, health probe; one report, non-zero on failure |
 | 6. Worker thread cannot die | **done** | `worker.py`: status writes go through `_update_quietly` (logged, never fatal), `is_alive()`/`status()` added; the pytest run surfaced a real `PytestUnhandledThreadExceptionWarning` where a DB error in the "mark running" write killed the consumer thread — every later job would sit `queued` forever with the API returning 200. 5 new tests in `test_worker_resilience.py` |
 | 7. "Scheduler: running" was also a half-truth | **done** | `scheduler.status()` now returns `armed_jobs`, `registered_jobs`, `will_fire`; `/api/health` and `/api/system/health` carry `worker` status; System tab reads "thread up · 0 of 3 jobs armed — nothing will fire" |
@@ -315,7 +315,7 @@ the MVP; queue images.
 ## 12. First five actions (this week)
 
 1. Branch + commit the working tree; review the guardrail override diff line by line.
-2. Make label/safety/kill-switch non-overridable and update `GUARDRAILS §4a` accordingly.
+2. Make label/safety/kill-switch non-overridable and update `GUARDRAILS section 4a` accordingly.
 3. Kill the fabricated consistency scores; add `n=` to metrics.
 4. Fix scheduler `next_run`; prove with a test.
 5. Write `scripts/verify_all.sh` and paste its first output into the repo.
@@ -329,7 +329,7 @@ the docs.
 Risks R1, R2, R8, R9, R11, R4 and R6 are closed; R3 reporting closed, arming open; R5 still
 blocked on C3. The engine state below was updated the same day this snapshot was extended.
 
-**Blocked on an owner decision (§9):**
+**Blocked on an owner decision (section 9):**
 
 | Decision | Blocks | Consequence of waiting |
 |---|---|---|
@@ -350,7 +350,7 @@ blocked on C3. The engine state below was updated the same day this snapshot was
 3. **Live-publish UI honesty — done.** Publish button and notification say dry-run when
    `health.dry_run` is true; live mode still requires approval, token and public image host.
 4. **Companion boundary — done.** `docs/COMPANION_POLICY.md` and the H4 scope clause in
-   `GUARDRAILS §0` state plainly that no chat/memory/voice exists and what approval is required.
+   `GUARDRAILS section 0` state plainly that no chat/memory/voice exists and what approval is required.
 5. **Metric plumbing — done.** `/api/metrics` now reports, all measured from what the system
    actually recorded: `approval_throughput` / `approval_pending`, `gate_rejections`,
    `restore_proofs` + `restore_proof_age_days` (read from `backups/restore-log.jsonl`, latest ISO
@@ -360,7 +360,7 @@ blocked on C3. The engine state below was updated the same day this snapshot was
 
 ## 14. Durability, production smoke and scheduler audit (2026-11-29, second pass)
 
-Three things were left dangling at the end of §13: the consistency metric had no real samples, the
+Three things were left dangling at the end of section 13: the consistency metric had no real samples, the
 suite had no CI gate, and the scheduler had never been audited as a live component. All three were
 closed by execution, not by documentation.
 
@@ -448,7 +448,7 @@ clock-time arming, the disabled-cadence removal and the `HH:MM` fallback; the su
 ### 14.4 Scheduler run history is genuinely empty
 
 `GET /api/schedule/runs` returns `[]` because nothing has ever fired: the scheduler has been paused
-since it was written. That is the honest state, and it is why §9 C7 is still open — an empty history
+since it was written. That is the honest state, and it is why section 9 C7 is still open — an empty history
 next to an "assisted" switch is the correct reading, not a broken endpoint.
 
 ## 15. Execution pass 2026-11-29 — what was actually done
@@ -503,7 +503,7 @@ verified version so the gate cannot drift. Re-run `46252156052` was **green** (l
 - **C7 armed 2026-11-29 (drafts-only).** The owner approved arming after it was
   spelled out as a gated decision ("go ahead you have my approval…"), and arming was
   then rebuilt as an explicit, reversible operator action rather than an `.env` edit —
-  see §14.3.1. Arms generate drafts on each persona's cadence; approval stays manual,
+  see section 14.3.1. Arms generate drafts on each persona's cadence; approval stays manual,
   there is no publish path, and **Disarm scheduler** in the Schedule tab (or
   `POST /api/system/scheduler {"armed":false,"confirm":true}`) pauses everything again.
   C8 still has **no** OS/Hermes-level scheduled job: no Windows task, no Hermes cron.
@@ -605,13 +605,13 @@ second-machine restore test are **not** started, so the Phase 3 exit criteria ar
 
 1. **No GPU is required.** Measured real-time factor on CPU is **0.0419** (~24× realtime, a 5.1 s
    clip in ~0.21 s), so the earlier assumption that local TTS needs GPU time was wrong.
-2. **Reel assembly is now implemented locally (see §18).** The earlier mux gap is closed: `ffmpeg`
+2. **Reel assembly is now implemented locally (see section 18).** The earlier mux gap is closed: `ffmpeg`
    is on `PATH` (verified `ffmpeg -version`) and `/api/voice/mux` copies the video and adds the
    Piper WAV as AAC under `assets/reels/`. It remains a local draft step, not a publish step.
    `feature_video` is still `false`.
 3. **No STT, no voice cloning, no per-persona voice.** Every persona speaks with the same
    `en_US-lessac-medium` voice.
-4. **`tts_enabled` is the switch, not a `feature_voice` flag** — Phase 3 step 1 in §7 said
+4. **`tts_enabled` is the switch, not a `feature_voice` flag** — Phase 3 step 1 in section 7 said
    `feature_voice`; what shipped is the `tts_*` settings block, which is equally effective and
    clearer.
 5. **Emoji and control characters are stripped before synthesis**, by design — a script that is
@@ -651,5 +651,5 @@ or the scheduler; it writes one deterministic MP4 under `assets/reels/`.
 5. **Still open in Phase 3:** STT (`whisper.cpp`), signed installer on a clean Windows profile,
    and the second-machine restore test. No change-control approval exists for a companion surface
    (`docs/COMPANION_POLICY.md` still governs that boundary).
-6. Historical status snapshots in §15/§16 predate TTS and this mux; their "not built" lines are
+6. Historical status snapshots in section 15/section 16 predate TTS and this mux; their "not built" lines are
    accurate as of those dates, not today. This section is the current state.

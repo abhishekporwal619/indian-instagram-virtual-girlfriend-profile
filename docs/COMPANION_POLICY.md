@@ -24,7 +24,7 @@ H4 still requires a human decision before anything is sent.
 ## Change control
 
 Adding a companion surface requires, in order: a written owner decision on C1/C4,
-an amendment to `GUARDRAILS.md` §0/§1 reviewed against H1–H7, tests proving that
+an amendment to `GUARDRAILS.md` section 0/section 1 reviewed against H1–H7, tests proving that
 no path publishes or messages without approval, and a live probe of the new
 surface. Until then, requests for chat/memory/voice are logged as **out of scope**
 and not built.

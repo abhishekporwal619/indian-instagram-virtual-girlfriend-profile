@@ -13,7 +13,7 @@ Local-first studio for drafting, reviewing, and scheduling AI-generated Instagra
 | Database | `data/studio.db` | SQLite, integrity check ok |
 | Dry run | enabled | `STUDIO_DRY_RUN=true` in `backend/.env` |
 | Web fallback live publish | blocked | mocked Graph API in local stack; no real send |
-| Backup / restore | backup ok, restore fixed on Windows | staging + retry + integrity/chain proof; see `docs/RUNBOOK.md` §8 |
+| Backup / restore | backup ok, restore fixed on Windows | staging + retry + integrity/chain proof; see `docs/RUNBOOK.md` section 8 |
 
 ## Verified state (2026-11-29 probe, corrections to earlier claims)
 
@@ -28,7 +28,7 @@ earlier sentence in this README, this section wins until the earlier text is dat
   and keeps the locally computed slot as a separate `projected_slot`. Armed jobs are counted
   separately (`scheduler.armed_jobs`, `scheduler.will_fire`); today it reads
   "0 of 3 jobs armed — nothing will fire". Arming the jobs is decision C7 in
-  `docs/CTO_ASSESSMENT_AND_PLAN.md` §9 and needs owner approval.
+  `docs/CTO_ASSESSMENT_AND_PLAN.md` section 9 and needs owner approval.
 - **The job worker is observable and cannot die.** `/api/health` and `/api/system/health`
   report `worker.alive` / `queued_approx`. A database error while recording a job's status is
   logged and skipped instead of killing the consumer thread (which would silently leave every
@@ -39,7 +39,7 @@ earlier sentence in this README, this section wins until the earlier text is dat
   historical `1.0` anchors were annotated to `null` (audited as `metrics_correction`).
 - **The guardrail toggle is now content-policy only.** OFF bypasses the narrative content gate
   and the approval queue. The NSFW safety filter, AI label/C2PA disclosure and the global and
-  persona kill switches are always on (`docs/GUARDRAILS.md` §4a).
+  persona kill switches are always on (`docs/GUARDRAILS.md` section 4a).
 - **One command to check all of the above:** `bash scripts/verify_all.sh`
   (env check, pytest, frontend tests, frontend build, egress proof, health probe).
 

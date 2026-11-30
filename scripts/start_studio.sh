@@ -2,7 +2,7 @@
 # =============================================================================
 # start_studio.sh — repeatable, idempotent startup for the local AI studio
 #
-# Order (docs/RUNBOOK.md §2): check_env -> LLM -> ComfyUI -> backend -> dashboard.
+# Order (docs/RUNBOOK.md section 2): check_env -> LLM -> ComfyUI -> backend -> dashboard.
 # Every service binds to 127.0.0.1 only. Ports already in use are left alone.
 #
 # Usage:

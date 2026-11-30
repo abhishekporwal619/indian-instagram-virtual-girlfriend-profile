@@ -30,7 +30,7 @@ This report contains **real command output captured during the pass**, not illus
 
 | Card | What was checked | Result |
 | --- | --- | --- |
-| **ST-14** guidance / playbook / identity kits | `GET /api/guidance` 200 (5 items), `/api/playbook` 200 (5), `/api/identity-kits` 200 (3). | **Partial:** matrix endpoint reachable, but all three kits have empty `canonical_refs.views`; `POST /api/identity-kits/{id}/run` returns 400. Marked blocked in report and RUNBOOK §9. |
+| **ST-14** guidance / playbook / identity kits | `GET /api/guidance` 200 (5 items), `/api/playbook` 200 (5), `/api/identity-kits` 200 (3). | **Partial:** matrix endpoint reachable, but all three kits have empty `canonical_refs.views`; `POST /api/identity-kits/{id}/run` returns 400. Marked blocked in report and RUNBOOK section 9. |
 | **ST-15** seeded personas | `/api/personas` shows `ananya-iyer`, `meera-sharma`, `zoya-khan` active; `st14-verification` is a leftover test persona and was set to `killed` for the final dry run. | **Verified** for pinned personas. |
 | **ST-16** generation | Live jobs `2660ee24…`, `d6f37a3f…`, `276ba49f…` completed (`status=done`) on `studio-llm`. Drafts include `AI-GENERATED • fictional character` disclosure in text and image layers. | **Partial:** generated caption drafts can carry `image_url = http://127.0.0.1:8000/assets/` with no asset path. Real publish needs a real image. |
 | **ST-17** approval / kill switch | Dry run approved one draft per pinned persona through the approval queue; audit rows 88/89/90 recorded decisions and dry-run publish with `sent:false`. No auto-approve path exists. | **Verified.** |
@@ -40,7 +40,7 @@ This report contains **real command output captured during the pass**, not illus
 | **ST-21** System tab | `/api/system/health`, `/settings`, `/backups`, `/logs` all 200. Backup created a hash-manifest directory. Restore probe failed on Windows with `PermissionError [WinError 5]`. | **Partial:** read/backup verified; restore **blocked on Windows**. Live DB integrity `ok`, audit chain ok, staging files cleaned. |
 | **ST-22** live generation / redaction | Generation jobs completed with real LLM output; log redaction probe returned zero credential-marker hits. | **Verified.** |
 | **ST-23** frontend smoke tests / a11y | 5 Vitest tests pass; `npm run build` enforces them; browser keyboard walk showed visible focus ring and `aria-current` movement. | **Verified** (already completed as run 480, commit `a05361e`). |
-| **ST-24** docs + final verification | This report, `docs/RUNBOOK.md`, `README.md`, `docs/verification/owner_walkthrough.sh`, plus three small robustness fixes listed in §5. | **Verified.** |
+| **ST-24** docs + final verification | This report, `docs/RUNBOOK.md`, `README.md`, `docs/verification/owner_walkthrough.sh`, plus three small robustness fixes listed in section 5. | **Verified.** |
 
 ---
 
@@ -314,7 +314,7 @@ kit + brand written for zoya-khan
 skip st14-verification: no active identity kit
 ```
 
-The sync also rewrote curated `label.md` / `identity_kit.json` files with stale inline-template values; those six files were restored with `git checkout --` and are **not** part of the commit. RUNBOOK §7 now warns against running `sync_kits.py` as routine verification.
+The sync also rewrote curated `label.md` / `identity_kit.json` files with stale inline-template values; those six files were restored with `git checkout --` and are **not** part of the commit. RUNBOOK section 7 now warns against running `sync_kits.py` as routine verification.
 
 ### 3.12 Credential-redaction check
 
@@ -333,14 +333,14 @@ The temporary placeholder credential used for the dry-run prerequisite was revok
 | G1 | `make` unavailable on this host | **Resolved in docs** | `make status` exit 127; RUNBOOK/README now use direct commands. |
 | G2 | Backend health probe used `/health` | **Fixed** | Root `/health` 404; `studio_ctl.py` now uses `/api/health`. |
 | G3 | Restore fails on Windows | **Blocked** | `PermissionError [WinError 5]` on `os.replace`. DB integrity and audit chain still ok. Needs code fix for Windows file replacement. |
-| G4 | Backup omits `data/.token_key` | **Documented limitation** | RUNBOOK §8 says copy key manually when moving backups. |
+| G4 | Backup omits `data/.token_key` | **Documented limitation** | RUNBOOK section 8 says copy key manually when moving backups. |
 | G5 | Identity-kit matrix has no reference views | **Blocked** | All 3 kits have `canonical_refs.views = []`; POST run returns 400. Needs canonical reference seeding/render. |
 | G6 | Generated captions can have placeholder `image_url` | **Documented limitation** | Dry run logs `sent:false`; real publish requires a real image asset. |
 | G7 | Inbox suggest-reply unexercised | **Unverified** | `/api/inbox` has 4 groups with zero seeded messages. No reply generation claimed. |
 | G8 | `sync_kits.py` overwrites curated kit/label files | **Documented + guarded** | Added skip for personas with no active kit; reverted stale asset rewrites; RUNBOOK warns not to run routinely. |
 | G9 | `dry_run_all.py` crashed on `consistency_score=None` | **Fixed** | Now formats missing score as `0.0`. |
 | G10 | Web fallback live publish | **Not implemented / blocked** | Mocked Graph API in local stack; no real send. Real publish needs actual Graph API credentials and owned accounts. |
-| G11 | Manual model/download/flash commands | **Unverified** | `bootstrap_models.sh`, forced `render_matrix.py`, `flash_model.sh` are operator procedures, not part of the executed verification set. RUNBOOK §10 says so explicitly. |
+| G11 | Manual model/download/flash commands | **Unverified** | `bootstrap_models.sh`, forced `render_matrix.py`, `flash_model.sh` are operator procedures, not part of the executed verification set. RUNBOOK section 10 says so explicitly. |
 
 ---
 

@@ -1,4 +1,4 @@
-"""API package — one router per domain, all mounted under /api (docs/APP_INTEGRATION_PLAN.md §3)."""
+"""API package — one router per domain, all mounted under /api (docs/APP_INTEGRATION_PLAN.md section 3)."""
 
 from .audit import router as audit_router
 from .blender import router as blender_router

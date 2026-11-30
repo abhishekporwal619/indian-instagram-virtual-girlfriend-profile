@@ -68,7 +68,7 @@ def read_matrix_summary(
 
     A stored ``matrix_pass: true`` is not enough — the shots and references must
     still exist and the numbers must have come from an identity-capable embedder.
-    A perceptual-hash fallback cannot certify a face (docs/CONSISTENCY_RUBRIC §5).
+    A perceptual-hash fallback cannot certify a face (docs/CONSISTENCY_RUBRIC section 5).
 
     Certification is also pinned to the kit's ``model_hash``: when a caller supplies
     ``kit_model_hash`` (the API always does), an empty or mismatched hash makes the

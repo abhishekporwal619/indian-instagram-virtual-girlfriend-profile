@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-time local model / node bootstrap (docs/LOCAL_STACK.md §4.2).
+# One-time local model / node bootstrap (docs/LOCAL_STACK.md section 4.2).
 #
 # Model *downloads* are the only network egress this project ever allows; all inference is
 # loopback (netguard.py). Safe to re-run: existing files are skipped.

@@ -1,4 +1,4 @@
-"""Local worker queue (ARCHITECTURE §3). One background thread; jobs run in submission order.
+"""Local worker queue (ARCHITECTURE section 3). One background thread; jobs run in submission order.
 
 No external broker is required: one daemon thread consumes a stdlib queue.
 

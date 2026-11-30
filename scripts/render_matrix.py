@@ -126,7 +126,7 @@ def main() -> int:
 
             passed = sum(1 for x in scores if x["verdict"] == "pass")
             # A perceptual-hash fallback is explicitly not allowed to certify the
-            # identity matrix (docs/CONSISTENCY_RUBRIC.md §5). Record which embedder
+            # identity matrix (docs/CONSISTENCY_RUBRIC.md section 5). Record which embedder
             # produced the numbers instead of leaving an unexplained float on disk.
             verified = embedder.name == "insightface-buffalo_l"
             model_hash = checkpoint_model_hash(client.checkpoint)

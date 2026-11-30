@@ -10,7 +10,7 @@ Normative parent: `docs/GUARDRAILS.md` H5/S4. Consumed by `t_4b94b9ae` (scoring 
 Every rendered image is compared against the persona's **canonical reference sheet** — four views
 (front, 3/4, profile, neutral) that were rendered from the locked descriptors. The **front** view
 is the identity anchor; every other view is rendered with `ip_adapter` conditioning on the front
-view so the four views stay one face instead of a loosely-related family (docs/LOCAL_STACK.md §4.1).
+view so the four views stay one face instead of a loosely-related family (docs/LOCAL_STACK.md section 4.1).
 
 - **Embedding model:** InsightFace `buffalo_l`, 512-d `normed_embedding`, local ONNX Runtime (CPU).
 - **Metric:** cosine similarity between the candidate's primary face embedding and each reference

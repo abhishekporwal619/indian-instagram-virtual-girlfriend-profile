@@ -88,7 +88,7 @@ def test_metrics_have_no_addiction_proxies(client):
 
 
 def test_metrics_report_safety_blocks_and_restore_proof(client, monkeypatch, tmp_path):
-    """§10 plumbing: safety blocks by category and the restore-proof date must be observable.
+    """section 10 plumbing: safety blocks by category and the restore-proof date must be observable.
 
     Both are read back from what the system actually recorded (the audit chain and the
     restore log), never inferred or padded with a zero.

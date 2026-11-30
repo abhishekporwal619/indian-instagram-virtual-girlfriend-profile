@@ -1,4 +1,4 @@
-"""Local Ken-Burns / slideshow video fallback (docs/LOCAL_STACK.md §5).
+"""Local Ken-Burns / slideshow video fallback (docs/LOCAL_STACK.md section 5).
 
 No model weights, no VRAM: ffmpeg pans/zooms approved stills into an MP4 with the caption
 and the AI-GENERATED disclosure burned in. Used because GPU video generation is infeasible
@@ -38,7 +38,7 @@ def ken_burns(images: list[str | Path], out_path: str | Path, *,
     # before it is assigned). The caller's job record keeps this reason verbatim.
     if not get_settings().feature_video:
         raise RuntimeError(
-            "video module is disabled (FEATURE_VIDEO off; docs/LOCAL_STACK.md §5)")
+            "video module is disabled (FEATURE_VIDEO off; docs/LOCAL_STACK.md section 5)")
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise RuntimeError("ffmpeg not found on PATH (required for the video fallback)")

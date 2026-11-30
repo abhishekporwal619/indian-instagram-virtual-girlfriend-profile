@@ -3,7 +3,7 @@
 End-to-end at the API boundary: an edit must create a NEW version row (never
 mutating the original), the new version must be enqueued and approvable, and a
 superseded version must be refused. Also pins the identity-consistency fallback
-contract from the 2026-11-25 audit note (docs/CONSISTENCY_RUBRIC.md §5).
+contract from the 2026-11-25 audit note (docs/CONSISTENCY_RUBRIC.md section 5).
 """
 
 from __future__ import annotations
@@ -112,7 +112,7 @@ def test_edit_unknown_content_is_not_found(client):
 
 
 def test_identity_fallback_is_opt_in_and_labelled(monkeypatch, studio_env):
-    """Explicit pass/fail check for docs/CONSISTENCY_RUBRIC.md §5.
+    """Explicit pass/fail check for docs/CONSISTENCY_RUBRIC.md section 5.
 
     FAIL condition: get_embedder() silently substitutes the pHash scorer when
     InsightFace is unavailable. PASS: it fails closed unless the flag is set,

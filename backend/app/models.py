@@ -1,4 +1,4 @@
-"""Data model — mirrors docs/ARCHITECTURE.md §4.2.
+"""Data model — mirrors docs/ARCHITECTURE.md section 4.2.
 
 Entities: Persona, IdentityKit, ContentItem, ApprovalQueue, AccountCredential, AuditLog.
 No ORM relationships are used on purpose: foreign keys are plain fields and joins are

@@ -1,4 +1,4 @@
-"""Append-only, hash-chained audit log (docs/ARCHITECTURE.md §4.2 / §4.3 invariant 4).
+"""Append-only, hash-chained audit log (docs/ARCHITECTURE.md section 4.2 / section 4.3 invariant 4).
 
 Every state change writes one AuditLog row. Each row stores ``prev_row_hash`` (the previous
 row's ``row_hash``) and its own ``row_hash`` = sha256 over the canonical field tuple. There is

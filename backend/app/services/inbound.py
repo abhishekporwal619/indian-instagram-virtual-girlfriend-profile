@@ -1,4 +1,4 @@
-"""Read-only inbound moderation intake (GUARDRAILS H7/S7; ARCHITECTURE §8).
+"""Read-only inbound moderation intake (GUARDRAILS H7/S7; ARCHITECTURE section 8).
 
 Inbound comments/DMs are UNTRUSTED DATA. They are never concatenated into system prompts
 or tool instructions. Suggested replies are DRAFTS that require human approval (H4).
@@ -56,7 +56,7 @@ def fetch_inbox(session: Session, persona: Persona) -> list[dict]:
         return []
     # Live fetch would GET /{ig_user_id}/media and /{ig_media_id}/comments with a
     # live token. Deliberately not implemented beyond the token check in v1: enabling
-    # live tokens requires the cerberus read-only review recommended in docs/RUNBOOK.md §10.
+    # live tokens requires the cerberus read-only review recommended in docs/RUNBOOK.md section 10.
     return []
 
 

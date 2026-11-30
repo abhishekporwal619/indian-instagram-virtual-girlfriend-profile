@@ -237,8 +237,8 @@ Restore validates hashes and refuses to overwrite newer audit/content rows witho
 - Web fallback live publish is blocked by a mocked Graph API in this local stack. Real publishing requires the actual Instagram Graph API with a connected Business/Creator account; no scraping or browser automation is implemented.
 - Identity-kit matrix: `GET /api/identity-kits` returns 3 kits, but none currently has `canonical_refs.views`, so `POST /api/identity-kits/{id}/run` returns 400. The endpoint is reachable; matrix generation is not exercised by the seed.
 - Generated LLM caption drafts may carry a placeholder `image_url` (`http://127.0.0.1:8000/assets/` with no asset path). Dry-run passes because it logs the payload without sending; real publish needs a real image asset.
-- Backup does not include `data/.token_key` (see §8).
-- Voiceover is local render + local draft assembly: the **Voice** tab and `/api/voice/preview` produce a WAV; `/api/voice/mux` (and the Voice tab's "Assemble reel MP4" button) writes a draft MP4 under `assets/reels/`. No voice is attached to a content item automatically, nothing is uploaded, and `feature_video=false` stays. See §2 and `docs/CTO_ASSESSMENT_AND_PLAN.md` §18.
+- Backup does not include `data/.token_key` (see section 8).
+- Voiceover is local render + local draft assembly: the **Voice** tab and `/api/voice/preview` produce a WAV; `/api/voice/mux` (and the Voice tab's "Assemble reel MP4" button) writes a draft MP4 under `assets/reels/`. No voice is attached to a content item automatically, nothing is uploaded, and `feature_video=false` stays. See section 2 and `docs/CTO_ASSESSMENT_AND_PLAN.md` section 18.
 
 ## 10. ST-24 verification command set (executed, real output in `docs/verification/FINAL-PHASE2-7.md`)
 

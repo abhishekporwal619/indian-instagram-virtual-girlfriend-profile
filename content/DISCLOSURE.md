@@ -71,7 +71,7 @@ The cover art is generated from the brand kit (`assets/personas/<slug>/brand/hig
 ## 6. Reply disclosure
 
 Replies to followers are drafts and carry the disclosure line when the topic touches identity.
-The standing answer to "are you real?" is in `content/REPLY_POLICY.md` §3.
+The standing answer to "are you real?" is in `content/REPLY_POLICY.md` section 3.
 
 ---
 

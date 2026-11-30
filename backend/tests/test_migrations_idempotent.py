@@ -1,4 +1,4 @@
-"""Phase 2 migration tests (APP_INTEGRATION_PLAN §4).
+"""Phase 2 migration tests (APP_INTEGRATION_PLAN section 4).
 
 Verifies the additive migration is idempotent, preserves existing rows, and
 that jobs/schedule runs are durable across component instances (process restart

@@ -1,4 +1,4 @@
-"""Provenance & labelling (GUARDRAILS H3/S3; docs/ARCHITECTURE.md §5 step 4, §7).
+"""Provenance & labelling (GUARDRAILS H3/S3; docs/ARCHITECTURE.md section 5 step 4, section 7).
 
 Every generated image gets:
   1. a burned-in ``AI-GENERATED`` label anchored to the bottom-left corner;
@@ -10,7 +10,7 @@ The label is never stripped by the pipeline; the disclosure gate refuses approva
 **Owner decision (kanban t_e6eeb3ee):** keep the disclosure VISIBLE, but make it smaller and
 lower-profile than the previous 165-alpha bar, while keeping it anchored to the bottom-left corner
 so Instagram's top/right crops cannot remove it. Removing or concealing synthetic-origin disclosure
-violates GUARDRAILS H3 and §2 — that option was explicitly rejected by the owner.
+violates GUARDRAILS H3 and section 2 — that option was explicitly rejected by the owner.
 """
 
 from __future__ import annotations

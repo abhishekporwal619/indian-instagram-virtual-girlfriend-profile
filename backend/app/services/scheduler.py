@@ -1,10 +1,10 @@
-"""Draft scheduler (GUARDRAILS H4; ARCHITECTURE §5 step 7).
+"""Draft scheduler (GUARDRAILS H4; ARCHITECTURE section 5 step 7).
 
 Generates DRAFTS on a per-persona cadence. It NEVER publishes, replies, or comments.
 Auto-approve does not exist. Conservative default cadence: one draft every 3 days.
 
 Every run is persisted as a durable Job row plus a ScheduleRun record
-(APP_INTEGRATION_PLAN.md §4). Auto-approve and publishing remain absent.
+(APP_INTEGRATION_PLAN.md section 4). Auto-approve and publishing remain absent.
 """
 
 from __future__ import annotations

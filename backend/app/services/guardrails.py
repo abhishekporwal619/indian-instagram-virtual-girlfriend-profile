@@ -1,6 +1,6 @@
 """Owner-authorized internal guardrail override — one toggle, explicit scope.
 
-docs/GUARDRAILS.md §4a is the authority for this module. The override exists for
+docs/GUARDRAILS.md section 4a is the authority for this module. The override exists for
 *content policy* only. When it is OFF (guardrails_enabled=False) these internal
 checks are bypassed:
 
@@ -20,7 +20,7 @@ Rationale: the override is a content-policy lever, not a licence to ship
 photoreal humans with no disclosure, no safety filter and no emergency brake.
 A single toggle that removed disclosure *and* the kill switch at once turned an
 operator convenience into a systemic risk (see docs/CTO_ASSESSMENT_AND_PLAN.md
-§2). Everything outside the overridable list stays in force.
+section 2). Everything outside the overridable list stays in force.
 """
 
 from __future__ import annotations

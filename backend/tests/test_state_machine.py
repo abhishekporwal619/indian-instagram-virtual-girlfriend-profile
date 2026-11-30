@@ -96,7 +96,7 @@ def test_kill_switch_blocks_publish(persona):
 
 
 def test_expired_approval_request_cannot_be_decided(persona):
-    """ARCHITECTURE §4.2: unreviewed drafts expire. A stale queue must not be approvable."""
+    """ARCHITECTURE section 4.2: unreviewed drafts expire. A stale queue must not be approvable."""
     from datetime import datetime, timedelta
 
     with Session(get_engine()) as s:

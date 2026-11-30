@@ -42,7 +42,7 @@ Numbers are typical fp16/Q4 footprints, not measurements.
 | Qwen3.8-27B Q4_K (~16.8 GB, spills to RAM) | SDXL fp16 | >12 GB | **No** — run sequentially, LLM layers offloaded |
 | 7B Q4_0 (~4.5 GB) | SDXL fp16 (~6.5 GB) | ~11.0 GB | Yes (tight) |
 | — (no LLM) | Flux fp8 (~10–12 GB) | ~10–12 GB | Barely; not recommended with a resident LLM |
-| — (no LLM) | Wan/LTX video (~12 GB+) | >12 GB | **No** — see §5 |
+| — (no LLM) | Wan/LTX video (~12 GB+) | >12 GB | **No** — see section 5 |
 
 **Policy.** The studio runs **one heavy model at a time**: the text LLM is resident on the
 llama.cpp server; image jobs run on ComfyUI and the LLM is not used concurrently with a diffusion
@@ -74,7 +74,7 @@ while a text job is in flight (`--lowvram` path). This keeps peak VRAM ≤ ~10 G
 URL changes. No cloud endpoint is used in either path.
 
 **License:** Qwen / Gemma / Nemotron GGUFs are distributed under their respective model licenses
-(see `docs/DEPENDENCY_MAP.md` §4). Inference is local; no telemetry.
+(see `docs/DEPENDENCY_MAP.md` section 4). Inference is local; no telemetry.
 
 ---
 
@@ -110,8 +110,8 @@ anchor exists (falling back to `fixed_seed` otherwise). The 12-shot regression m
 | SDXL VAE (`sdxl_vae.safetensors`) | `vae/` | ~330 MB | OpenRAIL++ |
 | `RealESRGAN_x4plus_anime` | `upscale_models/` | ~65 MB | BSD-3 |
 | IP-Adapter FaceID (`ip-adapter-faceid-plusv2_sdxl.bin`) + CLIP vision | `ipadapter/`, `clip_vision/` | ~1.5 GB | Apache-2.0 (IP-Adapter) |
-| InsightFace `buffalo_l` (face embedding) | project `models/insightface/` | ~300 MB | InsightFace (non-commercial research) — see §6 note |
-| NSFW safety classifier | project `models/safety/` | ~100 MB | project-chosen, see §6 |
+| InsightFace `buffalo_l` (face embedding) | project `models/insightface/` | ~300 MB | InsightFace (non-commercial research) — see section 6 note |
+| NSFW safety classifier | project `models/safety/` | ~100 MB | project-chosen, see section 6 |
 
 `scripts/bootstrap_models.sh` downloads these **once** (network egress is allowed for model
 download only; all *inference* is localhost). `scripts/check_env.sh` verifies each is present.
@@ -176,7 +176,7 @@ selected-job panel.
         ▼
 ```
 
-**Startup order (RUNBOOK §2):**
+**Startup order (RUNBOOK section 2):**
 
 1. `bash scripts/check_env.sh` — must exit 0.
 2. Start the llama.cpp server (Hermes local runtime) — `127.0.0.1:18434`.

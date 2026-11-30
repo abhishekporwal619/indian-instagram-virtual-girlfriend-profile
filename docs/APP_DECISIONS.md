@@ -21,9 +21,9 @@ Recorded as three supported publish paths:
 
 - **A — Direct Graph API in-app.** Enabled only when the owner supplies a token (`dry_run_only=false`)
   *and* a publicly reachable media URL. The Graph API fetches `image_url` server-side, so a loopback
-  URL is rejected (RUNBOOK §5); the app must refuse to go live until the owner also names a public
+  URL is rejected (RUNBOOK section 5); the app must refuse to go live until the owner also names a public
   host for assets. No cloud inference is involved, so H1 is not breached by the user's own Instagram
-  traffic — but no tunnel is built unless the owner later amends GUARDRAILS §4.
+  traffic — but no tunnel is built unless the owner later amends GUARDRAILS section 4.
 - **B — Agent-assisted via the studio app.** Confirmed by owner (2026-11-24): Hermes drives the
   **studio app itself** (local UI/API, e.g. browser_exec) to run approved actions under the owner's
   supervision. It never drives instagram.com — browser automation of Instagram stays on the H2
@@ -51,9 +51,9 @@ quality.
 
 | ID | Finding | Where | Plan item |
 |---|---|---|---|
-| I1 | Scheduler jobs registered with `next_run_time=None` (paused) — cadence drafts never fire. **2026-11-29:** `/api/schedules` now reports this honestly (`next_run: null`, `blocked_by: ["job_registered_paused"]`, `will_run_automatically: false`); arming the jobs is decision C7 in `CTO_ASSESSMENT_AND_PLAN.md` §9 and needs owner approval | `/health`, `scheduler.py::sync_jobs`, `scheduler.py::job_state` | C7 |
+| I1 | Scheduler jobs registered with `next_run_time=None` (paused) — cadence drafts never fire. **2026-11-29:** `/api/schedules` now reports this honestly (`next_run: null`, `blocked_by: ["job_registered_paused"]`, `will_run_automatically: false`); arming the jobs is decision C7 in `CTO_ASSESSMENT_AND_PLAN.md` section 9 and needs owner approval | `/health`, `scheduler.py::sync_jobs`, `scheduler.py::job_state` | C7 |
 | I2 | Only 1/13 content items has a consistency score; that score is the fake `1.0` anchor | DB query, `content_service.py:330` | G15 / D5 |
-| I3 | MILESTONES "Known data caveat" describes 6 rejected @0.0 rows that no longer exist | `docs/MILESTONES.md` §Known data caveat | Correct the doc in Phase 7 |
+| I3 | MILESTONES "Known data caveat" describes 6 rejected @0.0 rows that no longer exist | `docs/MILESTONES.md` section Known data caveat | Correct the doc in Phase 7 |
 
 ## How to change a decision
 

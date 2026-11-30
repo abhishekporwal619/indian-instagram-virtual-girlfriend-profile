@@ -1,4 +1,4 @@
-"""Human approval gate (GUARDRAILS H4/S6; docs/ARCHITECTURE.md §4.3 invariant 1, 2).
+"""Human approval gate (GUARDRAILS H4/S6; docs/ARCHITECTURE.md section 4.3 invariant 1, 2).
 
 Only ``actor="user"`` may decide. Approving requires the disclosure flag to be set.
 There is deliberately **no auto-approve code path** anywhere in the codebase.
@@ -123,7 +123,7 @@ def decide(session: Session, content_item_id: str, decision: str, *,
     queue = _latest_pending(session, content_item_id)
     if not queue:
         raise ApprovalError("no pending approval row for this content item")
-    # An unreviewed draft is only actionable for a bounded window (ARCHITECTURE §4.2). Past it,
+    # An unreviewed draft is only actionable for a bounded window (ARCHITECTURE section 4.2). Past it,
     # the decision must be refused rather than silently accepted: stale approvals are how a
     # queued item ends up published long after anyone looked at it.
     if queue.expires_at and datetime.now(UTC) > queue.expires_at:
@@ -172,7 +172,7 @@ def assert_publishable(
         session: Session, content_item_id: str) -> tuple[ContentItem, ApprovalQueue | None]:
     """The single choke point that enforces 'no published without approved'.
 
-    With the owner-authorized override off (docs/GUARDRAILS.md §4a) the approval
+    With the owner-authorized override off (docs/GUARDRAILS.md section 4a) the approval
     queue and disclosure checks are skipped, but this function is still called by
     an explicit publish action — there is no automatic publish path.
     """
