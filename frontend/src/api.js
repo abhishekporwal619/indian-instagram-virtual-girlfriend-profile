@@ -62,6 +62,8 @@ export const api = {
   // to an uncaptioned render (the composed image still needs its own approval).
   publishPairingPlan: () => http.get("/publish/pairing-plan").then((r) => r.data),
   publishPairing: (body = {}) => http.post("/publish/pairing", body).then((r) => r.data),
+  publishPairedDetail: (imageId) => http.get(`/publish/pairing/${imageId}`).then((r) => r.data),
+  publishUnpair: (imageId) => http.post(`/publish/pairing/${imageId}/unpair`).then((r) => r.data),
   killSwitch: (payload) => http.post("/kill-switch", payload).then((r) => r.data),
   audit: (params = {}) => http.get("/audit", {
     params: typeof params === "number" ? { limit: params } : params,

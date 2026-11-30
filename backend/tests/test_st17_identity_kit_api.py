@@ -40,7 +40,7 @@ def _kit_with_views(two_views=True):
 def test_identity_kits_report_verified_matrix(client, monkeypatch):
     """The viewer must see whether a kit has a certified identity matrix."""
     from app.api import management
-    monkeypatch.setattr(management, "read_matrix_summary", lambda slug: {
+    monkeypatch.setattr(management, "read_matrix_summary", lambda slug, **_: {
         "status": "ok", "shots": 12, "passed": 12,
         "matrix_pass": True, "embedder": "insightface-buffalo_l",
     })

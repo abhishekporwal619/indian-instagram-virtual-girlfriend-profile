@@ -1044,6 +1044,30 @@ def publish_pairing(body: PairingRequest | None = None):
         return {"applied": applied, "count": len(applied)}
 
 
+@router.get("/publish/pairing/{image_id}")
+def publish_paired_detail(image_id: str):
+    """Show the approved caption paired into an image, for a reversible UI preview."""
+    from ..services import pairing
+
+    with Session(_engine()) as session:
+        detail = pairing.paired_detail(session, image_id)
+    if not detail:
+        raise HTTPException(404, "image not found or not paired")
+    return detail
+
+
+@router.post("/publish/pairing/{image_id}/unpair")
+def publish_unpair(image_id: str):
+    """Undo one pairing. Statuses and caption text are preserved; only links are cleared."""
+    from ..services import pairing
+
+    with Session(_engine()) as session:
+        result = pairing.unpair(session, image_id)
+        if result["unpaired"]:
+            session.commit()
+    return result
+
+
 @router.get("/publish/ready")
 def publish_ready():
     """Approved items a human can post now, plus which lanes are open.

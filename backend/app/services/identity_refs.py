@@ -58,12 +58,22 @@ def normalize_project_ref(raw: str | Path, *, root: Path = PROJECT_ROOT) -> str:
     return rel.as_posix()
 
 
-def read_matrix_summary(slug: str, *, root: Path = PROJECT_ROOT) -> dict | None:
+def read_matrix_summary(
+    slug: str,
+    *,
+    root: Path = PROJECT_ROOT,
+    kit_model_hash: str | None = None,
+) -> dict | None:
     """Read and *verify* a persona's 12-shot matrix summary from disk.
 
     A stored ``matrix_pass: true`` is not enough — the shots and references must
     still exist and the numbers must have come from an identity-capable embedder.
     A perceptual-hash fallback cannot certify a face (docs/CONSISTENCY_RUBRIC §5).
+
+    Certification is also pinned to the kit's ``model_hash``: when a caller supplies
+    ``kit_model_hash`` (the API always does), an empty or mismatched hash makes the
+    verdict uncertified even if the on-disk matrix claims a pass. Passing ``None``
+    keeps older direct callers/tests that only ask about the disk file working.
     """
     path = Path(root) / "assets" / "personas" / slug / "matrix" / "scores.json"
     if not path.is_file():
@@ -71,13 +81,34 @@ def read_matrix_summary(slug: str, *, root: Path = PROJECT_ROOT) -> dict | None:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except Exception:
-        return {"status": "invalid", "matrix_pass": False}
+        return {"status": "invalid", "matrix_pass": False,
+                "model_hash_verified": False,
+                "reason": "unreadable scores.json"}
     scores = data.get("scores") or []
     missing = [s.get("shot", "?") for s in scores
                if s.get("shot") and not (path.parent / s["shot"]).is_file()]
     embedder = data.get("embedder") or "unknown"
     certified = bool(data.get("matrix_pass")) and not missing and \
         embedder == "insightface-buffalo_l"
+    matrix_model_hash = data.get("model_hash") or ""
+    reason = ""
+    if missing:
+        reason = f"{len(missing)} shot(s) missing"
+    elif embedder != "insightface-buffalo_l":
+        reason = f"embedder {embedder} cannot certify identity"
+    model_hash_verified = True
+    if kit_model_hash is not None:
+        if not kit_model_hash:
+            model_hash_verified = False
+            reason = "kit model hash missing — matrix not pinned to a checkpoint"
+        elif not matrix_model_hash:
+            model_hash_verified = False
+            reason = "matrix has no model hash — re-run it against this kit"
+        elif matrix_model_hash != kit_model_hash:
+            model_hash_verified = False
+            reason = "matrix model hash differs from kit — re-certify this checkpoint"
+        if not model_hash_verified:
+            certified = False
     return {
         "status": "ok",
         "shots": len(scores),
@@ -87,6 +118,9 @@ def read_matrix_summary(slug: str, *, root: Path = PROJECT_ROOT) -> dict | None:
         "embedder": embedder,
         "scored_at": data.get("scored_at"),
         "missing_files": missing,
+        "model_hash": matrix_model_hash,
+        "model_hash_verified": model_hash_verified,
+        "reason": reason,
     }
 
 

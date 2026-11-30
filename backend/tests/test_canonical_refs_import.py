@@ -134,3 +134,26 @@ def test_matrix_summary_requires_real_embedder_and_existing_shots(tmp_path):
     (mdir / "shot_01.png").unlink()
     summary = read_matrix_summary(SLUG, root=tmp_path)
     assert summary["matrix_pass"] is False and summary["missing_files"] == ["shot_01.png"]
+
+
+def test_matrix_certification_is_pinned_to_kit_model_hash(tmp_path):
+    """A matrix must not certify an identity kit whose checkpoint hash is empty or changed."""
+    mdir = tmp_path / "assets" / "personas" / SLUG / "matrix"
+    mdir.mkdir(parents=True)
+    payload = {
+        "matrix_pass": True, "passed": 12, "threshold": 0.62,
+        "embedder": "insightface-buffalo_l", "model_hash": "sha256:abc123",
+        "scores": [{"shot": f"shot_{i:02d}.png", "verdict": "pass"} for i in range(1, 13)],
+    }
+    for shot in payload["scores"]:
+        (mdir / shot["shot"]).write_bytes(b"png")
+    scores_file = mdir / "scores.json"
+    scores_file.write_text(json.dumps(payload), encoding="utf-8")
+
+    good = read_matrix_summary(SLUG, root=tmp_path, kit_model_hash="sha256:abc123")
+    assert good is not None and good["matrix_pass"] is True
+    empty = read_matrix_summary(SLUG, root=tmp_path, kit_model_hash="")
+    assert empty is not None and empty["matrix_pass"] is False and "model hash missing" in empty["reason"]
+    changed = read_matrix_summary(SLUG, root=tmp_path, kit_model_hash="sha256:def456")
+    assert changed is not None and changed["matrix_pass"] is False and changed["model_hash_verified"] is False
+    assert "differs" in changed["reason"]

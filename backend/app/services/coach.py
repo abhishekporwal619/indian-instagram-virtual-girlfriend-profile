@@ -162,4 +162,26 @@ def guidance(session: Session) -> list[dict]:
     except Exception:
         pass
 
+    # Dedupe near-identical warnings (e.g. five "pending 50.0h" items for one persona)
+    # into one row with a count. Keep the oldest example in the detail so the human
+    # still sees the severity, and keep the first action target for the Review button.
+    grouped: dict[tuple[str, str], dict] = {}
+    for rule in rules:
+        key = (rule.get("scope", ""), rule["title"])
+        if key not in grouped:
+            grouped[key] = dict(rule, count=1, _oldest=rule.get("detail", ""))
+            continue
+        existing = grouped[key]
+        existing["count"] += 1
+        # The aging rules emit descending ages, so the first detail is the oldest.
+        if "pending for" in rule.get("detail", "") and "pending for" not in existing["_oldest"]:
+            existing["_oldest"] = rule["detail"]
+    for rule in grouped.values():
+        count = rule.pop("count")
+        oldest = rule.pop("_oldest")
+        if count > 1:
+            rule["detail"] = f"{count} items · oldest: {oldest}"
+            rule["title"] = f"{rule['title']} ×{count}"
+    rules = list(grouped.values())
+
     return sorted(rules, key=lambda r: {"action": 0, "warn": 1, "info": 2}.get(r["level"], 3))

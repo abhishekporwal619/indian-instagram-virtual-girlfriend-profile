@@ -234,6 +234,21 @@ def test_08_accounts_list_has_no_secret_and_reports_real_state(client, persona):
     assert SECRET not in json.dumps(data)
 
 
+def test_live_mode_requires_credential_and_prior_verify(client, persona):
+    """Live mode must not be one click away on an unverified or missing credential."""
+    blocked = client.post(f"/api/accounts/{persona.slug}/live", json={"live": True})
+    assert blocked.status_code == 400
+    assert "no credential" in blocked.json()["detail"]
+
+    _store(client, persona)
+    blocked = client.post(f"/api/accounts/{persona.slug}/live", json={"live": True})
+    assert blocked.status_code == 400
+    assert "verify this credential" in blocked.json()["detail"]
+
+    client.post(f"/api/accounts/{persona.slug}/verify", params={"dry_run": True})
+    assert client.post(f"/api/accounts/{persona.slug}/live", json={"live": True}).json()["live"] is True
+
+
 def test_09_dry_run_verify_and_mode_toggle_reflect_in_state(client, persona):
     _store(client, persona)
     dry = client.post(f"/api/accounts/{persona.slug}/verify", params={"dry_run": True})

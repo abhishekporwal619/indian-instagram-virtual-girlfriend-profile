@@ -275,6 +275,17 @@ def set_credential_live(slug: str, body: dict):
         persona = session.exec(select(Persona).where(Persona.slug == slug)).first()
         if not persona:
             raise HTTPException(404, "persona not found")
+        cred = session.exec(
+            select(AccountCredential).where(AccountCredential.persona_id == persona.id)
+        ).first()
+        if cred is None:
+            raise HTTPException(400, "no credential for persona")
+        if cred.revoked_at is not None:
+            raise HTTPException(400, "credential is revoked; store a new one before enabling live mode")
+        if bool(body.get("live", False)):
+            verify_result, verify_at = _last_verify(session, cred.id)
+            if not verify_at or verify_result.lower().startswith("failed"):
+                raise HTTPException(400, "verify this credential before enabling live mode")
         try:
             cred = cred_svc.set_live(session, persona.id, bool(body.get("live", False)), actor="user")
             session.commit()
@@ -506,7 +517,7 @@ def list_identity_kits():
                 canonical_refs=kit.canonical_refs,
                 status=kit.status,
                 created_at=kit.created_at,
-                matrix=read_matrix_summary(persona.slug),
+                matrix=read_matrix_summary(persona.slug, kit_model_hash=kit.model_hash or ""),
             ))
         return out
 

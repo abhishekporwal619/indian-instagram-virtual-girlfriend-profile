@@ -126,10 +126,15 @@ def apply(session: Session, *, root: Path, caption_ids: list[str] | None = None)
             continue
         text = (caption.caption or "").strip()
 
+        # Capture the image's own caption *before* overwriting it: unpair must
+        # restore that text, not the caption we are about to copy in.
+        caption_before_pairing = image.caption or ""
         image.caption = text
         image.updated_at = now
         image_detail = dict(image.detail or {})
         image_detail["paired_from"] = caption.id
+        image_detail["paired_at"] = now.isoformat()
+        image_detail["caption_before_pairing"] = caption_before_pairing
         image.detail = image_detail
 
         caption_detail = dict(caption.detail or {})
@@ -143,3 +148,59 @@ def apply(session: Session, *, root: Path, caption_ids: list[str] | None = None)
                         "persona": row["persona"], "caption_chars": len(text)})
 
     return applied
+
+
+def paired_detail(session: Session, image_id: str) -> dict:
+    """Return the caption item paired into an image, with its text, or ``{}``."""
+    image = session.get(ContentItem, image_id)
+    if image is None:
+        return {}
+    detail = image.detail or {}
+    caption_id = detail.get("paired_from")
+    caption = session.get(ContentItem, caption_id) if caption_id else None
+    if caption is None:
+        return {}
+    return {
+        "caption_id": caption.id,
+        "caption": caption.caption or "",
+        "paired_at": detail.get("paired_at", ""),
+        "image_id": image.id,
+    }
+
+
+def unpair(session: Session, image_id: str) -> dict:
+    """Undo one pairing without changing either item's status or caption text.
+
+    The caption draft stays approved with its text intact; the image returns to its
+    pre-pairing caption (usually empty) and both rows keep an ``unpaired_at`` trace.
+    Caller commits. Returns what changed, or ``{"unpaired": False, ...}``.
+    """
+    image = session.get(ContentItem, image_id)
+    if image is None:
+        return {"unpaired": False, "reason": "image not found", "image_id": image_id}
+    image_detail = dict(image.detail or {})
+    caption_id = image_detail.get("paired_from")
+    caption = session.get(ContentItem, caption_id) if caption_id else None
+    if caption is None and not caption_id:
+        return {"unpaired": False, "reason": "not paired", "image_id": image_id}
+
+    now = datetime.now(UTC).isoformat()
+    image.caption = image_detail.pop("caption_before_pairing", "") or ""
+    image_detail.pop("paired_from", None)
+    image_detail.pop("paired_at", None)
+    image_detail["unpaired_at"] = now
+    image.detail = image_detail
+    image.updated_at = datetime.now(UTC)
+    session.add(image)
+
+    caption_id_out = None
+    if caption is not None:
+        caption_detail = dict(caption.detail or {})
+        caption_detail.pop("paired_into", None)
+        caption_detail.pop("paired_at", None)
+        caption_detail["unpaired_at"] = now
+        caption.detail = caption_detail
+        session.add(caption)
+        caption_id_out = caption.id
+
+    return {"unpaired": True, "image_id": image.id, "caption_id": caption_id_out}

@@ -227,6 +227,8 @@ def ready(session: Session, *, root: Path, limit: int = 100) -> list[dict]:
             "caption_preview": (item.caption or "").strip()[:160],
             "thumb": _asset_url(asset, root) if asset else None,
             "approved_at": queue.decided_at.isoformat() if queue and queue.decided_at else None,
+            "paired_from": (item.detail or {}).get("paired_from") or None,
+            "paired_into": (item.detail or {}).get("paired_into") or None,
             "ready": not reasons,
             "reasons": reasons,
         })

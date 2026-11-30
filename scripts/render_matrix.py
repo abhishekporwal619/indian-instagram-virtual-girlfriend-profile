@@ -28,6 +28,7 @@ from app.services.consistency import get_embedder, score_against_reference
 from app.services.content_service import image_prompt_from_kit
 from app.services.image_client import DEFAULT_IP_WEIGHT, ImageClient
 from app.services.labeling import burn_label
+from app.services.model_identity import checkpoint_model_hash
 from sqlmodel import Session, select
 
 POSES = ["front-facing", "three-quarter", "profile"]
@@ -128,15 +129,22 @@ def main() -> int:
             # identity matrix (docs/CONSISTENCY_RUBRIC.md §5). Record which embedder
             # produced the numbers instead of leaving an unexplained float on disk.
             verified = embedder.name == "insightface-buffalo_l"
+            model_hash = checkpoint_model_hash(client.checkpoint)
             summary = {
                 "persona": p.slug, "shots": len(scores), "passed": passed,
                 "threshold": threshold,
                 "matrix_pass": bool(passed >= 11 and verified),
                 "embedder": embedder.name,
+                "model_hash": model_hash,
                 "scored_at": datetime.now(UTC).isoformat(),
                 "scores": scores,
             }
             (mdir / "scores.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+            # Pin the active kit to the checkpoint that produced these scores. An empty
+            # hash means the UI must show "uncertified" even when 12/12 shots passed.
+            kit.model_hash = model_hash
+            session.add(kit)
+            session.commit()
             print(f"{p.slug}: {passed}/{len(scores)} pass via {embedder.name} → matrix "
                   f"{'PASS' if summary['matrix_pass'] else 'FAIL/NOT CERTIFIED'}")
     return 0

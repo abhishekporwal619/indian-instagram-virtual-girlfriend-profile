@@ -43,6 +43,7 @@ export default function Publish({ notify = () => {}, onChanged = () => {} }) {
   const [note, setNote] = useState("");
   const [plan, setPlan] = useState(null);
   const [confirmPairing, setConfirmPairing] = useState(false);
+  const [paired, setPaired] = useState(null);
 
   const load = useCallback(async () => {
     try {
@@ -97,6 +98,33 @@ export default function Publish({ notify = () => {}, onChanged = () => {} }) {
         ? "Nothing to pair"
         : `Paired ${r.count} caption${r.count === 1 ? "" : "s"} with a render — approve the images in the queue to finish`);
       setConfirmPairing(false);
+      await load();
+      onChanged();
+    } catch (e) {
+      notify(e.response?.data?.detail || e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const showPaired = async (imageId) => {
+    setBusy(true);
+    try {
+      setPaired(await api.publishPairedDetail(imageId));
+    } catch (e) {
+      notify(e.response?.data?.detail || e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const doUnpair = async () => {
+    if (!paired) return;
+    setBusy(true);
+    try {
+      const r = await api.publishUnpair(paired.image_id);
+      notify(r.unpaired ? "Pairing removed — the caption draft is still approved" : (r.reason || "Nothing to unpair"));
+      setPaired(null);
       await load();
       onChanged();
     } catch (e) {
@@ -182,6 +210,18 @@ export default function Publish({ notify = () => {}, onChanged = () => {} }) {
         </div>
       )}
 
+      {paired && (
+        <div className="card" data-testid="paired-caption-card">
+          <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
+            <h3 style={{ margin: 0 }}>Paired caption preview</h3>
+            <button className="btn sm secondary" onClick={() => setPaired(null)}>Close</button>
+          </div>
+          <p className="small muted">Image {paired.image_id.slice(0, 12)} · caption draft {paired.caption_id.slice(0, 12)}</p>
+          <pre className="small" style={{ whiteSpace: "pre-wrap", background: "var(--panel-2)", padding: 10, borderRadius: 8 }}>{paired.caption}</pre>
+          <button className="btn sm danger" disabled={busy} onClick={doUnpair}>Unpair — keep both items</button>
+        </div>
+      )}
+
       <div className="card">
         <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
           <h3 style={{ margin: 0 }}>Ready to post ({readyCount} of {items.length})</h3>
@@ -209,14 +249,22 @@ export default function Publish({ notify = () => {}, onChanged = () => {} }) {
                   <td className="small">
                     {i.caption_preview || <span className="muted">no caption</span>}
                     {!i.ready && <div className="small muted">blocked: {i.reasons.join("; ")}</div>}
+                    {i.paired_from && <span className="tag blue">paired caption</span>}
                   </td>
                   <td className="small muted">{i.approved_at ? i.approved_at.slice(0, 16).replace("T", " ") : "—"}</td>
                   <td>
-                    <button className="btn sm secondary" disabled={!i.ready || busy}
-                            title={i.ready ? "Build the hand-off packet" : i.reasons.join("; ")}
-                            onClick={() => openPacket(i.id)}>
-                      Prepare
-                    </button>
+                    <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                      {i.paired_from && (
+                        <button className="btn sm secondary" disabled={busy} onClick={() => showPaired(i.id)}>
+                          Show caption / unpair
+                        </button>
+                      )}
+                      <button className="btn sm secondary" disabled={!i.ready || busy}
+                              title={i.ready ? "Build the hand-off packet" : i.reasons.join("; ")}
+                              onClick={() => openPacket(i.id)}>
+                        Prepare
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}

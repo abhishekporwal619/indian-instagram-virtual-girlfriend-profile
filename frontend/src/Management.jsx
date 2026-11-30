@@ -213,6 +213,8 @@ export function AccountCard({
   const confirmRevoke = confirmAction === `${key}:revoke`;
   const confirmMode = confirmAction === `${key}:mode`;
   const modeLabel = row.live ? "live" : "dry-run";
+  const hasCredential = Boolean(row.has_credential) && !row.revoked;
+  const canLive = hasCredential && Boolean(row.verified);
   return (
     <div className="card">
       <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
@@ -228,26 +230,38 @@ export function AccountCard({
         </div>
       </div>
       <div className="grid cols-4" style={{ marginTop: 10 }}>
-        <div className="small"><span className="muted">IG user id</span><br />{row.ig_user_id || "—"}</div>
-        <div className="small"><span className="muted">Scopes</span><br />{row.scope_mask || "—"}</div>
-        <div className="small"><span className="muted">Owner</span><br />{row.owner || "—"}</div>
-        <div className="small"><span className="muted">Token age</span><br />{row.token_age_days == null ? "—" : `${row.token_age_days} day(s)`}</div>
+        <div className="small"><span className="muted">IG user id</span><br />{hasCredential ? (row.ig_user_id || "—") : "—"}</div>
+        <div className="small"><span className="muted">Scopes</span><br />{hasCredential ? (row.scope_mask || "—") : "—"}</div>
+        <div className="small"><span className="muted">Owner</span><br />{hasCredential ? (row.owner || "—") : "—"}</div>
+        <div className="small"><span className="muted">Token age</span><br />{hasCredential && row.token_age_days != null ? `${row.token_age_days} day(s)` : "—"}</div>
       </div>
+      {row.revoked ? (
+        <p className="small" style={{ color: "var(--warn)", margin: "8px 0" }}>
+          Previous credential (revoked). Stored identifier, scopes and token age are hidden; store a new credential to reconnect.
+        </p>
+      ) : !row.has_credential ? (
+        <p className="small muted" style={{ margin: "8px 0" }}>No credential stored for this persona. Live actions are unavailable until one is stored and verified.</p>
+      ) : null}
       <p className="small muted" style={{ margin: "8px 0" }}>
         Last verify: {row.last_verify_result || "never verified"}
         {row.last_verify_at ? ` · ${row.last_verify_at}` : ""}
         {row.created_at ? ` · stored ${row.created_at}` : ""}
       </p>
       <div className="row" style={{ flexWrap: "wrap" }}>
-        <button className="btn sm secondary" disabled={busy || !row.has_credential} onClick={() => onVerify?.(row)}>
-          Verify credential
-        </button>
-        <button className="btn sm secondary" disabled={busy || !row.has_credential || row.revoked} onClick={() => onMode?.(row)}>
-          {row.live ? "Switch to dry-run" : "Enable live mode"}
-        </button>
-        <button className="btn sm danger" disabled={busy || !row.has_credential || row.revoked} onClick={() => onAskConfirm?.(`${key}:revoke`)}>
-          Revoke credential
-        </button>
+        {hasCredential ? (
+          <>
+            <button className="btn sm secondary" disabled={busy} onClick={() => onVerify?.(row)}>
+              Verify credential
+            </button>
+            <button className="btn sm secondary" disabled={busy || !canLive} onClick={() => onMode?.(row)}
+              title={!canLive ? "Verify this credential before enabling live mode" : undefined}>
+              {row.live ? "Switch to dry-run" : "Enable live mode"}
+            </button>
+            <button className="btn sm danger" disabled={busy} onClick={() => onAskConfirm?.(`${key}:revoke`)}>
+              Revoke credential
+            </button>
+          </>
+        ) : null}
         <button className="btn sm secondary" onClick={() => onToggleHistory?.(row)}>
           {historyOpen ? "Hide publish history" : "Publish history"}
         </button>
@@ -702,6 +716,11 @@ function Identity({ personas, notify, onNavigate }) {
                           {kit.matrix.passed}/{kit.matrix.shots} {kit.matrix.matrix_pass ? "certified" : "uncertified"}
                         </span>
                         <div className="small muted">{kit.matrix.embedder}{kit.matrix.missing_files?.length ? ` · ${kit.matrix.missing_files.length} shots missing` : ""}</div>
+                        {!kit.matrix.model_hash_verified && (
+                          <div className="small" style={{ color: "var(--warn)" }}>
+                            not pinned to a checkpoint · {kit.matrix.reason || "model hash missing"}
+                          </div>
+                        )}
                       </>
                     : <span className="small muted">no scores on disk</span>}
                 </td>
