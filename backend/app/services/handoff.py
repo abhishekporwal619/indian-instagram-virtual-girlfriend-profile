@@ -77,17 +77,63 @@ def normalise_permalink(url: str) -> str:
     return clean
 
 
+def _disclose(text: str, persona: Persona | None) -> str:
+    """Append the disclosure line if the label requirement is on and it is missing."""
+    caption = (text or "").rstrip()
+    if not caption:
+        # Never manufacture a caption out of the label alone: an empty caption is a
+        # blocker for the caller to flag, not something to paper over.
+        return ""
+    if (guardrails.require_label() and persona and persona.disclosure_line
+            and persona.disclosure_line not in caption):
+        caption = f"{caption}\n\n{persona.disclosure_line}".strip()
+    return caption
+
+
 def disclosed_caption(item: ContentItem, persona: Persona | None) -> str:
     """The caption a human should paste: the item's text plus the disclosure line.
 
     Same rule as ``publisher.build_graph_payload`` so the two lanes cannot drift — if
     the label requirement is on and the caption lacks the line, it is appended.
     """
-    caption = (item.caption or "").rstrip()
-    if (guardrails.require_label() and persona and persona.disclosure_line
-            and persona.disclosure_line not in caption):
-        caption = f"{caption}\n\n{persona.disclosure_line}".strip()
-    return caption
+    return _disclose(item.caption or "", persona)
+
+
+def _approved_caption_for(session: Session, item: ContentItem) -> tuple[ContentItem | None, str]:
+    """The caption a human already approved for this image, or ``(None, "")``.
+
+    Image rows carry no text of their own, and the generation-time pairing is a hint:
+    when the paired image is rejected the caption is left pointing at a dead row. So
+    resolve in order of confidence and name the source, so the packet never silently
+    borrows words the operator did not look at:
+
+    * ``own``    — the item's own caption text;
+    * ``paired`` — an approved caption whose ``detail.paired_into`` is this image;
+    * ``persona``— the newest approved caption for the same persona.
+    """
+    rows = session.exec(
+        select(ContentItem)
+        .where(ContentItem.kind == "caption",
+               ContentItem.status == "approved",
+               ContentItem.persona_id == item.persona_id)
+        .order_by(desc(ContentItem.status_changed_at))
+    ).all()
+    rows = [row for row in rows if (row.caption or "").strip()]
+    for row in rows:
+        if (row.detail or {}).get("paired_into") == item.id:
+            return row, "paired"
+    if rows:
+        return rows[0], "persona"
+    return None, ""
+
+
+def _caption_and_source(session: Session, item: ContentItem) -> tuple[str, ContentItem | None, str]:
+    """Resolved caption text (disclosure applied) plus the row it came from."""
+    if (item.caption or "").strip():
+        return _disclose(item.caption, session.get(Persona, item.persona_id)), item, "own"
+    source, how = _approved_caption_for(session, item)
+    persona = session.get(Persona, item.persona_id)
+    return _disclose(source.caption if source else "", persona), source, how
 
 
 def _sha256(path: Path) -> str:
@@ -149,7 +195,7 @@ def packet(session: Session, content_item_id: str, *, root: Path) -> dict:
             )
         raise HandoffError("the media file is missing on disk — regenerate before posting")
 
-    caption = disclosed_caption(item, persona)
+    caption, caption_row, caption_source = _caption_and_source(session, item)
     blocked: list[str] = []
     if guardrails.require_label() and not caption.strip():
         blocked.append("empty caption")
@@ -167,6 +213,8 @@ def packet(session: Session, content_item_id: str, *, root: Path) -> dict:
         },
         "caption": caption,
         "caption_chars": len(caption),
+        "caption_source": caption_source,
+        "caption_item_id": caption_row.id if caption_row else None,
         "has_disclosure": bool(persona and persona.disclosure_line and persona.disclosure_line in caption),
         "blocked": blocked,
         "media": {
@@ -204,7 +252,7 @@ def ready(session: Session, *, root: Path, limit: int = 100) -> list[dict]:
     for item in rows:
         persona = personas.get(item.persona_id)
         asset, label, c2pa = _media(item, root)
-        caption = disclosed_caption(item, persona)
+        caption, caption_row, caption_source = _caption_and_source(session, item)
         reasons: list[str] = []
         if asset is None:
             paired = (item.detail or {}).get("paired_into")
@@ -214,6 +262,8 @@ def ready(session: Session, *, root: Path, limit: int = 100) -> list[dict]:
                 reasons.append("caption draft — attach it to an image before posting")
             else:
                 reasons.append("media missing on disk")
+        if asset is not None and not caption.strip():
+            reasons.append("no approved caption for this image — approve a caption first")
         if guardrails.require_label() and persona and persona.disclosure_line \
                 and persona.disclosure_line not in caption:
             reasons.append("disclosure line missing from caption")
@@ -224,7 +274,9 @@ def ready(session: Session, *, root: Path, limit: int = 100) -> list[dict]:
             "id": item.id,
             "kind": item.kind,
             "persona": persona.slug if persona else item.persona_id,
-            "caption_preview": (item.caption or "").strip()[:160],
+            "caption_preview": caption[:160],
+            "caption_source": caption_source,
+            "caption_item_id": caption_row.id if caption_row else None,
             "thumb": _asset_url(asset, root) if asset else None,
             "approved_at": queue.decided_at.isoformat() if queue and queue.decided_at else None,
             "paired_from": (item.detail or {}).get("paired_from") or None,

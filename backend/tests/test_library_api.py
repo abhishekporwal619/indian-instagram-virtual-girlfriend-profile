@@ -136,5 +136,6 @@ def test_06_ui_library_and_prefill_wiring():
     assert 'case "Library"' in management
     assert "management.librarySave(" in management and "Use in Studio" in management
     assert "librarySave:" in api and "libraryFile:" in api
-    assert '"Library"' in app.split("const TABS")[1].split("];")[0]
+    nav = app.split("const NAV_GROUPS")[1].split("];")[0]
+    assert '{ name: "Library"' in nav
     assert "prefill={briefPrefill}" in app and "setPrompt(prefill.prompt)" in app
