@@ -47,12 +47,13 @@ from ..schemas import (
     BatchWarning,
     EditCaptionRequest,
     ExportBundleRequest,
+    FeedbackCapture,
     GenerateRequest,
     GuardrailsRequest,
     KillSwitch,
     ManualPublishRequest,
-    PairingRequest,
     MetricRow,
+    PairingRequest,
     PersonaCreate,
     PersonaOut,
     SchedulerArmRequest,
@@ -1125,6 +1126,46 @@ def publish_manual(body: ManualPublishRequest):
         except handoff.HandoffError as exc:
             raise HTTPException(422, str(exc)) from exc
         return result
+
+
+# --------------------------------------------------------------------------- feedback (C1)
+@router.post("/feedback")
+def record_feedback(body: FeedbackCapture):
+    """Attach one human-read performance reading to a published post.
+
+    Advisory only: this never changes the item's status, never touches the approval queue
+    and never publishes or schedules anything. Refused for anything not already published.
+    """
+    from ..services import feedback
+
+    with Session(_engine()) as session:
+        try:
+            row = feedback.record(session, body.content_item_id, likes=body.likes,
+                                  saves=body.saves, comments=body.comments,
+                                  reach=body.reach, note=body.note, actor="user")
+            session.commit()
+        except feedback.FeedbackError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return {
+            "id": row.id,
+            "content_item_id": row.content_item_id,
+            "permalink": row.permalink,
+            "captured_at": row.captured_at.isoformat(),
+        }
+
+
+@router.get("/feedback/{persona_slug}")
+def read_feedback(persona_slug: str):
+    """What the studio has learned from this persona's real posts. Read-only."""
+    from ..services import feedback
+
+    with Session(_engine()) as session:
+        persona = session.exec(select(Persona).where(Persona.slug == persona_slug)).first()
+        if persona is None:
+            raise HTTPException(404, f"unknown persona {persona_slug!r}")
+        summary = feedback.summarise(session, persona.id)
+        summary["learnings"] = feedback.learning_block(session, persona.id)
+        return summary
 
 
 # --------------------------------------------------------------------------- publish

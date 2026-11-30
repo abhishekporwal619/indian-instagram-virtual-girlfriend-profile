@@ -113,7 +113,6 @@ class AccountCredential(SQLModel, table=True):
     revoked_at: datetime | None = None
 
 
-
 class AuditLog(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     ts: datetime = Field(default_factory=_now)
@@ -138,8 +137,9 @@ class LibraryEntry(SQLModel, table=True):
     Files remain the on-disk source for the renderer; this table is the API-facing
     source of truth for the Library UI and Studio prefill. Every mutation is audited.
     """
+
     key: str = Field(primary_key=True)  # e.g. "voices/ananya-iyer.md"
-    kind: str = Field(index=True)       # voices | prompts | calendars
+    kind: str = Field(index=True)  # voices | prompts | calendars
     title: str
     persona_slug: str = Field(default="", index=True)
     scene: str = Field(default="")
@@ -151,11 +151,13 @@ class LibraryEntry(SQLModel, table=True):
 
 # --- Phase 2: Durable job system tables (additive migration) ---
 
+
 class Job(SQLModel, table=True):
     """Durable job record (Phase 2 of APP_INTEGRATION_PLAN.md).
 
     Survives restarts, feeds Schedule → RunLog and Studio → job monitor.
     """
+
     id: str = Field(default_factory=_uuid, primary_key=True)
     kind: str  # e.g., "generate", "caption", "image", "matrix", "cleanup"
     actor: str  # e.g., "system:scheduler", "user", "api:studio/generate"
@@ -173,6 +175,7 @@ class ScheduleRun(SQLModel, table=True):
 
     Tracks scheduler executions: cron/manual trigger, success/failure, items created.
     """
+
     id: str = Field(default_factory=_uuid, primary_key=True)
     persona_id: str = Field(index=True)
     job_id: str = Field(index=True)  # FK to Job table (nullable for manual runs)
@@ -182,3 +185,25 @@ class ScheduleRun(SQLModel, table=True):
     items_created: int = 0  # number of ContentItem rows created
     ok: bool = False  # True if all items created successfully
     error: str | None = None
+
+
+class PostFeedback(SQLModel, table=True):
+    """One performance reading for one already-published post (C1 feedback loop).
+
+    Feedback is *read by a human* off the live post — the studio never scrapes the page
+    and never infers a number. A later reading for the same item supersedes an earlier
+    one; the summary always uses the newest per item.
+    """
+
+    id: str = Field(default_factory=_uuid, primary_key=True)
+    content_item_id: str = Field(index=True)
+    persona_id: str = Field(index=True)
+    permalink: str = ""
+    likes: int = 0
+    saves: int = 0
+    comments: int = 0
+    reach: int = 0  # 0 means "operator did not read insights"
+    note: str = ""  # the operator's qualitative read, in their own words
+    source: str = "operator"
+    captured_at: datetime = Field(default_factory=_now, index=True)
+    recorded_by: str = "user"

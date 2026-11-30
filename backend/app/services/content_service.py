@@ -325,10 +325,12 @@ class ContentService:
             self.embedder = get_embedder()
         return self.embedder
 
-    def _caption_for(self, persona: Persona, kit: IdentityKit, kind: str, prompt: str | None) -> str:
+    def _caption_for(self, persona: Persona, kit: IdentityKit, kind: str, prompt: str | None,
+                     learnings: str = "") -> str:
         system = self.prompts.render("system.jinja", persona=persona, kit=kit)
         task = self.prompts.render(f"{kind}.jinja", persona=persona, kit=kit,
-                                   prompt=prompt or "", disclosure_line=persona.disclosure_line)
+                                   prompt=prompt or "", learnings=learnings,
+                                   disclosure_line=persona.disclosure_line)
         return self.text.generate(system, task, max_tokens=320, temperature=0.8).strip()
 
     # ------------------------------------------------------------------ generate
@@ -364,7 +366,12 @@ class ContentService:
         4. On second failure: create as rejected with content_gate audit row
         5. On pass: create as draft and enqueue for approval
         """
-        caption = self._caption_for(persona, kit, kind, prompt)
+        learnings = ""
+        if kind in {"caption", "story"}:
+            from . import feedback as feedback_svc
+
+            learnings = feedback_svc.learning_block(session, persona.id)
+        caption = self._caption_for(persona, kit, kind, prompt, learnings=learnings)
         
         # Initialize gate for this persona
         gate = ContentGate(session, persona)

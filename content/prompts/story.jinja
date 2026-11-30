@@ -2,6 +2,10 @@ Write the overlaid text for ONE Instagram story for {{ persona.display_name }}.
 
 Brief: {{ prompt or "(a quiet moment worth sharing)" }}
 
+{% if learnings %}
+{{ learnings }}
+
+{% endif %}
 - 1-3 short lines, in the persona's voice ({{ persona.personality[0] }}, {{ persona.personality[1] }}).
 - No CTA, no engagement bait, no dark patterns.
 - Include the disclosure line: {{ disclosure_line }}

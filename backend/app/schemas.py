@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 # Personas
 # ---------------------------------------------------------------------------
 
+
 class PersonaCreate(BaseModel):
     slug: str
     display_name: str
@@ -66,6 +67,7 @@ class PersonaOut(BaseModel):
 
 class PersonaDetailOut(BaseModel):
     """Full persona detail with kit, credential summary, stats."""
+
     id: str
     slug: str
     display_name: str
@@ -105,6 +107,7 @@ class PersonaDetailOut(BaseModel):
 
 class PersonaUpdate(BaseModel):
     """Fields allowed to update on a persona."""
+
     display_name: str | None = None
     account_handle: str | None = None
     bio: str | None = None
@@ -121,6 +124,7 @@ class PersonaUpdate(BaseModel):
 # ---------------------------------------------------------------------------
 # Operations
 # ---------------------------------------------------------------------------
+
 
 class KillSwitch(BaseModel):
     global_kill: bool | None = None
@@ -142,22 +146,25 @@ class SchedulerArmRequest(BaseModel):
     ``confirm`` must be True: arming makes the app generate drafts on a timer, which
     is an owner decision. Drafts still need human approval; nothing publishes.
     """
+
     armed: bool
     confirm: bool = False
 
 
 class VoicePreviewRequest(BaseModel):
     """Render a voiceover locally (Piper or expressive Chatterbox). No upload/publish."""
+
     text: str
     persona_slug: str | None = None
     voice: str | None = None
-    engine: str | None = None       # auto | kokoro | chatterbox | piper
-    language: str | None = None     # en | hi | hinglish
-    mood: str | None = None         # neutral | warm | playful | excited | calm | serious
+    engine: str | None = None  # auto | kokoro | chatterbox | piper
+    language: str | None = None  # en | hi | hinglish
+    mood: str | None = None  # neutral | warm | playful | excited | calm | serious
 
 
 class VoiceMuxRequest(BaseModel):
     """Locally mux a rendered voiceover WAV onto an existing video draft."""
+
     video: str = Field(..., min_length=1, max_length=1000)
     audio: str = Field(..., min_length=1, max_length=1000)
 
@@ -178,16 +185,19 @@ class ApprovalDecision(BaseModel):
 
 class ExportBundleRequest(BaseModel):
     """Ids of already-approved content items to include in a manual export bundle."""
+
     ids: list[str]
 
 
 class PairingRequest(BaseModel):
     """Which approved caption drafts to attach to renders. Omit to pair everything."""
+
     caption_ids: list[str] | None = None
 
 
 class ManualPublishRequest(BaseModel):
     """The permalink of a post the operator made by hand, recorded back into the studio."""
+
     content_item_id: str
     url: str
     note: str = ""
@@ -253,8 +263,10 @@ class MetricRow(BaseModel):
 # Accounts / activity / guidance / playbook
 # ---------------------------------------------------------------------------
 
+
 class ConnectionListOut(BaseModel):
     """List of connected Instagram accounts (masked)."""
+
     persona_slug: str
     persona_name: str
     persona_handle: str
@@ -269,6 +281,7 @@ class ConnectionListOut(BaseModel):
 
 class ActivityItem(BaseModel):
     """Single audit row for the activity feed."""
+
     id: int
     ts: str
     actor: str
@@ -284,6 +297,7 @@ class ActivityItem(BaseModel):
 
 class GuidanceItem(BaseModel):
     """A guidance recommendation."""
+
     level: str  # action | warn | info
     scope: str
     title: str
@@ -293,6 +307,7 @@ class GuidanceItem(BaseModel):
 
 class PlaybookItem(BaseModel):
     """A single playbook entry with citation."""
+
     title: str
     summary: str
     citation: str  # URL or source reference
@@ -304,8 +319,10 @@ class PlaybookItem(BaseModel):
 # Identity Kits
 # ---------------------------------------------------------------------------
 
+
 class IdentityKitOut(BaseModel):
     """Detailed identity kit for the viewer."""
+
     id: str
     persona_id: str
     persona_slug: str
@@ -317,3 +334,19 @@ class IdentityKitOut(BaseModel):
     # Matrix results are read from disk and re-verified; a stale JSON claim
     # with missing shots or a hash-fallback embedder is reported as uncertified.
     matrix: dict | None = None
+
+
+# ---------------------------------------------------------------------------
+# Post feedback (C1 loop)
+# ---------------------------------------------------------------------------
+
+
+class FeedbackCapture(BaseModel):
+    """One performance reading, typed in by the operator from the live post."""
+
+    content_item_id: str
+    likes: int = Field(default=0, ge=0)
+    saves: int = Field(default=0, ge=0)
+    comments: int = Field(default=0, ge=0)
+    reach: int = Field(default=0, ge=0)
+    note: str = Field(default="", max_length=2000)
