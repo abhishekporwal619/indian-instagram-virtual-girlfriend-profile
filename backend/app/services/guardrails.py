@@ -74,6 +74,22 @@ def state(settings: Settings | None = None) -> dict[str, Any]:
         "unattended_publish": False,
         "explicit_publish_required": True,
         "official_api_only": True,
+        "browser_lane": _browser_lane_state(settings),
+    }
+
+
+def _browser_lane_state(settings: Settings | None) -> dict[str, Any]:
+    """H2 view for the dashboard. Imported lazily: lane.py imports this module."""
+    from . import lane  # local import keeps the guardrails module dependency-free at import
+
+    st = lane.state(settings)
+    return {
+        "enabled": st["enabled"],
+        "unattended_publish": st["unattended_publish"],
+        "max_posts_per_cycle": st["max_posts_per_cycle"],
+        "operator_idle_timeout_s": st["operator_idle_timeout_s"],
+        "confirmation_ttl_s": st["confirmation_ttl_s"],
+        "live_sessions": sum(1 for s in st["sessions"] if s["live"]),
     }
 
 

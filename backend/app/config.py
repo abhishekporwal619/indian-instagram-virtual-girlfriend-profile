@@ -48,6 +48,13 @@ class Settings(BaseSettings):
     # publishes, but an armed job still spends GPU time unattended — so the switch is
     # explicit and OFF by default (docs/CTO_ASSESSMENT_AND_PLAN.md section 9, decision C7).
     arm_scheduler: bool = False
+    # Monitored browser lane (GUARDRAILS H2, amended 2026-11-30 in docs/DECISION_C1_C4.md).
+    # OFF by default: while false, services/lane.py refuses to open a session, so no code path
+    # can drive a browser at all. Turning it on does not enable unattended operation — an
+    # operator session with a live heartbeat and a per-send confirmation are still required.
+    browser_enabled: bool = False
+    operator_idle_timeout_s: float = 90.0   # heartbeat older than this = unattended, refused
+    lane_confirmation_ttl_s: float = 120.0  # a confirmation expires this fast by design
     guardrails_enabled: bool = True      # owner override; see docs/GUARDRAILS.md section 4a
     max_retries: int = 3                 # bounded consistency retries
     consistency_threshold: float = 0.62  # docs/CONSISTENCY_RUBRIC.md
