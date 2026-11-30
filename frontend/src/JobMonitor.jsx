@@ -117,6 +117,7 @@ export default function JobMonitor({ jobId, onTerminal }) {
         </div>
       )}
 
+      <div className="job-table-wrap">
       <table style={{ width: "100%", marginTop: 8 }}>
         <thead>
           <tr><th>Job</th><th>Kind</th><th>State</th><th>Elapsed</th><th>Error</th></tr>
@@ -141,6 +142,7 @@ export default function JobMonitor({ jobId, onTerminal }) {
           ))}
         </tbody>
       </table>
+      </div>
     </section>
   );
 }

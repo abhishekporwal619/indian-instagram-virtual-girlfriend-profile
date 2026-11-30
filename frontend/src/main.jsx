@@ -5,61 +5,43 @@ import "./styles.css";
 
 // Theme initialization
 const THEME_PREFERENCE_KEY = "studio_theme";
+const VALID_THEMES = ["day", "night", "glass"];
 
-function initTheme() {
-  let theme = "day";
-
-  const savedTheme = localStorage.getItem(THEME_PREFERENCE_KEY);
-
-  // Check localStorage first. The studio opens in the white/day theme: the owner asked for
-  // light interfaces everywhere, so the OS dark-mode setting must not silently override
-  // that on first load. Night and glass stay one click away (Alt+2 / Alt+3).
-  if (savedTheme && ["day", "night", "glass"].includes(savedTheme)) {
-    theme = savedTheme;
-  }
-
+// One place writes the DOM attribute, storage and the live label so the theme
+// switcher can never say "day" while the page is actually night (a bug the old
+// keyboard shortcuts had).
+function applyTheme(theme) {
+  if (!VALID_THEMES.includes(theme)) return;
   document.documentElement.setAttribute("data-theme", theme);
-
-  return theme;
+  localStorage.setItem(THEME_PREFERENCE_KEY, theme);
+  window.__studio_theme.current = theme;
+  window.dispatchEvent(new CustomEvent("studio-theme-change", { detail: { theme } }));
 }
 
-// Keyboard shortcut handler
-function setupKeyboardShortcuts() {
-  const handleKeyDown = (e) => {
-    // Alt+1: Day theme, Alt+2: Night theme, Alt+3: Glass theme
-    if (e.altKey) {
-      const key = e.key;
-      if (key === "1") {
-        document.documentElement.setAttribute("data-theme", "day");
-        localStorage.setItem(THEME_PREFERENCE_KEY, "day");
-      } else if (key === "2") {
-        document.documentElement.setAttribute("data-theme", "night");
-        localStorage.setItem(THEME_PREFERENCE_KEY, "night");
-      } else if (key === "3") {
-        document.documentElement.setAttribute("data-theme", "glass");
-        localStorage.setItem(THEME_PREFERENCE_KEY, "glass");
-      }
-    }
-  };
+function initTheme() {
+  // The studio opens in the white/day theme: the owner asked for light interfaces
+  // everywhere, so the OS dark-mode setting must not silently override that on
+  // first load. Night and glass stay one click away (Alt+2 / Alt+3).
+  const saved = localStorage.getItem(THEME_PREFERENCE_KEY);
+  return saved && VALID_THEMES.includes(saved) ? saved : "day";
+}
 
+function setupKeyboardShortcuts() {
+  const byKey = { 1: "day", 2: "night", 3: "glass" };
+  const handleKeyDown = (e) => {
+    if (e.altKey && byKey[e.key]) applyTheme(byKey[e.key]);
+  };
   window.addEventListener("keydown", handleKeyDown);
   return () => window.removeEventListener("keydown", handleKeyDown);
 }
 
-// Initialize theme
 const currentTheme = initTheme();
-console.log(`Theme initialized: ${currentTheme}`);
-
-// Setup keyboard shortcuts
+document.documentElement.setAttribute("data-theme", currentTheme);
 setupKeyboardShortcuts();
 
-// Export for use in App component
 window.__studio_theme = {
   current: currentTheme,
-  set: (theme) => {
-    document.documentElement.setAttribute("data-theme", theme);
-    localStorage.setItem(THEME_PREFERENCE_KEY, theme);
-  }
+  set: applyTheme,
 };
 
 createRoot(document.getElementById("root")).render(<App />);

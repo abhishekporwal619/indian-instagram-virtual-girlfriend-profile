@@ -74,13 +74,24 @@ def main() -> None:
     ensure_stack()
     exe = browser_executable()
     if exe:
+        # A dedicated profile keeps the studio window out of the owner's normal
+        # browsing session and, crucially, keeps its saved geometry/theme from
+        # being inherited from a personal Edge window. Separately, Edge ignores
+        # --window-size once it has saved a window placement, so the first launch
+        # on a fresh profile is what establishes the desktop-sized window.
+        profile = Path.home() / "AppData" / "Local" / "AI Instagram Studio" / "browser-profile"
+        profile.mkdir(parents=True, exist_ok=True)
         log(f"opening dedicated window with {exe}")
         subprocess.Popen(
             [
                 exe,
                 f"--app={FRONTEND_URL}",
-                "--window-size=1440,900",
+                f"--user-data-dir={profile}",
+                "--window-size=1440,960",
+                "--window-position=40,40",
                 "--no-first-run",
+                "--no-default-browser-check",
+                "--disable-sync",
                 "--disable-features=Translate",
             ],
             cwd=ROOT,

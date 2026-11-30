@@ -5,15 +5,82 @@ import JobMonitor from "./JobMonitor.jsx";
 import ReviewDrawer from "./ReviewDrawer.jsx";
 import Publish from "./Publish.jsx";
 
-const TABS = ["Overview", "Personas", "Approval queue", "Content", "Publish", "Inbox", "Audit log",
-  "System", "Blender", "Voice", "Persona detail", "Accounts", "Activity", "Guidance", "Playbook", "Identity", "Schedule", "Library"];
+// The studio has 18 sections. A flat tab strip made them hard to scan, so the
+// navigation is grouped by what the operator is trying to do. The flat list is
+// derived from the groups so deep links and tests keep working against one source.
+const NAV_GROUPS = [
+  { label: "Workspace", items: [
+    { name: "Overview", icon: "grid" },
+    { name: "Approval queue", icon: "check" },
+    { name: "Content", icon: "layers" },
+    { name: "Publish", icon: "send" },
+    { name: "Inbox", icon: "inbox" },
+    { name: "Library", icon: "book" },
+  ] },
+  { label: "Create", items: [
+    { name: "Personas", icon: "users" },
+    { name: "Persona detail", icon: "user" },
+    { name: "Blender", icon: "camera" },
+    { name: "Voice", icon: "mic" },
+    { name: "Schedule", icon: "calendar" },
+  ] },
+  { label: "Manage", collapsible: true, items: [
+    { name: "Accounts", icon: "key" },
+    { name: "Activity", icon: "activity" },
+    { name: "Guidance", icon: "compass" },
+    { name: "Playbook", icon: "shield" },
+    { name: "Identity", icon: "badge" },
+  ] },
+  { label: "System", collapsible: true, items: [
+    { name: "Audit log", icon: "history" },
+    { name: "System", icon: "sliders" },
+  ] },
+];
+const TABS = NAV_GROUPS.flatMap((group) => group.items.map((item) => item.name));
+
+const ICONS = {
+  grid: <><rect x="3" y="3" width="7" height="7" rx="1.6" /><rect x="14" y="3" width="7" height="7" rx="1.6" /><rect x="3" y="14" width="7" height="7" rx="1.6" /><rect x="14" y="14" width="7" height="7" rx="1.6" /></>,
+  check: <><path d="M20 6 9 17l-5-5" /></>,
+  layers: <><path d="m12 3 9 5-9 5-9-5 9-5Z" /><path d="m3 13 9 5 9-5" /></>,
+  send: <><path d="m21 3-9 18-2.5-7.5L2 11l19-8Z" /></>,
+  inbox: <><path d="M4 5h16l2 8v6H2v-6l2-8Z" /><path d="M2 13h6l2 3h4l2-3h6" /></>,
+  book: <><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4Z" /><path d="M5 17a3 3 0 0 1 3-3h11" /></>,
+  users: <><circle cx="9" cy="8" r="3" /><path d="M3 20a6 6 0 0 1 12 0" /><path d="M16 5a3 3 0 0 1 0 6" /><path d="M17 14a5 5 0 0 1 4 5" /></>,
+  user: <><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></>,
+  camera: <><rect x="3" y="6" width="18" height="14" rx="3" /><circle cx="12" cy="13" r="4" /><path d="M8 6 9.5 3h5L16 6" /></>,
+  mic: <><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></>,
+  calendar: <><rect x="3" y="5" width="18" height="16" rx="3" /><path d="M8 3v4M16 3v4M3 10h18" /></>,
+  key: <><circle cx="8" cy="15" r="4" /><path d="m11 12 9-9 2 2-2 2 2 2-3 3-2-2-2 2" /></>,
+  activity: <><path d="M3 12h4l3 8 4-16 3 8h4" /></>,
+  compass: <><circle cx="12" cy="12" r="9" /><path d="m15.5 8.5-2 5-5 2 2-5 5-2Z" /></>,
+  shield: <><path d="M12 3 4 6v6c0 5 3.5 8.3 8 9 4.5-.7 8-4 8-9V6l-8-3Z" /><path d="m9 12 2 2 4-4" /></>,
+  badge: <><circle cx="12" cy="9" r="6" /><path d="m8 14-1 7 5-3 5 3-1-7" /></>,
+  history: <><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /><path d="M12 7v5l4 2" /></>,
+  sliders: <><path d="M4 7h10M18 7h2M4 17h2M10 17h10" /><circle cx="16" cy="7" r="2" /><circle cx="8" cy="17" r="2" /></>,
+  spark: <><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z" /><path d="m19 16 .8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z" /></>,
+  bell: <><path d="M18 9a6 6 0 0 0-12 0c0 6-2 7-2 7h16s-2-1-2-7" /><path d="M10 20a2 2 0 0 0 4 0" /></>,
+  arrow: <><path d="M5 12h14M13 6l6 6-6 6" /></>,
+  menu: <><path d="M4 7h16M4 12h16M4 17h16" /></>,
+  close: <><path d="M6 6l12 12M18 6 6 18" /></>,
+  chevron: <><path d="m6 9 6 6 6-6" /></>,
+};
+
+function Icon({ name, size = 18, className = "" }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" width={size} height={size}
+         fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"
+         strokeLinejoin="round" aria-hidden="true" focusable="false">
+      {ICONS[name] || ICONS.grid}
+    </svg>
+  );
+}
 
 // Human-readable labels for backend metric keys. The API returns machine keys
 // (``content_total``); rendering them raw leaks internals and truncates long
 // ones on narrow cards, so every key gets a label, unit and one-line meaning.
 const METRIC_META = {
   content_total: { label: "Content items", unit: "items", hint: "Everything generated in the library" },
-  content_published: { label: "Published", unit: "items", hint: "Approved items marked posted — Graph API or a recorded manual post" },
+  content_published: { label: "Published", unit: "posts", hint: "Approved items marked posted — Graph API or a recorded manual post" },
   content_published_manual: { label: "Posted by hand", unit: "items", hint: "Manual posts recorded with their Instagram permalink" },
   restore_proof_age_days: { label: "Restore proof age", unit: "days", hint: "How long since the last verified restore drill" },
   content_rejected: { label: "Rejected", unit: "items", hint: "Blocked by the content gate" },
@@ -21,7 +88,7 @@ const METRIC_META = {
   consistency_mean: { label: "Consistency mean", digits: 3, hint: "Mean face similarity to the identity kit" },
   consistency_min: { label: "Consistency min", digits: 3, hint: "Worst face similarity in the library" },
   approval_throughput: { label: "Approvals decided", unit: "rows", hint: "Queue rows a human has decided" },
-  approval_pending: { label: "Awaiting review", unit: "rows", hint: "Queue rows still awaiting a decision" },
+  approval_pending: { label: "Awaiting review", unit: "drafts", hint: "Queue rows still awaiting a decision" },
   audit_rows: { label: "Audit rows", unit: "rows", hint: "Length of the append-only audit chain" },
   gate_rejections: { label: "Gate rejections", unit: "events", hint: "Content-policy rejections in the audit chain" },
   restore_proofs: { label: "Restore proofs", unit: "proofs", hint: "Verified restore drills on record" },
@@ -54,6 +121,28 @@ function Thumb({ path, alt = "", width = 64 }) {
   );
 }
 
+// ISO strings are precise but unreadable in a schedule card. Show a local date
+// and time, with the raw value available on hover for anyone who needs it.
+function formatWhen(value) {
+  if (!value) return "Not scheduled";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "Not scheduled";
+  const local = new Intl.DateTimeFormat(undefined, {
+    day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit",
+  }).format(date);
+  return `${local} local`;
+}
+
+const THEME_LABELS = { day: "Light", night: "Dark", glass: "Glass" };
+const themeLabel = (value) => THEME_LABELS[value] || value || "Light";
+
+// CSS line-clamp cuts mid-word; cut on a word boundary instead so previews
+// read like excerpts. The full caption stays in the title attribute.
+function previewText(value, limit = 92) {
+  const text = (value || "").trim();
+  return text.length <= limit ? text : `${text.slice(0, limit).replace(/\s+\S*$/, "")}…`;
+}
+
 function Toast({ message, onClose }) {
   useEffect(() => {
     if (!message) return;
@@ -61,7 +150,12 @@ function Toast({ message, onClose }) {
     return () => clearTimeout(t);
   }, [message, onClose]);
   if (!message) return null;
-  return <div className="toast">{message}</div>;
+  return (
+    <div className="toast" role="status" aria-live="polite">
+      <Icon name="spark" size={15} />
+      <span>{message}</span>
+    </div>
+  );
 }
 
 export default function App() {
@@ -119,9 +213,21 @@ export default function App() {
   const [batchPreview, setBatchPreview] = useState(null);
   const [selectedIds, setSelectedIds] = useState([]);
   const [personaFilter, setPersonaFilter] = useState("all");
+  const [contentQuery, setContentQuery] = useState("");
+  const [contentStatus, setContentStatus] = useState("all");
+  const [contentLimit, setContentLimit] = useState(25);
+  const [savedSchedule, setSavedSchedule] = useState("");
+  const navRef = useRef(null);
+  const menuButtonRef = useRef(null);
+  const savedTimerRef = useRef(null);
   const [showConfirmDialog, setShowConfirmDialog] = useState(false);
   const [confirmPreview, setConfirmPreview] = useState(null);
   const [showThemeDropdown, setShowThemeDropdown] = useState(false);
+  const [theme, setTheme] = useState(() => window.__studio_theme?.current || "day");
+  const [sectionQuery, setSectionQuery] = useState("");
+  const [navOpen, setNavOpen] = useState(false);
+  // Secondary sections stay folded so the sidebar opens with the work surface, not settings.
+  const [closedGroups, setClosedGroups] = useState({ Manage: true, System: true });
   const [reviewContent, setReviewContent] = useState(null);  // For ReviewDrawer
   const [activeJobId, setActiveJobId] = useState(null);  // JobMonitor focus
   const [schedules, setSchedules] = useState([]);  // NEW: schedule configurations
@@ -158,11 +264,41 @@ export default function App() {
   const [pinError, setPinError] = useState("");
   const pinRequiredRef = useRef(false);
 
+  // The mobile drawer is modal: Escape closes it and Tab stays inside it.
+  useEffect(() => {
+    if (!navOpen) return;
+    const nav = navRef.current;
+    if (!nav) return;
+    const focusable = () => [...nav.querySelectorAll("button:not([disabled]), input, select, textarea, [href]")];
+    focusable()[0]?.focus();
+    const onKey = (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setNavOpen(false);
+        menuButtonRef.current?.focus();
+      } else if (e.key === "Tab") {
+        const items = focusable();
+        if (!items.length) return;
+        const first = items[0];
+        const last = items[items.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [navOpen]);
+
   const refresh = useCallback(async () => {
     try {
-      const [h, p, q, c, m, s, mode] = await Promise.all([
+      const [h, p, q, c, m, s, mode, runs] = await Promise.all([
         api.health(), api.personas(), api.queue(), api.content(), api.metrics(), api.schedules(),
-        api.automationMode(),
+        api.automationMode(), api.scheduleRuns(),
       ]);
       setHealth(h);
       setPersonas(p);
@@ -170,6 +306,7 @@ export default function App() {
       setContent(c);
       setMetrics(m);
       setSchedules(s);  // NEW: update schedule display
+      setScheduleRuns(Array.isArray(runs) ? runs : []);
       setAutomationMode(mode);
       // Keep expired rows visible but non-actionable; apply the persona filter
       // uniformly to both fresh and expired rows.
@@ -195,8 +332,8 @@ export default function App() {
       setSchedulerCtl(r);
       setArmChecked(false);
       setToast(armed
-        ? `Scheduler armed — drafts every cadence slot, approval still manual (${r.armed_jobs} job(s) waiting to fire)`
-        : "Scheduler disarmed — nothing runs on a timer");
+        ? "Automatic drafts turned on. You still approve every item."
+        : "Automatic drafts turned off — nothing runs on a timer");
       await refresh();
     } catch (e) {
       setToast(`scheduler ${armed ? "arm" : "disarm"} failed: ${e.response?.data?.detail || e.message}`);
@@ -215,8 +352,11 @@ export default function App() {
 
   const updateSchedule = useCallback(async (slug, body) => {
     try {
-      const r = await api.updateSchedule(slug, body);
-      setToast(`schedule updated for ${slug}`);
+      await api.updateSchedule(slug, body);
+      setToast(`Saved schedule for ${slug}`);
+      setSavedSchedule(slug);
+      if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
+      savedTimerRef.current = setTimeout(() => setSavedSchedule(""), 2500);
       await refresh();
     } catch (e) {
       setToast(`schedule update failed: ${e.message}`);
@@ -366,7 +506,80 @@ export default function App() {
 
   const notify = (m) => setToast(m);
   const scoreThreshold = health?.consistency_threshold ?? 0.62;
-  const currentTheme = window.__studio_theme?.current || "day";
+  const pendingCount = queue.filter((q) => !q.expired).length;
+  const actionableCount = filteredQueue.filter((q) => !q.expired).length;
+
+  // Content is a library, not a feed: filter first, then show a short page of
+  // rows so captions stay readable instead of becoming a wall of text.
+  const contentNeedle = contentQuery.trim().toLowerCase();
+  const visibleContent = content.filter((c) =>
+    (contentStatus === "all" || c.status === contentStatus) &&
+    (!contentNeedle || `${c.caption || ""} ${c.kind || ""}`.toLowerCase().includes(contentNeedle))
+  );
+  const shownContent = visibleContent.slice(0, contentLimit);
+  const hasPublished = visibleContent.some((c) => c.published_as);
+
+  // The dashboard is a decision surface, not a metrics dump. Lead with the four
+  // numbers an operator acts on; everything else lives behind "More numbers".
+  const PRIMARY_METRIC_KEYS = ["content_total", "content_published", "content_published_manual", "content_rejected", "drafts"];
+  const primaryMetrics = [];
+  for (const key of PRIMARY_METRIC_KEYS) {
+    const found = metrics.find((m) => m.metric === key);
+    if (found && !primaryMetrics.includes(found)) primaryMetrics.push(found);
+  }
+  for (const m of metrics) {
+    if (primaryMetrics.length >= 4) break;
+    if (!primaryMetrics.includes(m)) primaryMetrics.push(m);
+  }
+  const secondaryMetrics = metrics.filter((m) => !primaryMetrics.includes(m));
+
+  // A small, computed "what now?" panel is the difference between a dashboard
+  // that shows numbers and one that tells the operator what to do next.
+  const focusItems = [];
+  if (pendingCount > 0) {
+    focusItems.push({ tone: "accent", icon: "check",
+      title: `${pendingCount} draft${pendingCount === 1 ? "" : "s"} waiting for your review`,
+      body: "Read the caption and image, then approve or reject each draft.",
+      action: "Review queue", primary: true, onClick: () => setTab("Approval queue") });
+  }
+  if (health?.global_kill_switch) {
+    focusItems.push({ tone: "bad", icon: "shield",
+      title: "Global kill switch is ON",
+      body: "Generation, scheduling and publishing are halted for every persona.",
+      action: "Open system controls", onClick: () => setTab("System") });
+  }
+  if (health?.dry_run === false) {
+    focusItems.push({ tone: "warn", icon: "bell",
+      title: "Live publishing is enabled",
+      body: "Posts use the official Graph API and still require an approved item. Double-check tokens.",
+      action: "Check publish lanes", onClick: () => setTab("Publish") });
+  }
+  if (schedulerCtl?.switch_armed && automationMode?.mode === "assisted") {
+    focusItems.push({ tone: "accent", icon: "calendar",
+      title: "Draft scheduler is on",
+      body: "Creates drafts on a timer; it never posts on its own.",
+      action: "View schedule", onClick: () => setTab("Schedule") });
+  }
+
+  useEffect(() => {
+    const owner = NAV_GROUPS.find((g) => g.items.some((i) => i.name === tab));
+    if (owner) setClosedGroups((prev) => (prev[owner.label] ? { ...prev, [owner.label]: false } : prev));
+  }, [tab]);
+
+  useEffect(() => {
+    const onTheme = (e) => setTheme(e.detail?.theme || window.__studio_theme?.current || "day");
+    window.addEventListener("studio-theme-change", onTheme);
+    return () => window.removeEventListener("studio-theme-change", onTheme);
+  }, []);
+
+  // Close the mobile drawer after a section change, and let Escape dismiss it.
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === "Escape") { setNavOpen(false); setShowThemeDropdown(false); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   // Handle checkbox selection
   const handleSelect = (id, checked) => {
@@ -621,72 +834,133 @@ export default function App() {
           </form>
         </div>
       )}
-      <header className="top">
-        <h1>AI Instagram Studio</h1>
-        <span className={`badge ${health?.dry_run === true ? "ok" : "warn"}`}>
-          {health?.dry_run === true ? "dry-run publishing"
-            : health?.dry_run === false ? "LIVE publishing"
-            : "publishing mode unknown"}
-        </span>
-        <span className={`badge ${health?.global_kill_switch ? "bad" : ""}`}>
-          {health?.global_kill_switch ? "global kill ON" : "global kill off"}
-        </span>
-        <span className="badge">{health?.llm_model}</span>
-        <div className="spacer" />
-        <span className="small muted">local-only · approval-gated · openly labeled</span>
-      </header>
-
-      {/* Theme switcher */}
-      <div className="theme-switcher">
-        <button className="theme-toggle"
-                aria-label={`Color theme: ${currentTheme}. Change theme`}
-                aria-haspopup="menu"
-                aria-expanded={showThemeDropdown}
-                onClick={() => setShowThemeDropdown(!showThemeDropdown)}>
-          🎨 {currentTheme}
-          <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
-            <path d="M6 1L11 6L6 11L1 6L6 1Z" fill="currentColor"/>
-          </svg>
-        </button>
-        {showThemeDropdown && (
-          <div className="theme-dropdown" role="menu" aria-label="Color themes" onClick={(e) => e.stopPropagation()}>
-            <button className="theme-option" role="menuitem" onClick={() => {
-              window.__studio_theme?.set("day");
-              setShowThemeDropdown(false);
-            }}>Day (default)</button>
-            <button className="theme-option" role="menuitem" onClick={() => {
-              window.__studio_theme?.set("night");
-              setShowThemeDropdown(false);
-            }}>Night</button>
-            <button className="theme-option" role="menuitem" onClick={() => {
-              window.__studio_theme?.set("glass");
-              setShowThemeDropdown(false);
-            }}>Glass</button>
-          </div>
+      <div className={`app-shell${navOpen ? " nav-open" : ""}`}>
+        <a className="skip-link" href="#main-content">Skip to content</a>
+        {navOpen && (
+          <button className="nav-scrim" aria-label="Close navigation" onClick={() => setNavOpen(false)} />
         )}
-      </div>
-
-      <nav className="tabs" aria-label="Studio sections">
-        {TABS.map((t) => (
-          <button key={t} className={tab === t ? "active" : ""}
-                  aria-current={tab === t ? "page" : undefined}
-                  onClick={() => {
-            setTab(t);
-            if (t === "Audit log") loadAudit();
-            if (t === "System") loadSystem();
-            if (t === "Inbox") loadInbox();
-            if (t === "Blender") loadBlender();
-            if (t === "Voice") loadVoice();
-          }}>
-            {t}
-            {t === "Approval queue" && queue.filter((q) => !q.expired).length > 0 && (
-              <span aria-hidden="true"> ({queue.filter((q) => !q.expired).length})</span>
+        <nav ref={navRef} className={`sidebar${navOpen ? " open" : ""}`} aria-label="Studio sections">
+          <div className="brand">
+            <span className="brand-mark" aria-hidden="true"><Icon name="spark" size={20} /></span>
+            <span className="brand-copy">
+              <strong>AI Instagram Studio</strong>
+              <small>Local creative workspace</small>
+            </span>
+          </div>
+          <label className="nav-search">
+            <Icon name="compass" size={15} />
+            <input aria-label="Find a section" placeholder="Find a section…"
+                   value={sectionQuery} onChange={(e) => setSectionQuery(e.target.value)} />
+          </label>
+          <div className="nav-groups">
+            {NAV_GROUPS.map((group) => {
+              const query = sectionQuery.trim().toLowerCase();
+              const collapsed = !query && group.collapsible && closedGroups[group.label];
+              const items = group.items.filter((i) => !i.hidden && i.name.toLowerCase().includes(query));
+              if (!items.length) return null;
+              return (
+                <section className={`nav-group${collapsed ? " collapsed" : ""}`} key={group.label}>
+                  {group.collapsible ? (
+                    <button className="nav-group-toggle" aria-expanded={!collapsed}
+                            aria-label={`${group.label} sections`}
+                            onClick={() => setClosedGroups((prev) => ({ ...prev, [group.label]: !prev[group.label] }))}>
+                      <span>{group.label}</span>
+                      <Icon name="chevron" size={13} />
+                    </button>
+                  ) : (
+                    <h2>{group.label}</h2>
+                  )}
+                  {!collapsed && items.map((item) => (
+                    <button key={item.name}
+                            className={`nav-item${tab === item.name ? " active" : ""}`}
+                            aria-current={tab === item.name ? "page" : undefined}
+                            onClick={() => {
+                              setTab(item.name);
+                              setNavOpen(false);
+                              if (item.name === "Audit log") loadAudit();
+                              if (item.name === "System") loadSystem();
+                              if (item.name === "Inbox") loadInbox();
+                              if (item.name === "Blender") loadBlender();
+                              if (item.name === "Voice") loadVoice();
+                            }}>
+                      <Icon name={item.icon} />
+                      <span>{item.name}</span>
+                      {item.name === "Approval queue" && queue.filter((q) => !q.expired).length > 0 && (
+                        <span className="nav-count" aria-hidden="true">
+                          {queue.filter((q) => !q.expired).length}
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </section>
+              );
+            })}
+            {sectionQuery && !TABS.some((t) => t.toLowerCase().includes(sectionQuery.trim().toLowerCase())) && (
+              <p className="nav-empty small">No sections match “{sectionQuery}”.</p>
             )}
-          </button>
-        ))}
-      </nav>
+          </div>
+          <div className="sidebar-foot">
+            <span className="tag green"><span className="status-dot" /> Local only</span>
+            <p className="small">Drafts need your approval. Nothing posts by itself.</p>
+          </div>
+        </nav>
 
-      <main>
+        <div className="workspace">
+          <header className="top">
+            <button ref={menuButtonRef} className="icon-btn menu-toggle" aria-label="Toggle navigation"
+                    aria-expanded={navOpen} onClick={() => setNavOpen(!navOpen)}>
+              <Icon name={navOpen ? "close" : "menu"} />
+            </button>
+            <div className="header-title">
+              <span className="eyebrow">Studio / {tab}</span>
+              <h1>{tab}</h1>
+            </div>
+            <div className="spacer" />
+            <div className="header-status">
+              <span className={`badge ${health?.dry_run === true ? "ok" : "warn"}`}
+                    title={health?.dry_run === true ? "Payloads are built but nothing is sent to Instagram." : "Live publishing is enabled."}>
+                {health?.dry_run === true ? "Test mode"
+                  : health?.dry_run === false ? "Live mode"
+                  : "Mode unknown"}
+              </span>
+              <span className={`badge ${health?.global_kill_switch ? "bad" : "ok"}`}
+                    title="Global kill switch halts generation, scheduling and publishing.">
+                {health?.global_kill_switch ? "Safety stop: active" : "Safety check: pass"}
+              </span>
+            </div>
+            <div className="header-actions">
+              <button className="btn sm secondary header-refresh" onClick={refresh} title="Refresh dashboard data">
+                <Icon name="activity" size={15} /> Refresh
+              </button>
+              <div className="theme-switcher">
+              <button className="theme-toggle"
+                      aria-label={`Color theme: ${themeLabel(theme)}. Change theme`}
+                      aria-haspopup="menu"
+                      aria-expanded={showThemeDropdown}
+                      onClick={() => setShowThemeDropdown(!showThemeDropdown)}>
+                <Icon name="spark" size={15} />
+                <span>{themeLabel(theme)}</span>
+                <svg width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                  <path d="M2 4l4 4 4-4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+                </svg>
+              </button>
+              {showThemeDropdown && (
+                <div className="theme-dropdown" role="menu" aria-label="Color themes" onClick={(e) => e.stopPropagation()}>
+                  {[["day", "Light (default)"], ["night", "Dark"], ["glass", "Glass"]].map(([value, label]) => (
+                    <button className="theme-option" role="menuitem" key={value}
+                            aria-current={theme === value ? "true" : undefined}
+                            onClick={() => { window.__studio_theme?.set(value); setShowThemeDropdown(false); }}>
+                      <span className={`theme-swatch swatch-${value}`} aria-hidden="true" />
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              </div>
+            </div>
+          </header>
+
+          <main id="main-content">
         {(["Persona detail", "Accounts", "Activity", "Guidance", "Playbook", "Identity", "Library"].includes(tab)) && (
           <Management surface={tab} personas={personas} notify={notify} onNavigate={setTab}
             onPrefill={(p) => {
@@ -697,48 +971,84 @@ export default function App() {
         )}
         {tab === "Overview" && (
           <>
-            <div className="grid cols-4" style={{ marginBottom: 16 }}>
-              {metrics.map((m) => {
+            <p className="page-sub overview-sub">What needs you now, then the numbers that matter.</p>
+
+            {focusItems.length > 0 && (
+              <section className="attention" aria-label="Needs your attention">
+                <div className="attention-head">
+                  <span className="icon-tile accent"><Icon name="bell" size={16} /></span>
+                  <strong>Needs your attention</strong>
+                </div>
+                <div className="attention-rows">
+                  {focusItems.map((item) => (
+                    <div className={`attention-row tone-${item.tone}`} key={item.title}>
+                      <span className="attention-icon"><Icon name={item.icon} size={16} /></span>
+                      <div className="attention-copy">
+                        <strong>{item.title}</strong>
+                        <span>{item.body}</span>
+                      </div>
+                      <button className={`btn sm${item.primary ? "" : " secondary"}`} onClick={item.onClick}>{item.action}</button>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            <section className="kpi-strip" aria-label="Key numbers">
+              {primaryMetrics.map((m) => {
                 const meta = metricMeta(m.metric);
                 const measured = m.value !== null && m.value !== undefined;
                 const digits = meta.digits ?? 0;
-                const note = [meta.hint, m.note].filter(Boolean).join(" · ");
+                const value = measured ? Number(m.value) : null;
+                const tone = value > 0 && m.metric === "approval_pending" ? "pending" : "";
                 return (
-                <div className="card" key={m.metric}>
-                  <div className="sub" style={{ whiteSpace: "normal" }} title={m.metric}>{meta.label}</div>
-                  <div style={{ fontSize: 22, fontWeight: 650, color: measured ? undefined : "#9ca3af" }}>
-                    {measured ? Number(m.value).toFixed(digits) : "—"}
-                    {measured && meta.unit ? <span className="small muted" style={{ fontWeight: 400 }}> {meta.unit}</span> : null}
+                  <div className={`kpi-cell${tone ? ` tone-${tone}` : ""}`} key={m.metric} title={meta.hint}>
+                    <span className="kpi-label">{meta.label}</span>
+                    <div className="kpi-number">
+                      {measured ? Number(m.value).toFixed(digits) : "—"}
+                    </div>
                   </div>
-                  {note && <div className="small muted">{note}</div>}
-                </div>
                 );
               })}
-            </div>
-            <div className="grid cols-2">
-              <div className="card">
-                <h3>Generate a draft</h3>
-                <GenerateForm personas={personas} busy={busy} prefill={briefPrefill}
-                  featureVideo={Boolean(health?.feature_video)} onGenerate={generate} />
-              </div>
-              <div className="card">
-                <h3>Controls</h3>
-                <div className="row" style={{ flexWrap: "wrap" }}>
-                  <button className="btn secondary" onClick={() => kill({ global_kill: true })}>
-                    Global kill ON
-                  </button>
-                  <button className="btn ok" onClick={() => kill({ global_kill: false })}>
-                    Global kill OFF
-                  </button>
-                  <button className="btn secondary" onClick={refresh}>Refresh</button>
+              {!primaryMetrics.length && (
+                <div className="kpi-cell"><span className="kpi-label">No metrics yet</span><div className="kpi-number">—</div></div>
+              )}
+            </section>
+
+            {secondaryMetrics.length > 0 && (
+              <details className="more-numbers">
+                <summary>{secondaryMetrics.length} more numbers</summary>
+                <div className="metric-rows">
+                  {secondaryMetrics.map((m) => {
+                    const meta = metricMeta(m.metric);
+                    const measured = m.value !== null && m.value !== undefined;
+                    return (
+                      <div className="metric-row" key={m.metric}>
+                        <span>{meta.label}</span>
+                        <strong>{measured ? `${Number(m.value).toFixed(meta.digits ?? 0)}${meta.unit ? ` ${meta.unit}` : ""}` : "—"}</strong>
+                      </div>
+                    );
+                  })}
                 </div>
-                <p className="small muted">
-                  Kill switches halt generation, scheduling and publishing for their scope. Dry-run
-                  publishing is the default; live tokens are enabled per persona only.
-                </p>
+              </details>
+            )}
+
+            <div className="card card-create">
+              <div className="card-title">
+                <span className="icon-tile accent"><Icon name="spark" size={17} /></span>
+                <div>
+                  <h3>Generate a draft</h3>
+                  <p className="small muted">Pick a persona and a brief. Every draft goes to the approval queue first.</p>
+                </div>
               </div>
+              <GenerateForm personas={personas} busy={busy} prefill={briefPrefill}
+                featureVideo={Boolean(health?.feature_video)} onGenerate={generate} />
             </div>
-            <JobMonitor jobId={activeJobId} onTerminal={handleJobTerminal} />
+
+            <details className="jobs-fold">
+              <summary>Recent jobs</summary>
+              <JobMonitor jobId={activeJobId} onTerminal={handleJobTerminal} />
+            </details>
           </>
         )}
 
@@ -1048,112 +1358,183 @@ export default function App() {
         )}
 
         {tab === "Approval queue" && (
-          <div className="card">
-            <div className="row" style={{ justifyContent: "space-between", marginBottom: 10, flexWrap: "wrap" }}>
-              <h3 style={{ margin: 0 }}>Pending review ({filteredQueue.length})</h3>
-              <div className="row" style={{ flexWrap: "wrap" }}>
-                <label className="small muted">Persona</label>
-                <select value={personaFilter} onChange={(e) => setPersonaFilter(e.target.value)}>
-                  <option value="all">all</option>
-                  {personas.map((p) => <option key={p.slug} value={p.slug}>{p.display_name}</option>)}
-                </select>
-                <button className="btn sm secondary" onClick={handleSelectAll}>Select all</button>
-                <button className="btn sm secondary" onClick={handleSelectNone}>Select none</button>
-                <button className="btn sm ok" disabled={!selectedIds.length}
-                        onClick={() => handleBatchDecide("approve")}>Batch approve</button>
-                <button className="btn sm danger" disabled={!selectedIds.length}
-                        onClick={() => handleBatchDecide("reject")}>Batch reject</button>
+          <>
+            <div className="page-head compact">
+              <div>
+                {filteredQueue.length > 0 &&
+                  <p className="page-sub">Review each draft before it moves on. Old drafts stay listed but cannot be approved.</p>}
+              </div>
+              <div className="queue-stats">
+                <span className="queue-stat"><strong>{actionableCount}</strong> awaiting review</span>
               </div>
             </div>
-            <p className="small muted">{selectedIds.length} selected · expired rows stay visible but cannot be decided.</p>
-            {filteredQueue.length === 0 && <div className="empty">Nothing awaiting review.</div>}
-            <table>
-              <thead>
-                <tr>
-                  <th><input type="checkbox" aria-label="select all nonexpired"
-                        checked={filteredQueue.length > 0 && filteredQueue.filter((q) => !q.expired).every((q) => selectedIds.includes(q.content_item_id))}
-                        onChange={(e) => (e.target.checked ? handleSelectAll() : handleSelectNone())} /></th>
-                  <th></th><th>persona</th><th>kind</th><th>preview</th><th>consistency</th><th>disclosure</th><th>expiry</th><th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredQueue.map((q) => (
-                  <tr key={q.queue_id}>
-                    <td><input type="checkbox" aria-label={`select ${q.content_item_id}`} disabled={q.expired}
-                          checked={selectedIds.includes(q.content_item_id)}
-                          onChange={(e) => handleSelect(q.content_item_id, e.target.checked)} /></td>
-                    <td>
-                      {q.payload_path && q.kind === "image" ? (
-                        <Thumb path={q.payload_path} width={64} />
-                      ) : (
-                        <span className="small muted">{q.kind === "caption" ? "caption — no media" : "—"}</span>
-                      )}
-                    </td>
-                    <td className="small">{q.persona_slug || "—"}</td>
-                    <td><span className="tag blue">{q.kind}</span></td>
-                    <td className="small">{q.caption || <span className="muted">(image draft)</span>}</td>
-                    <td><Score value={q.consistency_score} threshold={scoreThreshold} /></td>
-                    <td>{q.disclosure ? <span className="tag green">AI label</span> : <span className="tag red">missing</span>}</td>
-                    <td className="small">{q.expired
-                      ? <span className="tag red">expired — cannot decide</span>
-                      : (q.remaining_seconds != null ? `expires in ${Math.ceil(q.remaining_seconds / 86400)}d` : "—")}</td>
-                    <td>
-                      <div className="row">
-                        <button className="btn sm ok" disabled={q.expired} onClick={() => decide(q.content_item_id, "approve")}>Approve</button>
-                        <button className="btn sm danger" disabled={q.expired} onClick={() => decide(q.content_item_id, "reject")}>Reject</button>
-                        <button className="btn sm secondary" onClick={() => setReviewContent(q)}>Compare</button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+            <div className="card">
+              <div className="row" style={{ justifyContent: "space-between", marginBottom: 10, flexWrap: "wrap" }}>
+                {filteredQueue.length > 0 && (
+                  <h3 style={{ margin: 0 }}>Drafts awaiting your review ({actionableCount})</h3>
+                )}
+                {filteredQueue.length > 0 && (
+                  <div className="row" style={{ flexWrap: "wrap" }}>
+                    <label className="small muted">Persona</label>
+                    <select value={personaFilter} onChange={(e) => setPersonaFilter(e.target.value)}>
+                      <option value="all">all</option>
+                      {personas.map((p) => <option key={p.slug} value={p.slug}>{p.display_name}</option>)}
+                    </select>
+                    <button className="btn sm secondary" onClick={handleSelectAll}>Select all</button>
+                    <button className="btn sm secondary" onClick={handleSelectNone}>Select none</button>
+                    <button className="btn sm ok" disabled={!selectedIds.length}
+                            onClick={() => handleBatchDecide("approve")}>Batch approve</button>
+                    <button className="btn sm danger" disabled={!selectedIds.length}
+                            onClick={() => handleBatchDecide("reject")}>Batch reject</button>
+                  </div>
+                )}
+              </div>
+              {filteredQueue.length > 0 && (
+                <p className="small muted">{selectedIds.length} selected. You decide each draft; nothing publishes by itself.</p>
+              )}
+              {filteredQueue.length === 0 ? (
+                <div className="empty-state">
+                  <span className="icon-tile accent"><Icon name="check" size={20} /></span>
+                  <strong>You're all caught up.</strong>
+                  <p className="small muted">New drafts will appear here. Nothing is published without your approval.</p>
+                </div>
+              ) : (
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th><input type="checkbox" aria-label="select all nonexpired"
+                              checked={filteredQueue.length > 0 && filteredQueue.filter((q) => !q.expired).every((q) => selectedIds.includes(q.content_item_id))}
+                              onChange={(e) => (e.target.checked ? handleSelectAll() : handleSelectNone())} /></th>
+                        <th></th><th>persona</th><th>kind</th><th>preview</th><th>consistency</th><th>disclosure</th><th>expiry</th><th></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredQueue.map((q) => (
+                        <tr key={q.queue_id}>
+                          <td><input type="checkbox" aria-label={`select ${q.content_item_id}`} disabled={q.expired}
+                                checked={selectedIds.includes(q.content_item_id)}
+                                onChange={(e) => handleSelect(q.content_item_id, e.target.checked)} /></td>
+                          <td>
+                            {q.payload_path && q.kind === "image" ? (
+                              <Thumb path={q.payload_path} width={64} />
+                            ) : (
+                              <span className="small muted">{q.kind === "caption" ? "caption — no media" : "—"}</span>
+                            )}
+                          </td>
+                          <td className="small">{q.persona_slug || "—"}</td>
+                          <td><span className="tag blue">{q.kind}</span></td>
+                          <td className="small">{q.caption || <span className="muted">(image draft)</span>}</td>
+                          <td><Score value={q.consistency_score} threshold={scoreThreshold} /></td>
+                          <td>{q.disclosure ? <span className="tag green">AI label</span> : <span className="tag red">missing</span>}</td>
+                          <td className="small">{q.expired
+                            ? <span className="tag red">expired — cannot decide</span>
+                            : (q.remaining_seconds != null ? `expires in ${Math.ceil(q.remaining_seconds / 86400)}d` : "—")}</td>
+                          <td>
+                            <div className="row">
+                              <button className="btn sm ok" disabled={q.expired} onClick={() => decide(q.content_item_id, "approve")}>Approve</button>
+                              <button className="btn sm danger" disabled={q.expired} onClick={() => decide(q.content_item_id, "reject")}>Reject</button>
+                              <button className="btn sm secondary" onClick={() => setReviewContent(q)}>Compare</button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </>
         )}
 
         {tab === "Content" && (
           <div className="card">
-            <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
-              <h3>All content ({content.length})</h3>
+            <div className="row content-toolbar" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
+              <div className="row" style={{ flexWrap: "wrap" }}>
+                <select aria-label="Filter by status" value={contentStatus}
+                        onChange={(e) => { setContentStatus(e.target.value); setContentLimit(25); }}>
+                  <option value="all">All statuses</option>
+                  <option value="approved">Approved</option>
+                  <option value="rejected">Rejected</option>
+                  <option value="draft">Draft</option>
+                  <option value="published">Published</option>
+                </select>
+                <input aria-label="Search content" placeholder="Search captions…"
+                       value={contentQuery} onChange={(e) => { setContentQuery(e.target.value); setContentLimit(25); }}
+                       style={{ width: 220 }} />
+                <span className="small muted">Showing {shownContent.length} of {visibleContent.length}</span>
+              </div>
               <button className="btn sm secondary" disabled={!content.some((c) => c.status === "approved")}
                       title="Download a ZIP of approved items for manual posting. Nothing is uploaded."
                       onClick={() => exportBundle(content.filter((c) => c.status === "approved").map((c) => c.id))}>
                 Export approved bundle
               </button>
             </div>
-            <p className="small muted">Manual export is the supported publishing path: a ZIP of approved items with captions, labels, C2PA provenance and an audit verdict. Nothing is uploaded or auto-posted.</p>
+            <p className="small muted">Manual export is the supported publishing path — nothing uploads by itself.</p>
             {health?.dry_run === true
-              ? <p className="small muted">Dry-run: Publish logs a Graph API payload locally; nothing is sent to Instagram.</p>
+              ? <p className="small muted">Dry-run: publishing only builds a payload; nothing is sent to Instagram.</p>
               : health?.dry_run === false
-              ? <p className="small muted">Live mode: publishing uses the official Graph API and still requires an approved item, a per-account token and a public image URL.</p>
+              ? <p className="small muted">Live mode: publishing uses the official Graph API and still needs an approved item, a per-account token and a public image URL.</p>
               : null}
-            <table>
-              <thead>
-                <tr><th>kind</th><th>status</th><th>preview</th><th>consistency</th><th>published as</th></tr>
-              </thead>
-              <tbody>
-                {content.map((c) => (
-                  <tr key={c.id}>
-                    <td><span className="tag">{c.kind}</span></td>
-                    <td><span className={`tag ${c.status === "published" ? "green" : c.status === "rejected" ? "red" : ""}`}>{c.status}</span>
-                      {c.detail?.staging_only && <span className="tag" title="Blender scene render: staging only, not persona media (R10)">staging only</span>}</td>
-                    <td className="small">{c.caption || <span className="muted">(image)</span>}</td>
-                    <td><Score value={c.consistency_score} threshold={scoreThreshold} /></td>
-                    <td className="mono">{c.published_as || "—"}</td>
-                    <td>
-                      {c.status === "approved" && (
-                        <button className="btn sm secondary" title="Download this approved item as a manual export bundle" onClick={() => exportBundle([c.id])}>Export</button>
-                      )}
-                      {c.status === "approved" && (
-                        <button className="btn sm" title={health?.dry_run === true ? "Logs a payload locally; nothing is sent" : "Publishes via the official Instagram Graph API"} onClick={() => publish(c.id)}>
-                          {health?.dry_run === true ? "Dry-run publish" : "Publish"}
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            {visibleContent.length === 0 ? (
+              <div className="empty-state">
+                <span className="icon-tile accent"><Icon name="layers" size={20} /></span>
+                <strong>No matching content.</strong>
+                <p className="small muted">Try a different status or search term.</p>
+              </div>
+            ) : (
+              <>
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th></th><th>kind</th><th>status</th><th>label</th>
+                        <th title="Hover a preview to read the full caption">preview</th>
+                        <th>consistency</th>{hasPublished && <th>posted as</th>}<th></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {shownContent.map((c) => (
+                        <tr key={c.id}>
+                          <td>{c.payload_path && c.kind === "image"
+                            ? <Thumb path={c.payload_path} width={56} alt="Generated item preview" />
+                            : <span className="small muted">—</span>}</td>
+                          <td><span className="tag">{c.kind}</span></td>
+                          <td><span className={`tag ${c.status === "published" ? "green" : c.status === "rejected" ? "red" : "blue"}`}>{c.status}</span>
+                            {c.detail?.staging_only && <span className="tag" title="Blender scene render: staging only, not persona media (R10)">staging only</span>}</td>
+                          <td>{c.disclosure
+                            ? <span className="tag green">AI label</span>
+                            : <span className="tag red">missing</span>}</td>
+                          <td className="small"><span className="cell-preview" title={c.caption || ""}>{c.caption ? previewText(c.caption) : <span className="muted">(image only)</span>}</span></td>
+                          <td><Score value={c.consistency_score} threshold={scoreThreshold} /></td>
+                          {hasPublished && <td className="mono">{c.published_as || "—"}</td>}
+                          <td>
+                            {c.status === "approved" && (
+                              <div className="row">
+                                <button className="btn sm secondary" title="Download this approved item as a manual export bundle" onClick={() => exportBundle([c.id])}>Export</button>
+                                <button className="btn sm" title={health?.dry_run === true ? "Logs a payload locally; nothing is sent" : "Publishes via the official Instagram Graph API"} onClick={() => publish(c.id)}>
+                                  {health?.dry_run === true ? "Dry-run publish" : "Publish"}
+                                </button>
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="row" style={{ marginTop: 12, gap: 8 }}>
+                  {visibleContent.length > shownContent.length && (
+                    <button className="btn sm secondary" onClick={() => setContentLimit(visibleContent.length)}>
+                      Show all {visibleContent.length} items
+                    </button>
+                  )}
+                  {contentLimit > 25 && (
+                    <button className="btn sm secondary" onClick={() => setContentLimit(25)}>Show first 25</button>
+                  )}
+                </div>
+              </>
+            )}
           </div>
         )}
 
@@ -1236,191 +1617,128 @@ export default function App() {
 
         {tab === "Schedule" && (
           <div className="card">
-            <h3>Persona Schedule Configuration</h3>
-            <p className="small muted">Configure posting cadence for each persona. Changes persist immediately.</p>
+            <p className="page-sub">Choose when drafts are made. Posting always needs your approval.</p>
+            <p className="small muted">Changes save as soon as you make them.</p>
 
-            <div className="card" style={{ marginTop: 12, padding: 12, border: "1px solid #e5e7eb" }}>
-              <div className="row" style={{ justifyContent: "space-between" }}>
-                <strong>Automatic draft generation</strong>
+            <section className="schedule-block">
+              <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
+                <div>
+                  <strong>Automatic drafts</strong>
+                  <div className="small muted" style={{ marginTop: 3 }}>
+                    {schedulerCtl === null ? "Status unavailable"
+                      : schedulerCtl.switch_armed
+                        ? `On · next check ${formatWhen(schedulerCtl.jobs?.[0]?.next_run)}`
+                        : "Off — start each pass with Run now"}
+                  </div>
+                </div>
                 <span className={`tag ${schedulerCtl?.switch_armed ? "green" : "red"}`}>
-                  {schedulerCtl === null
-                    ? "unknown"
-                    : schedulerCtl.switch_armed ? "armed" : "disarmed"}
+                  {schedulerCtl === null ? "Unknown" : schedulerCtl.switch_armed ? "On" : "Off"}
                 </span>
               </div>
-              <p className="small muted" style={{ marginTop: 6 }}>
-                This is the on/off switch the cadence cards check. Armed, each active persona's
-                job fires at its configured time and creates drafts only — it never publishes,
-                replies or comments, and approval is still yours. Disarmed, nothing runs on a
-                timer and you start every pass with "Run now".
+              <p className="small muted" style={{ marginTop: 8 }}>
+                When on, each active persona's cadence creates drafts only. It never publishes, replies or comments.
               </p>
-              {schedulerCtl && (
-                <p className="small mono" style={{ marginTop: 4 }}>
-                  jobs registered: {schedulerCtl.registered_jobs} · armed: {schedulerCtl.armed_jobs} ·{" "}
-                  will fire: {schedulerCtl.will_fire ? "yes" : "no"} · mode: {schedulerCtl.automation_mode}
-                </p>
+              {schedulerCtl?.global_kill_switch && (
+                <p className="small muted">Safety stop is active — automatic drafts cannot be turned on until it is cleared.</p>
               )}
-              {schedulerCtl?.automation_mode === "manual" && schedulerCtl?.switch_armed && (
-                <p className="small muted" style={{ marginTop: 4 }}>
-                  Operating mode is Manual, so even an armed job is skipped at fire time.
-                  Switch to Assisted above to let it run.
-                </p>
+              {schedulerCtl?.switch_armed && automationMode?.mode === "manual" && (
+                <p className="small muted">Operating mode is Manual, so the timer will not fire. Switch to Assisted below.</p>
               )}
-              <div className="row" style={{ gap: 8, marginTop: 8, alignItems: "center" }}>
+              <div className="row" style={{ gap: 10, marginTop: 10, flexWrap: "wrap", alignItems: "center" }}>
                 {schedulerCtl?.switch_armed ? (
                   <button className="btn sm danger" onClick={() => changeSchedulerArm(false)}>
-                    Disarm scheduler
+                    Turn off automatic drafts
                   </button>
                 ) : (
                   <>
-                    <label className="small" style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                      <input
-                        type="checkbox"
-                        checked={armChecked}
-                        onChange={(e) => setArmChecked(e.target.checked)}
-                        aria-label="Confirm arming the scheduler"
-                      />
-                      I understand drafts will be generated on a timer
+                    <label className="small check-line">
+                      <input type="checkbox" checked={armChecked}
+                             onChange={(e) => setArmChecked(e.target.checked)}
+                             aria-label="Confirm turning on automatic drafts" />
+                      I understand drafts will be created on a timer
                     </label>
-                    <button
-                      className="btn sm"
-                      disabled={!armChecked || !schedulerCtl}
-                      onClick={() => changeSchedulerArm(true)}
-                    >
-                      Arm scheduler
+                    <button className="btn sm" disabled={!armChecked || !schedulerCtl}
+                            onClick={() => changeSchedulerArm(true)}>
+                      Turn on automatic drafts
                     </button>
                   </>
                 )}
-                <button className="btn sm secondary" onClick={() => loadSchedulerState()}>Refresh</button>
               </div>
-              {schedulerCtl?.global_kill_switch && (
-                <p className="small muted" style={{ marginTop: 4 }}>
-                  Global kill switch is on — arming is refused until it is cleared.
-                </p>
-              )}
-            </div>
+            </section>
 
-            <div className="card" style={{ marginTop: 12, padding: 12, border: "1px solid #e5e7eb" }}>
+            <section className="schedule-block">
               <div className="row" style={{ justifyContent: "space-between" }}>
                 <strong>Operating mode</strong>
                 <span className={`tag ${automationMode?.mode === "manual" ? "blue" : "green"}`}>
                   {automationMode?.mode === "manual" ? "Manual" : "Assisted"}
                 </span>
               </div>
-              <p className="small muted" style={{ marginTop: 6 }}>
-                Manual: nothing runs on a timer — you start every draft pass yourself, even if
-                the scheduler above is armed. Assisted: an armed scheduler fires each persona's
-                cadence below at its configured time. Both still need "Runs automatically" ticked
-                on the persona card. In both modes you approve before anything is published.
+              <p className="small muted" style={{ marginTop: 8 }}>
+                Manual: nothing runs on a timer until you press Run now. Assisted: an active schedule creates drafts at its set time.
                 There is no unattended-publish mode.
               </p>
-              <div className="row" style={{ gap: 8, marginTop: 8 }}>
-                <button
-                  className={`btn sm ${automationMode?.mode === "manual" ? "" : "secondary"}`}
-                  disabled={automationMode?.mode === "manual"}
-                  onClick={() => changeAutomationMode("manual")}
-                >
-                  Manual
-                </button>
-                <button
-                  className={`btn sm ${automationMode?.mode === "assisted" ? "" : "secondary"}`}
-                  disabled={automationMode?.mode === "assisted"}
-                  onClick={() => changeAutomationMode("assisted")}
-                >
-                  Assisted automation
-                </button>
+              <div className="segmented" style={{ marginTop: 8 }}>
+                <button className={`btn sm ${automationMode?.mode === "manual" ? "active" : "secondary"}`}
+                        aria-pressed={automationMode?.mode === "manual"}
+                        disabled={automationMode?.mode === "manual"}
+                        onClick={() => changeAutomationMode("manual")}>Manual</button>
+                <button className={`btn sm ${automationMode?.mode === "assisted" ? "active" : "secondary"}`}
+                        aria-pressed={automationMode?.mode === "assisted"}
+                        disabled={automationMode?.mode === "assisted"}
+                        onClick={() => changeAutomationMode("assisted")}>Assisted</button>
               </div>
-            </div>
+            </section>
 
-            <div className="grid cols-2" style={{ marginTop: 16 }}>
+            <h3 className="section-title">Persona schedules</h3>
+            <p className="small muted" style={{ marginTop: -6 }}>The next check can be later than the time set below.</p>
+            <div className="grid cols-2 schedule-grid">
               {schedules.map((s) => (
-                <div className="card" key={s.slug} style={{ border: "1px solid #e5e7eb", padding: 12 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
-                    <h4 style={{ margin: 0 }}>{s.display_name} ({s.slug})</h4>
-                    <div style={{ display: "flex", gap: 8 }}>
-                      <button 
-                        className={`btn sm ${s.enabled ? "ok" : "danger"}`}
-                        onClick={() => updateSchedule(s.slug, { enabled: !s.enabled })}
-                      >
-                        {s.enabled ? "Enabled" : "Disabled"}
+                <div className="card schedule-card" key={s.slug}>
+                  <div className="row" style={{ justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                    <div>
+                      <strong>{s.display_name}</strong>
+                      <div className="small muted">{s.slug}</div>
+                    </div>
+                    <div className="row" style={{ gap: 8 }}>
+                      {savedSchedule === s.slug && <span className="tag green" role="status">Saved</span>}
+                      <button className={`btn sm ${s.enabled ? "ok" : "secondary"}`}
+                              aria-label={`Automatic drafts for ${s.display_name || s.slug}`}
+                              onClick={() => updateSchedule(s.slug, { enabled: !s.enabled })}>
+                        {s.enabled ? "Auto on" : "Auto off"}
                       </button>
                     </div>
                   </div>
-                  
-                  <div style={{ marginTop: 12 }}>
-                    <label>Cadence:</label>
-                    <div className="row" style={{ marginTop: 4 }}>
-                      <span className="small muted">Every:</span>
-                      <select 
-                        value={s.every_days} 
-                        onChange={(e) => updateSchedule(s.slug, { every_days: parseInt(e.target.value) })}
-                        style={{ marginLeft: 8, width: 80 }}
-                      >
-                        <option value={1}>daily</option>
-                        <option value={2}>every 2 days</option>
-                        <option value={3}>every 3 days</option>
-                        <option value={7}>weekly</option>
+                  <div className="schedule-fields">
+                    <label>Every
+                      <select value={s.every_days}
+                              onChange={(e) => updateSchedule(s.slug, { every_days: parseInt(e.target.value) })}>
+                        <option value={1}>day</option>
+                        <option value={2}>2 days</option>
+                        <option value={3}>3 days</option>
+                        <option value={7}>week</option>
                       </select>
-                    </div>
+                    </label>
+                    <label>At
+                      <input type="time" value={s.time}
+                             onChange={(e) => updateSchedule(s.slug, { time: e.target.value })} />
+                    </label>
                   </div>
-                  
-                  <div style={{ marginTop: 8 }}>
-                    <label>Time:</label>
-                    <input
-                      type="time"
-                      value={s.time}
-                      onChange={(e) => updateSchedule(s.slug, { time: e.target.value })}
-                      style={{ marginLeft: 8, width: 120 }}
-                    />
-                  </div>
-                  
-                  <div style={{ marginTop: 8 }}>
-                    <label>Status:</label>
-                    <span className={`tag ${s.enabled ? "green" : "red"}`}>
-                      {s.enabled ? "Active" : "Inactive"}
-                    </span>
-                  </div>
-                  
-                  <div style={{ marginTop: 8 }}>
-                    <label>Next scheduled run:</label>
-                    <span className="small mono">{s.next_run || "none — job not armed"}</span>
-                    {!s.next_run && s.projected_slot && (
-                      <div className="small muted">
-                        cadence slot would be {s.projected_slot} once the job is armed
-                      </div>
-                    )}
-                  </div>
-
-                  <div style={{ marginTop: 8 }}>
-                    <label>Runs automatically:</label>
-                    <span className={`tag ${s.will_run_automatically ? "green" : "red"}`}>
-                      {s.will_run_automatically
-                        ? "yes"
-                        : `no${s.blocked_by?.length ? ` — ${s.blocked_by.join(", ")}` : ""}`}
-                    </span>
-                  </div>
+                  <p className="small muted">Next check: <span title={s.next_run || ""}>{formatWhen(s.next_run)}</span></p>
+                  {!s.next_run && s.projected_slot && (
+                    <p className="small muted">Would run at <span title={s.projected_slot}>{formatWhen(s.projected_slot)}</span> once turned on.</p>
+                  )}
+                  {!s.will_run_automatically && (
+                    <p className="small muted">Not running yet — waiting on {s.blocked_by?.length ? s.blocked_by.join(", ") : "the scheduler switch"}.</p>
+                  )}
                 </div>
               ))}
             </div>
-            
-            <div style={{ marginTop: 16, padding: "12px", background: "#f9fafb", borderRadius: 6 }}>
-              <strong>Run History</strong>
-              <button 
-                className="btn sm secondary" 
-                style={{ marginTop: 8, float: "right" }}
-                onClick={() => loadScheduleRuns()}
-              >
-                Refresh
-              </button>
-              <table style={{ marginTop: 8, fontSize: 13 }}>
+
+            <section className="schedule-block" style={{ marginTop: 16 }}>
+              <strong>Recent runs</strong>
+              <table style={{ marginTop: 8 }}>
                 <thead>
-                  <tr>
-                    <th>Time</th>
-                    <th>Trigger</th>
-                    <th>Items</th>
-                    <th>Status</th>
-                    <th>Error</th>
-                  </tr>
+                  <tr><th>When</th><th>Started by</th><th>Items</th><th>Result</th><th>Error</th></tr>
                 </thead>
                 <tbody>
                   {scheduleRuns.length === 0 ? (
@@ -1428,39 +1746,30 @@ export default function App() {
                   ) : (
                     scheduleRuns.slice(0, 10).map((run) => (
                       <tr key={run.id}>
-                        <td>{run.started_at ? new Date(run.started_at).toLocaleString() : "—"}</td>
+                        <td>{formatWhen(run.started_at)}</td>
                         <td><span className="tag blue">{run.trigger}</span></td>
                         <td>{run.items_created || 0}</td>
-                        <td>{run.ok ? <span className="tag green">ok</span> : <span className="tag red">error</span>}</td>
+                        <td>{run.ok ? <span className="tag green">Done</span> : <span className="tag red">Failed</span>}</td>
                         <td className="small muted">{run.error || "—"}</td>
                       </tr>
                     ))
                   )}
                 </tbody>
               </table>
-            </div>
-            
+            </section>
+
             <div style={{ marginTop: 16 }}>
-              <button 
-                className="btn" 
-                onClick={() => runScheduleNow()}
-                style={{ width: "100%" }}
-              >
-                ▶ Run now (drafts only)
-              </button>
-              <p className="small muted">
-                Trigger a scheduler pass immediately. Creates draft items only — never publishes.
-              </p>
+              <button className="btn" onClick={() => runScheduleNow()}>Run now — drafts only</button>
+              <p className="small muted">Creates drafts immediately. Nothing is published.</p>
             </div>
-            
           </div>
         )}
         {tab === "System" && (
           <div className="card">
             <div className="row" style={{ justifyContent: "space-between", marginBottom: 12 }}>
-              <h3 style={{ margin: 0 }}>System / diagnostics</h3>
+              <h3 style={{ margin: 0 }}>Diagnostics</h3>
               <div className="row">
-                <button className="btn sm secondary" onClick={() => loadSystem()} disabled={systemBusy}>Refresh</button>
+                <button className="btn sm secondary" onClick={() => loadSystem()} disabled={systemBusy}>Reload status</button>
                 <button className="btn sm" onClick={backupNow} disabled={systemBusy}>Backup now</button>
               </div>
             </div>
@@ -1632,7 +1941,9 @@ export default function App() {
           </div>
         )}
 
-      </main>
+          </main>
+        </div>
+      </div>
 
       {selected && (
         <div className="modal-backdrop" onClick={() => setSelected(null)}>
@@ -1715,32 +2026,29 @@ function GenerateForm({ personas, busy, featureVideo, onGenerate, prefill }) {
     setPrompt(prefill.prompt);
   }, [prefill]);
   return (
-    <div>
+    <div className="generate-form">
       <label>Persona</label>
       <select value={slug} onChange={(e) => setSlug(e.target.value)}>
         {personas.map((p) => <option key={p.slug} value={p.slug}>{p.display_name}</option>)}
       </select>
-      <label>Kind</label>
+      <label>Type</label>
       <select value={kind} onChange={(e) => setKind(e.target.value)}>
         <option value="image">image</option>
         <option value="caption">caption</option>
         <option value="story">story</option>
         <option value="reply">reply (draft)</option>
         <option value="video" disabled={!featureVideo}>
-          {featureVideo ? "video (AI-generated)" : "video (disabled: FEATURE_VIDEO off)"}
+          {featureVideo ? "video" : "video (unavailable)"}
         </option>
       </select>
       <label>Brief (optional)</label>
       <textarea rows={3} value={prompt} onChange={(e) => setPrompt(e.target.value)}
                 placeholder="e.g. the 6 am market run, a rejected sketch, a quiet monologue" />
       <div style={{ marginTop: 12 }}>
-        <button className="btn" disabled={busy || !slug || (kind === "video" && !featureVideo)}
+        <button className="btn secondary" disabled={busy || !slug || (kind === "video" && !featureVideo)}
           onClick={() => onGenerate(slug, kind, prompt)}>
           {busy ? "Queuing…" : "Generate draft"}
         </button>
-        {!featureVideo && (
-          <span className="small muted">Video is additive and off by default (D2 / FEATURE_VIDEO).</span>
-        )}
       </div>
     </div>
   );

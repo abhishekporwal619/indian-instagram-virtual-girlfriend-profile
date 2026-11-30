@@ -62,6 +62,9 @@ vi.mock('../src/api.js', () => ({
       will_fire: armed,
       jobs: [{ id: 'drafts:aria', next_run: armed ? '2026-11-30T09:00:00+00:00' : null, armed }],
     })),
+    scheduleRuns: vi.fn(async () => []),
+    updateSchedule: vi.fn(async () => ({ ok: true })),
+    runScheduleNow: vi.fn(async () => ({ ok: true, items_created: 0 })),
     voiceStatus: vi.fn(async () => ({ enabled: true, mux: { available: true } })),
     voiceClips: vi.fn(async () => ({ clips: [{ name: 'clip.wav', path: 'assets/audio/clip.wav' }] })),
     voiceVideos: vi.fn(async () => ({ videos: [{ name: 'draft.mp4', path: 'assets/personas/draft.mp4' }] })),
@@ -104,8 +107,14 @@ describe('App dashboard smoke tests', () => {
   it('renders the studio navigation tabs', async () => {
     render(<App />);
     const nav = await screen.findByRole('navigation', { name: 'Studio sections' });
-    for (const name of ['Overview', 'Personas', 'Approval queue', 'Content', 'Inbox', 'Audit log', 'System']) {
+    for (const name of ['Overview', 'Personas', 'Approval queue', 'Content', 'Inbox']) {
       expect(within(nav).getByRole('button', { name: new RegExp(name) })).toBeInTheDocument();
+    }
+    // Settings groups start folded to keep the sidebar focused on daily work.
+    fireEvent.click(within(nav).getByRole('button', { name: 'Manage sections' }));
+    fireEvent.click(within(nav).getByRole('button', { name: 'System sections' }));
+    for (const name of ['Audit log', 'System']) {
+      expect(within(nav).getByRole('button', { name })).toBeInTheDocument();
     }
   });
 
@@ -129,7 +138,7 @@ describe('App dashboard smoke tests', () => {
     render(<App />);
     const overview = await screen.findByRole('button', { name: 'Overview' });
     expect(overview).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByRole('button', { name: /Color theme: day\. Change theme/ }))
+    expect(screen.getByRole('button', { name: /Color theme: Light\. Change theme/ }))
       .toHaveAttribute('aria-expanded', 'false');
   });
 
@@ -142,18 +151,55 @@ describe('App dashboard smoke tests', () => {
     await waitFor(() => expect(api.setAutomationMode).toHaveBeenCalledWith('manual'));
   });
 
-  it('requires an explicit confirmation before arming the draft scheduler', async () => {
+  it('requires an explicit confirmation before turning on automatic drafts', async () => {
     render(<App />);
     fireEvent.click(await screen.findByRole('button', { name: /Schedule/ }));
-    expect(await screen.findByText('Automatic draft generation')).toBeInTheDocument();
-    const arm = await screen.findByRole('button', { name: 'Arm scheduler' });
+    expect(await screen.findByText('Automatic drafts')).toBeInTheDocument();
+    const arm = await screen.findByRole('button', { name: 'Turn on automatic drafts' });
     expect(arm).toBeDisabled();
     expect(api.setSchedulerArm).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByLabelText('Confirm arming the scheduler'));
+    fireEvent.click(screen.getByLabelText('Confirm turning on automatic drafts'));
     await waitFor(() => expect(arm).not.toBeDisabled());
     fireEvent.click(arm);
     await waitFor(() => expect(api.setSchedulerArm).toHaveBeenCalledWith(true));
-    expect(await screen.findByRole('button', { name: 'Disarm scheduler' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Turn off automatic drafts' })).toBeInTheDocument();
+  });
+
+  it('shows one plain empty state when the approval queue is empty', async () => {
+    api.queue.mockResolvedValueOnce([]);
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: /Approval queue/ }));
+    expect(await screen.findByText("You're all caught up.")).toBeInTheDocument();
+    expect(screen.queryByText('No drafts awaiting review')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Batch approve' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  it('filters content by status and hides the posted-as column when unused', async () => {
+    api.content.mockResolvedValueOnce([
+      { id: 'a', kind: 'caption', status: 'approved', caption: 'approved caption' },
+      { id: 'b', kind: 'caption', status: 'rejected', caption: 'rejected caption' },
+    ]);
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: /Content/ }));
+    expect(await screen.findByText('approved caption')).toBeInTheDocument();
+    expect(screen.queryByText('posted as')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Filter by status'), { target: { value: 'rejected' } });
+    expect(await screen.findByText('rejected caption')).toBeInTheDocument();
+    expect(screen.queryByText('approved caption')).not.toBeInTheDocument();
+    expect(screen.getByText('Showing 1 of 1')).toBeInTheDocument();
+  });
+
+  it('shows a readable schedule time instead of a raw ISO timestamp', async () => {
+    api.schedulerState.mockResolvedValueOnce({
+      switch_armed: true, global_kill_switch: false, running: true,
+      armed_jobs: 1, registered_jobs: 1, will_fire: true, automation_mode: 'assisted',
+      jobs: [{ id: 'drafts:aria', next_run: '2026-11-30T09:00:00+00:00', armed: true }],
+    });
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: /Schedule/ }));
+    expect(await screen.findByText(/On · next check/)).toBeInTheDocument();
+    expect(screen.queryByText('2026-11-30T09:00:00+00:00')).not.toBeInTheDocument();
   });
 
   it('routes the Identity tab to a visible kit view', async () => {
@@ -167,6 +213,7 @@ describe('App dashboard smoke tests', () => {
       matrix: { status: 'ok', shots: 12, passed: 12, matrix_pass: true, embedder: 'insightface-buffalo_l', missing_files: [] },
     }]);
     render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Manage sections' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Identity' }));
     expect(await screen.findByText('Canonical refs')).toBeInTheDocument();
     expect(screen.getByText('Identity matrix')).toBeInTheDocument();
