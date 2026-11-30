@@ -134,14 +134,20 @@ INTIMATE_CHAINS: dict[str, str] = {
            "equalizer=f=430:width_type=o:width=1.1:g=-5.0,"
            "equalizer=f=280:width_type=o:width=1.4:g=-1.0,"
            "equalizer=f=1000:width_type=o:width=1.3:g=4.0,"
-           "equalizer=f=1500:width_type=o:width=0.9:g=2.0,"
-           "equalizer=f=2600:width_type=o:width=1.0:g=3.0,"
-           "highshelf=f=6500:g=-1.0:t=q," + _INTIMATE_BODY +
+           "equalizer=f=1500:width_type=o:width=0.9:g=1.5,"
+           "equalizer=f=2600:width_type=o:width=1.0:g=2.0,"
+           "highshelf=f=6500:g=-1.0:t=q,"
+           # No compressor on Hindi. _INTIMATE_BODY's 2:1 stage above -19 dB drops the crest
+           # factor to 13.5 dB; the approved take measures 19.9 dB, i.e. essentially
+           # uncompressed speech. Squashing is exactly what makes a close voice sound like a
+           # phone mic. The soft clip and the 19 ms reflection stay: they were in the approved
+           # path and the reflection is what makes her sound near the listener.
+           "asoftclip=type=tanh:threshold=0.88,aecho=0.88:0.85:19:0.05,"
            # The approved take measured rms -20.0 / peak 0.0 / crest 19.9 dB. Without a
-           # loudnorm stage the same EQ leaves the file at rms -23.5 / peak -7.2, i.e. 3.5 dB
-           # quiet with a squashed 15.7 dB crest — quieter-and-flatter is heard as "cheap mic"
-           # even when the spectrum is right. Same tail as the English chain.
-           ",loudnorm=I=-20:TP=-3:LRA=15,alimiter=limit=0.95:level=false"),
+           # loudnorm stage the EQ alone leaves the file 3.5 dB quiet with a squashed crest —
+           # quieter-and-flatter is heard as "cheap mic" even when the spectrum is right.
+           # Same tail as the English chain.
+           "loudnorm=I=-20:TP=-3:LRA=15,alimiter=limit=0.95:level=false"),
 }
 # "intimate" = the girlfriend voice; "broadcast" = the older host-bright match, kept so the
 # two can be A/B'd without a code edit.
