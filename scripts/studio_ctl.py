@@ -32,6 +32,13 @@ COMFY_ROOT = LOCAL / "Comfy-Desktop" / "ComfyUI-Installs" / "ComfyUI"
 COMFY_PY = COMFY_ROOT / "standalone-env" / "python.exe"
 GGUF = LOCAL / "hermes" / "models" / "Qwen3.5-9B-Q4_K_M.gguf"
 LLM_KEY = ROOT / "data" / ".studio_llm_key"
+TTS_PY = ROOT / "models" / "chatterbox" / ".venv" / "Scripts" / "python.exe"
+# Kokoro lives in its own venv (CPU torch + misaki + pyworld ≈ 1 GB) so it never drags
+# the app venv's dependency set around. scripts/bootstrap_kokoro.sh creates it.
+KOKORO_PY = ROOT / "models" / "kokoro" / ".venv" / "Scripts" / "python.exe"
+TTS_WEIGHTS = ROOT / "models" / "chatterbox" / "weights"
+TTS_REQUIRED = ("ve.pt", "t3_mtl23ls_v2.safetensors", "s3gen.pt",
+                "grapheme_mtl_merged_expanded_v1.json", "conds.pt", "Cangjie5_TC.json")
 
 _llama_candidates = sorted((LOCAL / "hermes" / "tools").glob("llamacpp-*/llama-server.exe"))
 LLAMA_EXE = _llama_candidates[0] if _llama_candidates else (LOCAL / "hermes" / "tools" / "llamacpp-cuda-12144-win32-x64" / "llama-server.exe")
@@ -47,13 +54,33 @@ SERVICES: dict[str, dict] = {
         "timeout": 180,
     },
     "comfy": {
-        "port": 8188,
-        "probe": "/system_stats",
-        "cwd": str(COMFY_ROOT),
-        "cmd": [str(COMFY_PY), "ComfyUI/main.py", "--listen", "127.0.0.1",
-                "--port", "8188", "--lowvram", "--disable-auto-launch"],
-        "timeout": 240,
-    },
+            "port": 8188,
+            "probe": "/system_stats",
+            "cwd": str(COMFY_ROOT),
+            "cmd": [str(COMFY_PY), "ComfyUI/main.py", "--listen", "127.0.0.1",
+                    "--port", "8188", "--lowvram", "--disable-auto-launch"],
+            "timeout": 240,
+        },
+        "tts": {
+            # Optional expressive voice: loopback only, model loaded lazily on first render.
+            # Skipped cleanly (not failed) until scripts/bootstrap_chatterbox.sh has run.
+            "port": 8001,
+            "probe": "/health",
+            "cwd": str(ROOT),
+            "cmd": [str(TTS_PY), str(ROOT / "scripts" / "chatterbox_server.py")],
+            "timeout": 30,
+            "optional": True,
+        },
+        "kokoro": {
+            # Default voice: warm young-adult female, EN + Hindi, CPU. Model weights are
+            # fetched to models/kokoro/hf on first render (~330 MB), not at boot.
+            "port": 8002,
+            "probe": "/health",
+            "cwd": str(ROOT),
+            "cmd": [str(KOKORO_PY), str(ROOT / "scripts" / "kokoro_server.py")],
+            "timeout": 30,
+            "optional": True,
+        },
     "backend": {
         "port": 8000,
         "probe": "/api/health",
@@ -70,7 +97,9 @@ SERVICES: dict[str, dict] = {
         "timeout": 90,
     },
 }
-ORDER = ["llm", "comfy", "backend", "frontend"]  # RUNBOOK 2: LLM -> image -> backend -> dashboard
+# RUNBOOK 2. kokoro and tts are both optional loopback voice services; the backend picks
+# whichever answers /health, preferring kokoro.
+ORDER = ["llm", "comfy", "backend", "kokoro", "tts", "frontend"]
 
 
 def listening(port: int) -> bool:
@@ -102,6 +131,17 @@ def missing_prereqs(name: str) -> list[str]:
         bad.append(f"missing GGUF: {GGUF}")
     if name == "llm" and not LLM_KEY.exists():
         bad.append(f"missing API key file: {LLM_KEY}")
+    if name == "kokoro":
+        if not KOKORO_PY.is_file():
+            bad.append(
+                f"missing Kokoro venv: {KOKORO_PY} (run scripts/bootstrap_kokoro.sh)"
+            )
+    if name == "tts":
+        if not TTS_PY.is_file():
+            bad.append(f"missing TTS venv: {TTS_PY} (run scripts/bootstrap_chatterbox.sh)")
+        missing = [n for n in TTS_REQUIRED if not (TTS_WEIGHTS / n).is_file()]
+        if missing:
+            bad.append(f"missing Chatterbox weights: {', '.join(missing)}")
     return bad
 
 
@@ -114,6 +154,9 @@ def start_one(name: str, quiet: bool = False) -> bool:
         return True
     bad = missing_prereqs(name)
     if bad:
+        if s.get("optional"):
+            print(f"[SKIP] {name}: optional — " + "; ".join(bad))
+            return True
         print(f"[FAIL] {name}: " + "; ".join(bad), file=sys.stderr)
         return False
     LOGDIR.mkdir(parents=True, exist_ok=True)
@@ -188,7 +231,9 @@ def main() -> int:
         return status()
     if a.action == "doctor":
         for name in ORDER:
-            print(f"{name}: " + ("OK" if not missing_prereqs(name) else "; ".join(missing_prereqs(name))))
+            bad = missing_prereqs(name)
+            label = "OK" if not bad else ("SKIP (optional): " if SERVICES[name].get("optional") else "") + "; ".join(bad)
+            print(f"{name}: {label}")
         return status()
     if a.action == "stop":
         return 0 if all(stop_one(n) for n in names) else 1

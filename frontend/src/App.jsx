@@ -3,9 +3,37 @@ import { api, assetUrl } from "./api.js";
 import Management from "./Management.jsx";
 import JobMonitor from "./JobMonitor.jsx";
 import ReviewDrawer from "./ReviewDrawer.jsx";
+import Publish from "./Publish.jsx";
 
-const TABS = ["Overview", "Personas", "Approval queue", "Content", "Inbox", "Audit log",
+const TABS = ["Overview", "Personas", "Approval queue", "Content", "Publish", "Inbox", "Audit log",
   "System", "Blender", "Voice", "Persona detail", "Accounts", "Activity", "Guidance", "Playbook", "Identity", "Schedule", "Library"];
+
+// Human-readable labels for backend metric keys. The API returns machine keys
+// (``content_total``); rendering them raw leaks internals and truncates long
+// ones on narrow cards, so every key gets a label, unit and one-line meaning.
+const METRIC_META = {
+  content_total: { label: "Content items", unit: "items", hint: "Everything generated in the library" },
+  content_published: { label: "Published", unit: "items", hint: "Approved items marked posted — Graph API or a recorded manual post" },
+  content_published_manual: { label: "Posted by hand", unit: "items", hint: "Manual posts recorded with their Instagram permalink" },
+  restore_proof_age_days: { label: "Restore proof age", unit: "days", hint: "How long since the last verified restore drill" },
+  content_rejected: { label: "Rejected", unit: "items", hint: "Blocked by the content gate" },
+  consistency_samples: { label: "Consistency samples", unit: "items", hint: "Items carrying a face-similarity score" },
+  consistency_mean: { label: "Consistency mean", digits: 3, hint: "Mean face similarity to the identity kit" },
+  consistency_min: { label: "Consistency min", digits: 3, hint: "Worst face similarity in the library" },
+  approval_throughput: { label: "Approvals decided", unit: "rows", hint: "Queue rows a human has decided" },
+  approval_pending: { label: "Awaiting review", unit: "rows", hint: "Queue rows still awaiting a decision" },
+  audit_rows: { label: "Audit rows", unit: "rows", hint: "Length of the append-only audit chain" },
+  gate_rejections: { label: "Gate rejections", unit: "events", hint: "Content-policy rejections in the audit chain" },
+  restore_proofs: { label: "Restore proofs", unit: "proofs", hint: "Verified restore drills on record" },
+  restore_proof_age_hours: { label: "Restore proof age", unit: "hours", hint: "Age of the newest verified restore drill" },
+  "safety_blocks.nsfw": { label: "Safety blocks (NSFW)", unit: "items", hint: "Images the safety filter refused" },
+  "safety_blocks.pass": { label: "Safety passes", unit: "items", hint: "Images that cleared the safety filter" },
+};
+
+const metricMeta = (key) => METRIC_META[key] || {
+  label: String(key || "").replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()),
+  hint: "",
+};
 
 function Score({ value, threshold }) {
   if (value == null) return <span className="muted small">—</span>;
@@ -37,8 +65,30 @@ function Toast({ message, onClose }) {
 }
 
 export default function App() {
-  const [tab, setTab] = useState("Overview");
+  const [tab, setTab] = useState(() => {
+    // Deep links: #/approval-queue, #/system … survive reload and the back button.
+    const raw = decodeURIComponent((window.location.hash || "").replace(/^#\/?/, "")).toLowerCase();
+    return TABS.find((t) => t.toLowerCase().replace(/\s+/g, "-") === raw) || "Overview";
+  });
   const [health, setHealth] = useState(null);
+  // Keep the URL in sync with the visible section (replaceState: no history spam).
+  useEffect(() => {
+    const slug = tab.toLowerCase().replace(/\s+/g, "-");
+    if (window.location.hash !== `#/${slug}`) {
+      window.history.replaceState(null, "", `#/${slug}`);
+    }
+  }, [tab]);
+
+  useEffect(() => {
+    const onHash = () => {
+      const raw = decodeURIComponent((window.location.hash || "").replace(/^#\/?/, "")).toLowerCase();
+      const found = TABS.find((t) => t.toLowerCase().replace(/\s+/g, "-") === raw);
+      if (found) setTab(found);
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
   const [personas, setPersonas] = useState([]);
   const [queue, setQueue] = useState([]);
   const [filteredQueue, setFilteredQueue] = useState([]);
@@ -90,9 +140,19 @@ export default function App() {
   const [voice, setVoice] = useState(null);
   const [voiceText, setVoiceText] = useState("");
   const [voicePersona, setVoicePersona] = useState("");
+  const [voiceEngine, setVoiceEngine] = useState("auto");
+  // Empty means "follow the persona default from the backend".
+  const [voiceLanguage, setVoiceLanguage] = useState("");
+  const [voiceMood, setVoiceMood] = useState("");
   const [voiceResult, setVoiceResult] = useState(null);
   const [voiceBusy, setVoiceBusy] = useState(false);
   const [voiceClips, setVoiceClips] = useState([]);
+  // Local reel assembly (ffmpeg): draft-only, never queued or published.
+  const [reelVideos, setReelVideos] = useState([]);
+  const [muxVideo, setMuxVideo] = useState("");
+  const [muxAudio, setMuxAudio] = useState("");
+  const [muxResult, setMuxResult] = useState(null);
+  const [muxBusy, setMuxBusy] = useState(false);
   const [pinRequired, setPinRequired] = useState(false);
   const [pinInput, setPinInput] = useState("");
   const [pinError, setPinError] = useState("");
@@ -229,11 +289,27 @@ export default function App() {
     }
   };
 
+  const personaTts = voice?.persona_defaults?.[voicePersona] || { language: "en", mood: "warm" };
+  const ttsLanguage = voiceLanguage || personaTts.language;
+  const ttsMood = voiceMood || personaTts.mood;
+  const ttsReady = voiceEngine === "kokoro"
+    ? Boolean(voice?.kokoro?.available)
+    : voiceEngine === "chatterbox"
+      ? Boolean(voice?.expressive?.available)
+      : voiceEngine === "piper"
+        ? Boolean(voice?.available)
+        : Boolean(voice?.kokoro?.available || voice?.expressive?.available || voice?.available);
+
   const loadVoice = useCallback(async () => {
     try {
-      const [s, c] = await Promise.all([api.voiceStatus(), api.voiceClips()]);
+      const [s, c, v] = await Promise.all([
+        api.voiceStatus(), api.voiceClips(), api.voiceVideos(),
+      ]);
       setVoice(s);
       setVoiceClips(c.clips || []);
+      setReelVideos(v.videos || []);
+      setMuxVideo((prev) => prev || v.videos?.[0]?.path || "");
+      setMuxAudio((prev) => prev || c.clips?.[0]?.path || "");
     } catch (e) {
       setToast(`voice status failed: ${e.message}`);
     }
@@ -242,14 +318,32 @@ export default function App() {
   const previewVoice = async () => {
     setVoiceBusy(true);
     try {
-      const r = await api.voicePreview(voiceText, voicePersona || undefined);
+      const r = await api.voicePreview(voiceText, voicePersona || undefined, {
+        engine: voiceEngine,
+        language: ttsLanguage,
+        mood: ttsMood,
+      });
       setVoiceResult(r);
-      setToast(`voiceover rendered locally (${r.duration_s?.toFixed?.(2) ?? "?"}s)`);
+      setMuxAudio(r.path);
+      setToast(`voiceover rendered locally with ${r.engine} (${r.language}/${r.mood}, ${r.duration_s?.toFixed?.(2) ?? "?"}s)`);
       loadVoice();
     } catch (e) {
       setToast(`voice render failed: ${e.response?.data?.detail || e.message}`);
     } finally {
       setVoiceBusy(false);
+    }
+  };
+
+  const assembleReel = async () => {
+    setMuxBusy(true);
+    try {
+      const r = await api.voiceMux(muxVideo, muxAudio);
+      setMuxResult(r);
+      setToast("reel assembled locally — nothing published");
+    } catch (e) {
+      setToast(`reel assembly failed: ${e.response?.data?.detail || e.message}`);
+    } finally {
+      setMuxBusy(false);
     }
   };
 
@@ -292,28 +386,27 @@ export default function App() {
     setSelectedIds([]);
   };
 
-  // Batch approve/reject with confirmation
+  // Batch approve/reject — the human gate is never bypassed.
+  // Every batch, however small, goes through the confirmation sheet that shows
+  // the exact items being decided. A 1-click approve of unread drafts is how an
+  // approval queue turns into a rubber stamp.
   const handleBatchDecide = async (decision) => {
-    // Check for large batch warning
-    const nonExpiredCount = selectedIds.filter(id => {
-      const item = queue.find(q => q.content_item_id === id);
-      return item && !item.expired;
-    }).length;
+    const items = selectedIds
+      .map((id) => queue.find((q) => q.content_item_id === id))
+      .filter((item) => item && !item.expired);
 
-    if (nonExpiredCount > 10) {
-      setConfirmPreview({
-        count: nonExpiredCount,
-        decision,
-        items: selectedIds.map(id => {
-          const item = queue.find(q => q.content_item_id === id);
-          return item;
-        }).filter(item => item && !item.expired)
-      });
-      setShowConfirmDialog(true);
+    if (items.length === 0) {
+      notify("nothing selected — pick at least one unexpired row");
       return;
     }
 
-    // Small batches proceed directly
+    setConfirmPreview({ count: items.length, decision, items });
+    setShowConfirmDialog(true);
+  };
+
+  const confirmBatchDecide = async () => {
+    const decision = confirmPreview?.decision;
+    if (!decision) return;
     await batch(selectedIds, decision);
     setBatchMode(false);
     setSelectedIds([]);
@@ -463,6 +556,15 @@ export default function App() {
     if (!restoreName && list.backups?.length) setRestoreName(list.backups[0].name);
   };
 
+  // The System panel renders "Loading system status…" until something calls
+  // loadSystem(); nothing did on tab entry, so it stayed blank until Refresh.
+  useEffect(() => {
+    if (tab === "System" && !systemHealth && !systemBusy) {
+      loadSystem().catch((e) => setToast(`system status failed: ${e.message}`));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, systemHealth, systemBusy]);
+
   const backupNow = async () => {
     setSystemBusy(true);
     try {
@@ -577,7 +679,9 @@ export default function App() {
             if (t === "Voice") loadVoice();
           }}>
             {t}
-            {t === "Approval queue" && queue.filter((q) => !q.expired).length > 0 && ` (${queue.filter((q) => !q.expired).length})`}
+            {t === "Approval queue" && queue.filter((q) => !q.expired).length > 0 && (
+              <span aria-hidden="true"> ({queue.filter((q) => !q.expired).length})</span>
+            )}
           </button>
         ))}
       </nav>
@@ -595,22 +699,18 @@ export default function App() {
           <>
             <div className="grid cols-4" style={{ marginBottom: 16 }}>
               {metrics.map((m) => {
+                const meta = metricMeta(m.metric);
                 const measured = m.value !== null && m.value !== undefined;
-                const empty = m.metric === "consistency_mean" || m.metric === "consistency_min";
+                const digits = meta.digits ?? 0;
+                const note = [meta.hint, m.note].filter(Boolean).join(" · ");
                 return (
                 <div className="card" key={m.metric}>
-                  <div className="sub">{m.metric}</div>
+                  <div className="sub" style={{ whiteSpace: "normal" }} title={m.metric}>{meta.label}</div>
                   <div style={{ fontSize: 22, fontWeight: 650, color: measured ? undefined : "#9ca3af" }}>
-                    {measured
-                      ? Number(m.value).toFixed(
-                          m.metric.includes("consistency") && !m.metric.endsWith("samples") ? 3 : 0,
-                        )
-                      : "—"}
+                    {measured ? Number(m.value).toFixed(digits) : "—"}
+                    {measured && meta.unit ? <span className="small muted" style={{ fontWeight: 400 }}> {meta.unit}</span> : null}
                   </div>
-                  {!measured && empty && (
-                    <div className="small muted">not measured — no scored items yet</div>
-                  )}
-                  {m.note && <div className="small muted">{m.note}</div>}
+                  {note && <div className="small muted">{note}</div>}
                 </div>
                 );
               })}
@@ -722,20 +822,76 @@ export default function App() {
             <div className="grid cols-2">
               <div className="card">
                 <h3>Reel voiceover</h3>
-                <p className="small muted">
-                  {voice?.available
-                    ? `Piper voice ${voice.voice}`
-                    : (voice?.error || "checking local TTS…")}
-                </p>
-                <label className="small">
-                  Persona (optional — labelled on the render)
-                  <select value={voicePersona} onChange={(e) => setVoicePersona(e.target.value)}>
-                    <option value="">No persona</option>
-                    {personas.map((p) => (
-                      <option key={p.slug} value={p.slug}>{p.display_name}</option>
-                    ))}
-                  </select>
-                </label>
+                {voice?.kokoro?.available ? (
+                  <p className="small">
+                    Voice ready — Kokoro 82M on{" "}
+                    <strong>{voice.kokoro.device || "cpu"}</strong>
+                    {voice.kokoro.loaded ? " (model loaded)" : " (loads on first render)"}.
+                    Warm female, {voice.kokoro_voices?.en || "af_heart"} (English) ·{" "}
+                    {voice.kokoro_voices?.hi || "hf_alpha"} (Hindi), −16 LUFS.
+                  </p>
+                ) : voice?.expressive?.available ? (
+                  <p className="small">
+                    Expressive voice ready — Chatterbox multilingual v3 on{" "}
+                    <strong>{voice.expressive.device || "local"}</strong>
+                    {voice.expressive.loaded ? " (model loaded)" : " (loads on first render)"}.
+                    Hindi, English and Hinglish.
+                  </p>
+                ) : (
+                  <p className="small muted">
+                    Kokoro unavailable{voice?.kokoro?.error ? `: ${voice.kokoro.error}` : ""}.
+                    {voice?.expressive?.available
+                      ? " Falling back to Chatterbox."
+                      : voice?.available
+                        ? ` Falling back to Piper ${voice.voice} (English only).`
+                        : " Piper is also unavailable."}
+                  </p>
+                )}
+                <div className="grid cols-2">
+                  <label className="small">
+                    Persona (sets the default language and mood)
+                    <select value={voicePersona} onChange={(e) => {
+                      setVoicePersona(e.target.value);
+                      setVoiceLanguage("");
+                      setVoiceMood("");
+                    }}>
+                      <option value="">No persona</option>
+                      {personas.map((p) => (
+                        <option key={p.slug} value={p.slug}>{p.display_name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="small">
+                    Engine
+                    <select value={voiceEngine} onChange={(e) => setVoiceEngine(e.target.value)}>
+                      <option value="auto">Auto — warm female when available</option>
+                      <option value="kokoro">Kokoro — warm female (CPU, EN + Hindi)</option>
+                      <option value="chatterbox">Chatterbox — expressive (GPU)</option>
+                      <option value="piper">Piper — fast CPU (English)</option>
+                    </select>
+                  </label>
+                  <label className="small">
+                    Language
+                    <select value={ttsLanguage} onChange={(e) => setVoiceLanguage(e.target.value)}>
+                      <option value="en">English</option>
+                      <option value="hi">Hindi (Devanagari)</option>
+                      <option value="hinglish">Hinglish (mixed)</option>
+                    </select>
+                  </label>
+                  <label className="small">
+                    Mood
+                    <select value={ttsMood} onChange={(e) => setVoiceMood(e.target.value)}>
+                      {(voice?.moods || ["warm", "playful", "excited", "calm", "serious", "neutral"]).map((m) => (
+                        <option key={m} value={m}>{m}</option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                {ttsLanguage !== "en" && voiceEngine === "piper" && (
+                  <p className="small" style={{ color: "#b45309" }}>
+                    Piper is English-only. Choose Auto or Chatterbox to speak Hindi/Hinglish.
+                  </p>
+                )}
                 <label className="small">
                   Script
                   <textarea rows={7} value={voiceText} maxLength={voice?.max_chars || 1200}
@@ -747,7 +903,7 @@ export default function App() {
                 </p>
                 <div className="row">
                   <button className="btn ok" onClick={previewVoice}
-                          disabled={voiceBusy || !voice?.available || !voiceText.trim()}>
+                          disabled={voiceBusy || !ttsReady || !voiceText.trim()}>
                     {voiceBusy ? "Rendering…" : "Render voiceover"}
                   </button>
                   <button className="btn secondary" onClick={loadVoice}>Refresh</button>
@@ -766,7 +922,8 @@ export default function App() {
                       <track kind="captions" />
                     </audio>
                     <p className="small">
-                      {voiceResult.voice} · {voiceResult.duration_s?.toFixed(2)}s ·{" "}
+                      {voiceResult.voice} · {voiceResult.engine} · {voiceResult.language} ·{" "}
+                      {voiceResult.mood} · {voiceResult.duration_s?.toFixed(2)}s ·{" "}
                       {(voiceResult.size_bytes / 1024).toFixed(0)} KB · {voiceResult.chars} chars
                     </p>
                     <p className="small muted" style={{ wordBreak: "break-all" }}>
@@ -795,6 +952,78 @@ export default function App() {
               </div>
             </div>
           </>
+        )}
+
+        {tab === "Voice" && (
+          <div className="card" style={{ marginTop: 12 }}>
+            <h3>Assemble reel (local ffmpeg)</h3>
+            <p className="small">
+              Copy a local video draft and add the selected voiceover as AAC audio. Draft only —
+              nothing is uploaded, approved, or published.
+            </p>
+            <div className="grid cols-2">
+              <div>
+                <label htmlFor="mux-video">Video draft</label>
+                <select
+                  id="mux-video"
+                  value={muxVideo}
+                  onChange={(e) => setMuxVideo(e.target.value)}
+                  disabled={muxBusy || reelVideos.length === 0}
+                >
+                  <option value="">
+                    {reelVideos.length ? "Select a video" : "No local video drafts found"}
+                  </option>
+                  {reelVideos.map((v) => (
+                    <option key={v.path} value={v.path}>{v.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="mux-audio">Voiceover WAV</label>
+                <select
+                  id="mux-audio"
+                  value={muxAudio}
+                  onChange={(e) => setMuxAudio(e.target.value)}
+                  disabled={muxBusy || voiceClips.length === 0}
+                >
+                  <option value="">
+                    {voiceClips.length ? "Select a voiceover" : "Render a voiceover first"}
+                  </option>
+                  {voiceClips.map((c) => (
+                    <option key={c.path} value={c.path}>{c.name}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div style={{ marginTop: 8 }}>
+              <button
+                type="button"
+                onClick={assembleReel}
+                disabled={muxBusy || !muxVideo || !muxAudio || voice?.mux?.available === false}
+              >
+                {muxBusy ? "Assembling…" : "Assemble reel MP4"}
+              </button>
+              {voice?.mux?.available === false && (
+                <span className="small"> ffmpeg is not on PATH on this machine.</span>
+              )}
+            </div>
+            {muxResult && (
+              <div style={{ marginTop: 10 }} data-testid="reel-assembly-result">
+                <video
+                  controls
+                  aria-label="Assembled reel preview"
+                  src={muxResult.url || assetUrl(muxResult.path)}
+                  style={{ maxWidth: 360, width: "100%" }}
+                />
+                <div className="small">
+                  {muxResult.probe?.duration_s != null &&
+                    `${muxResult.probe.duration_s.toFixed(2)}s · `}
+                  {muxResult.probe?.audio_codec || "codec unmeasured"}
+                  {" · "}{muxResult.size_bytes} B · {muxResult.message}
+                </div>
+              </div>
+            )}
+          </div>
         )}
 
         {tab === "Personas" && (
@@ -856,7 +1085,9 @@ export default function App() {
                     <td>
                       {q.payload_path && q.kind === "image" ? (
                         <Thumb path={q.payload_path} width={64} />
-                      ) : null}
+                      ) : (
+                        <span className="small muted">{q.kind === "caption" ? "caption — no media" : "—"}</span>
+                      )}
                     </td>
                     <td className="small">{q.persona_slug || "—"}</td>
                     <td><span className="tag blue">{q.kind}</span></td>
@@ -924,6 +1155,10 @@ export default function App() {
               </tbody>
             </table>
           </div>
+        )}
+
+        {tab === "Publish" && (
+          <Publish notify={setToast} onChanged={() => { refresh(); }} />
         )}
 
         {tab === "Inbox" && (
@@ -1239,19 +1474,24 @@ export default function App() {
                     <div key={name} style={{ padding: 12, background: "#f9fafb", borderRadius: 6 }}>
                       <div className="row" style={{ justifyContent: "space-between" }}>
                         <strong>{name}</strong>
-                        <span className={`tag ${String(svc.http) === "down" || String(svc.http) === "unsafe-config" ? "red" : "green"}`}>
-                          {svc.http}
+                        <span className={`tag ${svc.status === "ok" ? "green" : svc.status === "degraded" ? "amber" : "red"}`}>
+                          {svc.status || "unknown"}{svc.code ? ` ${svc.code}` : ""}
                         </span>
                       </div>
                       <div className="small mono muted" style={{ marginTop: 6 }}>{svc.endpoint}</div>
+                      {svc.status === "degraded" && (
+                        <div className="small muted">reachable, but {svc.path || "the probe route"} did not answer as expected</div>
+                      )}
                       {svc.db && <div className="small muted">DB: {svc.db}</div>}
                     </div>
                   ))}
                 </div>
 
                 <div className="row" style={{ gap: 16, marginTop: 14, flexWrap: "wrap" }}>
-                  <span className={`tag ${systemHealth.healthy ? "green" : "red"}`}>
-                    {systemHealth.healthy ? "overall healthy" : "unhealthy"}
+                  <span className={`tag ${systemHealth.all_ok ? "green" : systemHealth.healthy ? "amber" : "red"}`}>
+                    {systemHealth.all_ok ? "all services ok" : systemHealth.healthy
+                      ? `degraded: ${(systemHealth.degraded || []).join(", ") || "partial"}`
+                      : "unhealthy"}
                   </span>
                   <span className="small">DB: {systemHealth.db?.ok ? "ok" : "error"} ({systemHealth.db?.database})</span>
                   <span className="small">Disk free: {systemHealth.disk?.free_gb} / {systemHealth.disk?.total_gb} GB</span>
@@ -1419,21 +1659,36 @@ export default function App() {
 
       {showConfirmDialog && confirmPreview && (
         <div className="modal-backdrop" onClick={() => setShowConfirmDialog(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
+          <div className="modal" role="dialog" aria-modal="true"
+               aria-label={`Confirm batch ${confirmPreview.decision}`}
+               onClick={(e) => e.stopPropagation()}>
             <h3>Confirm batch {confirmPreview.decision}</h3>
             <p>
-              About to {confirmPreview.decision} {confirmPreview.count} draft(s) for:{" "}
+              About to <strong>{confirmPreview.decision}</strong> {confirmPreview.count} item(s) for:{" "}
               {[...new Set(confirmPreview.items.map((i) => i.persona_slug))].join(", ")}.
+              {" "}Approval is your signature — check every row below.
             </p>
+            <div className="grid" style={{ maxHeight: "45vh", overflow: "auto", marginTop: 8 }}>
+              {confirmPreview.items.map((i) => (
+                <div className="row" key={i.content_item_id} style={{ gap: 10, alignItems: "flex-start", padding: 8, border: "1px solid #e5e7eb", borderRadius: 8 }}>
+                  {i.kind === "image" && i.payload_path
+                    ? <Thumb path={i.payload_path} width={56} />
+                    : <span className="small muted" style={{ minWidth: 56 }}>{i.kind}</span>}
+                  <div style={{ minWidth: 0 }}>
+                    <div className="small"><strong>{i.persona_slug}</strong> · {i.kind} · {i.status}</div>
+                    <div className="small muted" style={{ whiteSpace: "normal" }}>
+                      {(i.caption || "(no caption)").slice(0, 120)}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
             <div className="row" style={{ justifyContent: "flex-end", marginTop: 12 }}>
               <button className="btn secondary" onClick={() => setShowConfirmDialog(false)}>Cancel</button>
-              <button className="btn ok" onClick={() => {
-                const decision = confirmPreview.decision;
-                setShowConfirmDialog(false);
-                setConfirmPreview(null);
-                batch(selectedIds, decision);
-                setSelectedIds([]);
-              }}>Confirm {confirmPreview.decision}</button>
+              <button className={`btn ${confirmPreview.decision === "reject" ? "secondary" : "ok"}`}
+                      onClick={confirmBatchDecide}>
+                Confirm {confirmPreview.decision} ({confirmPreview.count})
+              </button>
             </div>
           </div>
         </div>

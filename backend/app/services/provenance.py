@@ -68,7 +68,7 @@ def backfill_c2pa(session: Session, *, commit: bool = False) -> dict:
         payload = resolve_payload(item.payload_path)
         sidecar = sidecar_path_for(payload) if payload is not None else None
         if sidecar is not None and sidecar.exists():
-            item.c2pa_path = str(sidecar.relative_to(_project_root()))
+            item.c2pa_path = sidecar.relative_to(_project_root()).as_posix()
             session.add(item)
             repaired += 1
         else:

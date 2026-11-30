@@ -605,9 +605,10 @@ second-machine restore test are **not** started, so the Phase 3 exit criteria ar
 
 1. **No GPU is required.** Measured real-time factor on CPU is **0.0419** (~24× realtime, a 5.1 s
    clip in ~0.21 s), so the earlier assumption that local TTS needs GPU time was wrong.
-2. **Not wired into the reel pipeline yet.** Voiceover is a separate render step; muxing audio into
-   a video is not implemented and `ffmpeg` presence on `PATH` is unverified. `feature_video` is
-   still `false`.
+2. **Reel assembly is now implemented locally (see §18).** The earlier mux gap is closed: `ffmpeg`
+   is on `PATH` (verified `ffmpeg -version`) and `/api/voice/mux` copies the video and adds the
+   Piper WAV as AAC under `assets/reels/`. It remains a local draft step, not a publish step.
+   `feature_video` is still `false`.
 3. **No STT, no voice cloning, no per-persona voice.** Every persona speaks with the same
    `en_US-lessac-medium` voice.
 4. **`tts_enabled` is the switch, not a `feature_voice` flag** — Phase 3 step 1 in §7 said
@@ -616,3 +617,39 @@ second-machine restore test are **not** started, so the Phase 3 exit criteria ar
 5. **Emoji and control characters are stripped before synthesis**, by design — a script that is
    nothing but emoji is rejected rather than spoken as garbage.
 6. Async render jobs, per-clip deletion from the UI, and waveform previews are not built.
+
+---
+
+## 18. Reel assembly — local ffmpeg mux (2026-11-29, fourth pass)
+
+The second Phase 3 gap (after TTS) was "voiceover is a separate render step". That gap is now
+closed with a **draft-only** assembly step. It never touches the approval queue, the Graph API,
+or the scheduler; it writes one deterministic MP4 under `assets/reels/`.
+
+### 18.1 What shipped
+
+| Piece | Evidence |
+|---|---|
+| `backend/app/services/reel_mux.py` | Resolves inputs only inside `assets/` (absolute escapes and `..` → 422); runs `ffmpeg -c:v copy -c:a aac -af apad -shortest -movflags +faststart`; output name is a digest of source path/size/mtime; `ffprobe` reports duration, stream counts and audio codec; writes to a `.part.mp4` staging file then `os.replace`. |
+| `POST /api/voice/mux` | 200 with `{path, url, video, audio, size_bytes, probe, message}`; 409 with kill switch on; 503 when ffmpeg is absent; 422 for missing/outside/wrong-type inputs. |
+| `GET /api/voice/videos` | Lists local video drafts under `assets/` (mp4/mov/webm), newest first, excluding `assets/reels/` so mux output is never fed back as a source. |
+| `GET /api/voice/status` | Adds `mux.available` from `shutil.which("ffmpeg")`. |
+| Voice tab UI | Dropdowns for local video drafts and rendered WAVs, "Assemble reel MP4" button, inline `<video>` preview with measured duration/codec/size. Explicit copy: "nothing is uploaded, approved, or published". |
+| `backend/tests/test_voice_mux.py` | 5 new tests: real two-stream MP4 and served bytes, idempotence + zero approval rows, path/type rejection, kill-switch/ffmpeg fail-closed, draft listing + status. Uses generated 1 s h264 video and 0.5 s 22050 Hz PCM WAV; cleans shared temp assets on teardown. |
+| `frontend/test/App.test.jsx` | 1 new Vitest: selects a video + WAV, clicks Assemble, asserts `voiceMux` arguments, preview `src=/assets/reels/reel-test.mp4`, and the no-publish copy. |
+
+### 18.2 Honest limits
+
+1. **Not an Instagram publish.** No upload, approval, caption, Graph call or scheduler interaction.
+   `dry_run` and the approval gate are unchanged. This is a local reel draft for human review.
+2. **No video generation.** The source video must already exist under `assets/`. Neither
+   ComfyUI/WAN nor a text-to-video path was added (`feature_video` stays `false`).
+3. **ffprobe is optional.** If it is missing the mux still succeeds, but `probe` is `{}` and the UI
+   prints `codec unmeasured` rather than inventing values.
+4. **Reel files are generated artifacts.** They live under `assets/reels/` and are not a database
+   record; the dashboard lists them only from disk. Deleting them is safe.
+5. **Still open in Phase 3:** STT (`whisper.cpp`), signed installer on a clean Windows profile,
+   and the second-machine restore test. No change-control approval exists for a companion surface
+   (`docs/COMPANION_POLICY.md` still governs that boundary).
+6. Historical status snapshots in §15/§16 predate TTS and this mux; their "not built" lines are
+   accurate as of those dates, not today. This section is the current state.

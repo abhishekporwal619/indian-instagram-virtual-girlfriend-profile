@@ -50,16 +50,20 @@ from ..schemas import (
     GenerateRequest,
     GuardrailsRequest,
     KillSwitch,
+    ManualPublishRequest,
+    PairingRequest,
     MetricRow,
     PersonaCreate,
     PersonaOut,
     SchedulerArmRequest,
+    VoiceMuxRequest,
     VoicePreviewRequest,
 )
 from ..services import approval as approval_svc
 from ..services import guardrails as guardrails_svc
 from ..services import inbound as inbound_svc
 from ..services import publisher as publisher_svc
+from ..services import reel_mux as reel_mux_svc
 from ..services import voice as voice_svc
 from ..services.content_service import (
     ContentService,
@@ -75,6 +79,17 @@ router = APIRouter(prefix="/api", tags=["core"])
 ROOT = Path(__file__).resolve().parents[3]
 LOGS_DIR = ROOT / "logs"
 BACKUPS_DIR = ROOT / "backups"
+def _assets_root() -> Path:
+    """The directory stored asset paths are relative to.
+
+    Paths in the DB look like ``assets/personas/...``, so the parent of the configured
+    assets dir is the base they resolve against. Reading it from settings (instead of a
+    module constant) keeps the hand-off and pairing routes honest under a test or an
+    alternate install layout.
+    """
+    return get_settings().assets_dir.resolve().parent
+
+
 SAFE_BACKUP_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$")
 _REDACT_KV = re.compile(
     r"(?i)(api[_-]?key|token|secret|password|passwd|credential|authorization)"
@@ -299,15 +314,41 @@ def _loopback_origin(url: str) -> str | None:
     return f"{p.scheme}://{p.hostname}:{port}"
 
 
-def _probe(origin: str, path: str = "/") -> str:
+_AUTH_CODES = {401, 403}
+
+
+def _probe_detail(origin: str, path: str = "/") -> dict:
+    """Probe one loopback service and classify it.
+
+    ``ok``       — listener answered a route that exists (2xx/3xx, or a 401/403
+                   auth wall: the route is there, we just did not present a key).
+    ``degraded`` — listener is up but the route/protocol does not match (404/405/
+                   415/other 4xx). The service is reachable, its contract is not.
+    ``down``     — refused/timed out, or 5xx.
+    """
     opener = urllib.request.build_opener(_NoRedirect)
     try:
         with opener.open(origin + path, timeout=2) as r:
-            return str(r.status)
+            code: int | None = r.status
     except urllib.error.HTTPError as e:
-        return str(e.code)  # up: auth/route/redirect response is still a healthy listener
+        code = e.code
     except Exception:
-        return "down"
+        return {"status": "down", "code": None, "path": path}
+    if code is None:
+        return {"status": "down", "code": None, "path": path}
+    if code < 400 or code in _AUTH_CODES:
+        status = "ok"
+    elif code >= 500:
+        status = "down"
+    else:
+        status = "degraded"
+    return {"status": status, "code": code, "path": path}
+
+
+def _probe(origin: str, path: str = "/") -> str:
+    """Back-compat shim: HTTP code as a string, or ``down``."""
+    detail = _probe_detail(origin, path)
+    return str(detail["code"]) if detail["code"] is not None else "down"
 
 
 def _checkpoint_db() -> None:
@@ -403,10 +444,14 @@ def system_health(request: Request):
     llm_origin = _loopback_origin(s.llm_base_url)
     comfy_origin = _loopback_origin(s.comfy_base_url)
     backend_origin = "http://127.0.0.1:8000"
+    llm_probe = (_probe_detail(llm_origin, "/v1/models") if llm_origin
+                 else {"status": "down", "code": None, "path": "/v1/models", "error": "unsafe-config"})
+    comfy_probe = (_probe_detail(comfy_origin, "/system_stats") if comfy_origin
+                   else {"status": "down", "code": None, "path": "/system_stats", "error": "unsafe-config"})
     services = {
-        "llm": {"endpoint": _public_url(s.llm_base_url), "http": _probe(llm_origin) if llm_origin else "unsafe-config"},
-        "comfy": {"endpoint": _public_url(s.comfy_base_url), "http": _probe(comfy_origin) if comfy_origin else "unsafe-config"},
-        "backend": {"endpoint": backend_origin, "http": _probe(backend_origin, "/api/health")},
+        "llm": {"endpoint": _public_url(s.llm_base_url), **llm_probe},
+        "comfy": {"endpoint": _public_url(s.comfy_base_url), **comfy_probe},
+        "backend": {"endpoint": backend_origin, **_probe_detail(backend_origin, "/api/health")},
     }
     db_ok = True
     try:
@@ -416,11 +461,15 @@ def system_health(request: Request):
         db_ok = False
     usage = shutil.disk_usage(str(ROOT))
     services["backend"]["db"] = "ok" if db_ok else "error"
-    healthy = db_ok and all(
-        v["http"] not in {"down", "unsafe-config"} for v in services.values()
-    )
+    # ``healthy`` keeps its historical meaning (nothing is down) so existing
+    # callers keep working; ``all_ok`` is the strict verdict a diagnostics panel
+    # should show when a service is up but answering the wrong contract.
+    healthy = db_ok and all(v["status"] != "down" for v in services.values())
+    all_ok = healthy and all(v["status"] == "ok" for v in services.values())
     return {
         "healthy": healthy,
+        "all_ok": all_ok,
+        "degraded": [name for name, v in services.items() if v["status"] == "degraded"],
         "services": services,
         "db": {"ok": db_ok, "database": Path(s.db_path).name},
         "disk": {"total_gb": round(usage.total / 2**30, 1), "free_gb": round(usage.free / 2**30, 1)},
@@ -964,6 +1013,96 @@ def warn_batch_approval(body: BatchWarning):
     return {"warning": None, "proceed": True}
 
 
+# ------------------------------------------------------------------- manual hand-off
+
+@router.get("/publish/pairing-plan")
+def publish_pairing_plan():
+    """Read-only: which approved caption drafts have a render waiting for them.
+
+    A caption with no media cannot be posted, so the plan and the applied run use the
+    same function — the dry run is exactly what the button will do.
+    """
+    from ..services import pairing
+
+    with Session(_engine()) as session:
+        return pairing.plan(session, root=_assets_root())
+
+
+@router.post("/publish/pairing")
+def publish_pairing(body: PairingRequest | None = None):
+    """Attach approved captions to uncaptioned renders.
+
+    The image keeps its own status, so the composed item still needs a human approval
+    row before it can be published — pairing composes, it never publishes.
+    """
+    from ..services import pairing
+
+    ids = body.caption_ids if body else None
+    with Session(_engine()) as session:
+        applied = pairing.apply(session, root=_assets_root(), caption_ids=ids)
+        session.commit()
+        return {"applied": applied, "count": len(applied)}
+
+
+@router.get("/publish/ready")
+def publish_ready():
+    """Approved items a human can post now, plus which lanes are open.
+
+    The UI needs the lane status in one place: manual is live today, the Graph API lane
+    is dry-run until tokens + a public image URL exist, and browser automation of
+    instagram.com is deliberately not implemented.
+    """
+    from ..services import handoff
+
+    s = get_settings()
+    with Session(_engine()) as session:
+        items = handoff.ready(session, root=_assets_root())
+    return {
+        "items": items,
+        "lanes": {
+            "manual": {"state": "active",
+                       "detail": "You post in your own browser; the studio prepares the "
+                                 "packet and records the permalink."},
+            "graph_api": {"state": "dry_run" if s.dry_run else "live",
+                          "detail": ("Builds the official Graph API payload and sends nothing."
+                                     if s.dry_run else
+                                     "Official Graph API with per-account tokens.")},
+            "browser_automation": {"state": "not_implemented",
+                                   "detail": "Driving instagram.com for you violates "
+                                             "Instagram's terms and risks the accounts; "
+                                             "blocked by publishing policy."},
+        },
+        "dry_run": bool(s.dry_run),
+    }
+
+
+@router.get("/publish/packet/{content_id}")
+def publish_packet(content_id: str):
+    """Everything a human needs to post one approved item. Read-only."""
+    from ..services import handoff
+
+    with Session(_engine()) as session:
+        try:
+            return handoff.packet(session, content_id, root=_assets_root())
+        except handoff.HandoffError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+
+@router.post("/publish/manual")
+def publish_manual(body: ManualPublishRequest):
+    """Record a post the operator made by hand. The only non-Graph route to 'published'."""
+    from ..services import handoff
+
+    with Session(_engine()) as session:
+        try:
+            result = handoff.record_manual(session, body.content_item_id, url=body.url,
+                                           note=body.note, actor="user")
+            session.commit()
+        except handoff.HandoffError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return result
+
+
 # --------------------------------------------------------------------------- publish
 @router.post("/publish/{content_id}")
 def publish(content_id: str):
@@ -1101,6 +1240,8 @@ def metrics():
             MetricRow(metric="content_total", value=float(len(items))).model_dump(),
             MetricRow(metric="content_published", value=float(
                 sum(1 for i in items if i.status == "published"))).model_dump(),
+            MetricRow(metric="content_published_manual", value=float(
+                sum(1 for i in items if (i.published_as or "").startswith("manual:")))).model_dump(),
             MetricRow(metric="content_rejected", value=float(
                 sum(1 for i in items if i.status == "rejected"))).model_dump(),
             MetricRow(metric="consistency_samples", value=float(len(scores))).model_dump(),
@@ -1357,6 +1498,7 @@ def voice_status():
     st = voice_svc.status()
     st["max_chars"] = get_settings().tts_max_chars
     st["timeout_s"] = get_settings().tts_timeout_s
+    st["mux"] = {"available": reel_mux_svc.ffmpeg_path() is not None}
     return st
 
 
@@ -1407,29 +1549,76 @@ def voice_preview(payload: VoicePreviewRequest):
 
     try:
         spoken = voice_svc.sanitize_text(text)
+        language, mood = voice_svc.resolve_voice_defaults(
+            payload.persona_slug, payload.language, payload.mood
+        )
     except voice_svc.VoiceError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+    engine = (payload.engine or get_settings().tts_engine or "auto").strip().lower()
     voice = payload.voice or get_settings().tts_voice
-    digest = hashlib.sha1(f"{voice}:{spoken}".encode()).hexdigest()[:10]
+    digest = hashlib.sha1(
+        f"{engine}:{language}:{mood}:{voice}:{spoken}".encode()
+    ).hexdigest()[:10]
     out = Path(get_settings().assets_dir) / "audio" / f"voiceover-{digest}.wav"
 
     try:
-        result = voice_svc.synthesize(spoken, out, voice=voice)
+        result = voice_svc.synthesize(
+            spoken, out, voice=voice, engine=engine, language=language, mood=mood
+        )
     except voice_svc.VoiceError as exc:
         # 503: the engine is missing/disabled, which is an environment problem, not a
         # bad request — the UI shows this text verbatim next to the bootstrap command.
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
-    log.info("voice preview %s chars=%s dur=%ss", result.voice, result.chars,
-             result.duration_s)
+    log.info("voice preview %s engine=%s lang=%s mood=%s chars=%s dur=%ss",
+             result.voice, result.engine, result.language, result.mood,
+             result.chars, result.duration_s)
     return {
         "path": result.path,
         "url": "/" + result.path.lstrip("/"),   # /assets/audio/voiceover-....wav
         "voice": result.voice,
+        "engine": result.engine,
+        "language": result.language,
+        "mood": result.mood,
         "chars": result.chars,
         "duration_s": result.duration_s,
         "size_bytes": result.size_bytes,
         "persona_slug": payload.persona_slug,
         "message": "Rendered locally on this machine. Nothing was uploaded and nothing published.",
+    }
+
+
+@router.get("/voice/videos")
+def voice_videos(limit: int = 50):
+    """Local video drafts under assets/, newest first. Nothing is uploaded."""
+    videos = reel_mux_svc.list_reel_videos(limit)
+    return {"videos": videos, "count": len(videos)}
+
+
+@router.post("/voice/mux")
+def voice_mux(payload: VoiceMuxRequest):
+    """Assemble a local reel draft: copy the video stream, mux the Piper WAV as AAC.
+
+    Draft-safe by construction: writes only ``assets/reels/`` on this machine.
+    Nothing is queued, approved, uploaded or published. Kill switch → 409,
+    missing ffmpeg → 503, bad inputs → 422.
+    """
+    if read_kill_switch():
+        raise HTTPException(status_code=409, detail="kill switch is active")
+    try:
+        result = reel_mux_svc.mux(payload.video, payload.audio)
+    except reel_mux_svc.MuxUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except reel_mux_svc.MuxError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    log.info("reel mux %s <- %s (%s bytes)", result.path, result.audio, result.size_bytes)
+    return {
+        "path": result.path,
+        "url": "/" + result.path,          # /assets/reels/reel-….mp4
+        "video": result.video,
+        "audio": result.audio,
+        "size_bytes": result.size_bytes,
+        "probe": result.probe,
+        "message": "Assembled locally on this machine. Nothing was uploaded, approved or published.",
     }

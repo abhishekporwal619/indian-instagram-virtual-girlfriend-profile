@@ -1,0 +1,311 @@
+import React, { useCallback, useEffect, useState } from "react";
+import { api, assetUrl } from "./api.js";
+
+// The publish workbench. Publishing policy allows two lanes: the official Graph API
+// (dry-run until tokens exist) and this one — a human posts in their own browser and
+// the studio prepares the packet and records the permalink afterwards. Nothing here
+// touches instagram.com on the operator's behalf.
+
+function Lane({ label, state, detail }) {
+  const tone = state === "active" || state === "live" ? "green" : state === "dry_run" ? "amber" : "red";
+  return (
+    <div className="row" style={{ alignItems: "flex-start", gap: 8 }}>
+      <span className={`tag ${tone}`}>{label}</span>
+      <span className="small muted" style={{ flex: 1 }}>{detail}</span>
+    </div>
+  );
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // Clipboard API needs a secure context; fall back for plain http origins.
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(area);
+    return ok;
+  }
+}
+
+export default function Publish({ notify = () => {}, onChanged = () => {} }) {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState("");
+  const [packet, setPacket] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [url, setUrl] = useState("");
+  const [note, setNote] = useState("");
+  const [plan, setPlan] = useState(null);
+  const [confirmPairing, setConfirmPairing] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const [r, p] = await Promise.all([api.publishReady(), api.publishPairingPlan()]);
+      setData(r);
+      setPlan(p);
+      setError("");
+    } catch (e) {
+      setError(e.response?.data?.detail || e.message);
+    }
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  const openPacket = async (id) => {
+    setBusy(true);
+    try {
+      const p = await api.publishPacket(id);
+      setPacket(p);
+      setUrl("");
+      setNote("");
+    } catch (e) {
+      notify(e.response?.data?.detail || e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const record = async () => {
+    if (!packet) return;
+    setBusy(true);
+    try {
+      const r = await api.publishManual({ content_item_id: packet.id, url, note });
+      notify(r.already_recorded
+        ? "That permalink was already recorded for this item"
+        : `Recorded as ${r.published_as}`);
+      setPacket(null);
+      await load();
+      onChanged();
+    } catch (e) {
+      notify(e.response?.data?.detail || e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const applyPairing = async () => {
+    setBusy(true);
+    try {
+      const r = await api.publishPairing({});
+      notify(r.count === 0
+        ? "Nothing to pair"
+        : `Paired ${r.count} caption${r.count === 1 ? "" : "s"} with a render — approve the images in the queue to finish`);
+      setConfirmPairing(false);
+      await load();
+      onChanged();
+    } catch (e) {
+      notify(e.response?.data?.detail || e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const items = data?.items || [];
+  const readyCount = items.filter((i) => i.ready).length;
+  const lanes = data?.lanes || {};
+
+  return (
+    <>
+      <div className="card">
+        <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
+          <h3 style={{ margin: 0 }}>Publish</h3>
+          <button className="btn sm secondary" onClick={load} disabled={busy}>Refresh</button>
+        </div>
+        <p className="small muted">
+          You post; the studio prepares and records. This page never logs into Instagram,
+          never drives a browser, and never claims a post it did not see a permalink for.
+        </p>
+        <div style={{ display: "grid", gap: 6, marginTop: 8 }}>
+          <Lane label="manual" state={lanes.manual?.state} detail={lanes.manual?.detail} />
+          <Lane label="graph api" state={lanes.graph_api?.state} detail={lanes.graph_api?.detail} />
+          <Lane label="browser automation" state={lanes.browser_automation?.state}
+                detail={lanes.browser_automation?.detail} />
+        </div>
+      </div>
+
+      {plan && plan.pairs.length > 0 && (
+        <div className="card" data-testid="pairing-card">
+          <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
+            <h3 style={{ margin: 0 }}>
+              Caption drafts with no image ({plan.pairs.length}
+              {plan.unmatched.length > 0 ? ` of ${plan.pairs.length + plan.unmatched.length}` : ""})
+            </h3>
+            {!confirmPairing && (
+              <button className="btn sm" disabled={busy} onClick={() => setConfirmPairing(true)}>
+                Pair with images
+              </button>
+            )}
+          </div>
+          <p className="small muted">
+            Instagram cannot post a caption on its own. Pairing attaches each approved
+            caption to an uncaptioned render of the same persona — the image stays a
+            draft, so you approve the finished post in the queue.
+          </p>
+
+          {!confirmPairing && (
+            <p className="small muted">
+              {plan.available_images} more uncaptioned render
+              {plan.available_images === 1 ? "" : "s"} available.
+              {plan.unmatched.length > 0 && ` ${plan.unmatched.length} caption
+              ${plan.unmatched.length === 1 ? "has" : "have"} no render left for its persona.`}
+            </p>
+          )}
+
+          {confirmPairing && (
+            <>
+              <table>
+                <thead><tr><th>persona</th><th>caption that will be attached</th></tr></thead>
+                <tbody>
+                  {plan.pairs.map((p) => (
+                    <tr key={p.caption_id}>
+                      <td className="mono small">{p.persona}</td>
+                      <td className="small">{p.caption_preview}…</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <div className="row" style={{ marginTop: 10, gap: 8 }}>
+                <button className="btn sm" disabled={busy} onClick={applyPairing}>
+                  Apply pairing ({plan.pairs.length})
+                </button>
+                <button className="btn sm secondary" disabled={busy}
+                        onClick={() => setConfirmPairing(false)}>Cancel</button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      <div className="card">
+        <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
+          <h3 style={{ margin: 0 }}>Ready to post ({readyCount} of {items.length})</h3>
+          <span className="small muted">approved items, newest decision first</span>
+        </div>
+        {error && <p className="small" style={{ color: "var(--bad)" }}>{error}</p>}
+        {!error && items.length === 0 && (
+          <p className="small muted">Nothing approved yet. Approve an item in the approval queue first.</p>
+        )}
+        {items.length > 0 && (
+          <table>
+            <thead>
+              <tr><th>preview</th><th>persona</th><th>kind</th><th>caption</th><th>approved</th><th /></tr>
+            </thead>
+            <tbody>
+              {items.map((i) => (
+                <tr key={i.id}>
+                  <td>
+                    {i.thumb
+                      ? <img className="thumb" style={{ width: 56 }} src={assetUrl(i.thumb)} alt="" />
+                      : <span className="tag red">no media</span>}
+                  </td>
+                  <td className="mono small">{i.persona}</td>
+                  <td><span className="tag">{i.kind}</span></td>
+                  <td className="small">
+                    {i.caption_preview || <span className="muted">no caption</span>}
+                    {!i.ready && <div className="small muted">blocked: {i.reasons.join("; ")}</div>}
+                  </td>
+                  <td className="small muted">{i.approved_at ? i.approved_at.slice(0, 16).replace("T", " ") : "—"}</td>
+                  <td>
+                    <button className="btn sm secondary" disabled={!i.ready || busy}
+                            title={i.ready ? "Build the hand-off packet" : i.reasons.join("; ")}
+                            onClick={() => openPacket(i.id)}>
+                      Prepare
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      {packet && (
+        <div className="card" data-testid="publish-packet">
+          <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
+            <h3 style={{ margin: 0 }}>Hand-off packet · {packet.persona.handle || packet.persona.slug}</h3>
+            <button className="btn sm secondary" onClick={() => setPacket(null)}>Close</button>
+          </div>
+          {packet.blocked.length > 0 && (
+            <p className="small" style={{ color: "var(--bad)" }}>
+              Blocked: {packet.blocked.join("; ")} — do not post this item.
+            </p>
+          )}
+
+          <div className="grid cols-2" style={{ marginTop: 10 }}>
+            <div>
+              <img className="thumb" style={{ width: "100%", maxWidth: 320 }} src={assetUrl(packet.media.url)} alt="" />
+              <div className="row" style={{ marginTop: 8, flexWrap: "wrap" }}>
+                <a className="btn sm secondary" href={assetUrl(packet.media.url)}
+                   download={packet.media.filename}>Download media</a>
+                <span className="small muted">{packet.media.filename} · {(packet.media.bytes / 1024).toFixed(0)} kB</span>
+              </div>
+              <p className="small muted mono" style={{ wordBreak: "break-all" }}>
+                sha256 {packet.media.sha256.slice(0, 24)}…
+              </p>
+              {packet.extras.map((x) => (
+                <p className="small" key={x.url}>
+                  <span className="tag">{x.kind}</span>{" "}
+                  <a href={assetUrl(x.url)} download={x.filename}>{x.filename}</a>
+                </p>
+              ))}
+            </div>
+            <div>
+              <h4 style={{ margin: "0 0 6px" }}>Caption {packet.has_disclosure
+                ? <span className="tag green">AI disclosure included</span>
+                : <span className="tag red">disclosure missing</span>}</h4>
+              <pre className="small" style={{
+                whiteSpace: "pre-wrap", background: "var(--panel-2)",
+                padding: 10, borderRadius: 8, maxHeight: 220, overflow: "auto", margin: 0,
+              }}>{packet.caption}</pre>
+              <div className="row" style={{ marginTop: 8, gap: 8 }}>
+                <button className="btn sm" onClick={async () => {
+                  const ok = await copyText(packet.caption);
+                  notify(ok ? "Caption copied" : "Copy failed — select the text manually");
+                }}>Copy caption</button>
+                <a className="btn sm secondary" href={packet.post_url} target="_blank" rel="noreferrer">
+                  Open Instagram
+                </a>
+              </div>
+            </div>
+          </div>
+
+          <h4 style={{ marginBottom: 4 }}>Steps</h4>
+          <ol className="small" style={{ margin: 0, paddingLeft: 20 }}>
+            {packet.steps.map((s) => <li key={s}>{s}</li>)}
+          </ol>
+
+          <h4 style={{ marginBottom: 4 }}>Record the post</h4>
+          <p className="small muted" style={{ marginTop: 0 }}>
+            Paste the permalink Instagram gave you. It is validated as an instagram.com
+            post before it is accepted, so a typo cannot mark this item published.
+          </p>
+          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+            <input
+              aria-label="post permalink"
+              placeholder="https://www.instagram.com/p/…"
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              style={{ minWidth: 320, flex: 1 }}
+            />
+            <input
+              aria-label="note"
+              placeholder="note (optional)"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              style={{ minWidth: 160 }}
+            />
+            <button className="btn sm" onClick={record} disabled={busy || !url.trim() || packet.blocked.length > 0}>
+              Mark as posted
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

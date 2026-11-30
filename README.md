@@ -84,8 +84,8 @@ Manual service commands and prerequisites are in `docs/RUNBOOK.md`.
 ## Tests and build gates
 
 ```bash
-./.venv/Scripts/python.exe -m pytest backend/tests -q   # 184 passed
-cd frontend && npm test                                 # 6 Vitest smoke tests
+./.venv/Scripts/python.exe -m pytest backend/tests -q   # 256 passed
+cd frontend && npm test                                 # 11 Vitest tests (2 files)
 cd frontend && npm run build                            # prebuild runs npm test, then Vite build
 ```
 

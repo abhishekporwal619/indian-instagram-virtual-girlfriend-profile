@@ -53,6 +53,15 @@ export const api = {
   decide: (payload) => http.post("/approve", payload).then((r) => r.data),
   batch: (payload) => http.post("/batch-approve", payload).then((r) => r.data),
   publish: (id) => http.post(`/publish/${id}`).then((r) => r.data),
+  // Manual hand-off: what is postable now, the packet for one item, and the permalink
+  // a human pasted back after posting it themselves.
+  publishReady: () => http.get("/publish/ready").then((r) => r.data),
+  publishPacket: (id) => http.get(`/publish/packet/${id}`).then((r) => r.data),
+  publishManual: (body) => http.post("/publish/manual", body).then((r) => r.data),
+  // Approved captions need media before they can be posted; pairing attaches each one
+  // to an uncaptioned render (the composed image still needs its own approval).
+  publishPairingPlan: () => http.get("/publish/pairing-plan").then((r) => r.data),
+  publishPairing: (body = {}) => http.post("/publish/pairing", body).then((r) => r.data),
   killSwitch: (payload) => http.post("/kill-switch", payload).then((r) => r.data),
   audit: (params = {}) => http.get("/audit", {
     params: typeof params === "number" ? { limit: params } : params,
@@ -93,8 +102,19 @@ export const api = {
   // uploaded, nothing enters the approval queue, and no publish path exists.
   voiceStatus: () => http.get("/voice/status").then((r) => r.data),
   voiceClips: () => http.get("/voice/clips").then((r) => r.data),
-  voicePreview: (text, persona_slug) =>
-    http.post("/voice/preview", { text, persona_slug }).then((r) => r.data),
+  voicePreview: (text, persona_slug, opts = {}) =>
+    http.post("/voice/preview", { text, persona_slug, ...opts }).then((r) => r.data),
+  // Phase 3 reel assembly: local ffmpeg mux of a rendered WAV onto a local video.
+  voiceVideos: () => http.get("/voice/videos").then((r) => r.data),
+  voiceMux: (video, audio) =>
+    http.post("/voice/mux", { video, audio }).then((r) => r.data),
 };
 
-export const assetUrl = (p) => (p ? `/assets/${p.replace(/^\/?assets\//, "")}` : "");
+export const assetUrl = (p) => {
+  if (!p) return "";
+  // payload_path is written by several services; some persisted values use
+  // Windows separators ("assets\\personas\\x.png"). Normalise them, strip a
+  // leading assets/ and encode, so the URL always resolves under /assets.
+  const rel = String(p).replace(/\\/g, "/").replace(/^\/?assets\//, "");
+  return `/assets/${rel.split("/").map(encodeURIComponent).join("/")}`;
+};

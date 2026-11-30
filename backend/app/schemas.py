@@ -147,10 +147,19 @@ class SchedulerArmRequest(BaseModel):
 
 
 class VoicePreviewRequest(BaseModel):
-    """Render a voiceover locally (Piper). Nothing is uploaded; nothing publishes."""
+    """Render a voiceover locally (Piper or expressive Chatterbox). No upload/publish."""
     text: str
     persona_slug: str | None = None
     voice: str | None = None
+    engine: str | None = None       # auto | kokoro | chatterbox | piper
+    language: str | None = None     # en | hi | hinglish
+    mood: str | None = None         # neutral | warm | playful | excited | calm | serious
+
+
+class VoiceMuxRequest(BaseModel):
+    """Locally mux a rendered voiceover WAV onto an existing video draft."""
+    video: str = Field(..., min_length=1, max_length=1000)
+    audio: str = Field(..., min_length=1, max_length=1000)
 
 
 class GenerateRequest(BaseModel):
@@ -170,6 +179,18 @@ class ApprovalDecision(BaseModel):
 class ExportBundleRequest(BaseModel):
     """Ids of already-approved content items to include in a manual export bundle."""
     ids: list[str]
+
+
+class PairingRequest(BaseModel):
+    """Which approved caption drafts to attach to renders. Omit to pair everything."""
+    caption_ids: list[str] | None = None
+
+
+class ManualPublishRequest(BaseModel):
+    """The permalink of a post the operator made by hand, recorded back into the studio."""
+    content_item_id: str
+    url: str
+    note: str = ""
 
 
 class EditCaptionRequest(BaseModel):

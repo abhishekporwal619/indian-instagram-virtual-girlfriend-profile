@@ -8,7 +8,7 @@
   --muted: #5c5c66;
   --accent: #2f6fed;
   --accent-soft: #e8f0fe;
-  --ok: #1a7f4b;
+  --ok: #15703f;
   --ok-soft: #e6f5ec;
   --warn: #a8620a;
   --warn-soft: #fdf1e0;
@@ -207,7 +207,9 @@ th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: upp
 .tag { display: inline-block; padding: 2px 7px; border-radius: 6px; font-size: 11.5px; background: var(--panel-2); border: 1px solid var(--border); }
 .tag.green { background: var(--ok-soft); color: var(--ok); }
 .tag.red { background: var(--bad-soft); color: var(--bad); }
-.tag.blue { background: var(--accent-soft); color: var(--accent); }
+/* --accent itself is 3.97:1 on --accent-soft at 11.5px; badges need a darker ink. */
+.tag.blue { background: var(--accent-soft); color: #2159c9; }
+.tag.amber { background: #fdf3e2; color: #8a5a00; border-color: #f0dcb8; }
 
 .modal-backdrop {
   position: fixed; inset: 0; background: rgba(0,0,0,0.35); display: flex;

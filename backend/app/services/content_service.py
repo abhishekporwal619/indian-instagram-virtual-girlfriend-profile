@@ -523,9 +523,9 @@ class ContentService:
         # Audit-chain finding #3: record the C2PA-style sidecar manifest on the item.
         sidecar = sidecar_path_for(out)
         item.status = "rejected" if (last_score is not None and not passed) else "draft"
-        item.payload_path = str(out.relative_to(s.assets_dir.parent))
-        item.disclosure_label_path = str(out.relative_to(s.assets_dir.parent))
-        item.c2pa_path = str(sidecar.relative_to(s.assets_dir.parent))
+        item.payload_path = out.relative_to(s.assets_dir.parent).as_posix()
+        item.disclosure_label_path = out.relative_to(s.assets_dir.parent).as_posix()
+        item.c2pa_path = sidecar.relative_to(s.assets_dir.parent).as_posix()
         item.seed = seed
         item.full_prompt = pos
         item.model_hash = model_hash

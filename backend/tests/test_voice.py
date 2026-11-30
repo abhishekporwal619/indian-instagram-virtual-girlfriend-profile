@@ -26,7 +26,19 @@ PIPER_VOICES = PROJECT_ROOT / "models" / "piper" / "voices"
 @pytest.fixture()
 def client(monkeypatch, db_init):
     from app import main as app_main
+    from app.services import voice as voice_svc
 
+    # The suite must be hermetic: never depend on the developer's optional GPU service.
+    monkeypatch.setattr(voice_svc, "chatterbox_health", lambda *a, **k: {
+        "available": False, "url": "", "loaded": False,
+        "error": "expressive voice service is not running",
+    })
+    # Kokoro is tried first, so the hermetic default must be "not configured" rather
+    # than a live 0.6 s probe of whatever the developer has running.
+    monkeypatch.setattr(voice_svc, "kokoro_health", lambda *a, **k: {
+        "available": False, "url": "", "loaded": False,
+        "error": "kokoro voice service is not running",
+    })
     monkeypatch.setattr(app_main.scheduler, "start", lambda: None)
     monkeypatch.setattr(app_main.scheduler, "shutdown", lambda: None)
     monkeypatch.setattr(app_main.worker, "start", lambda: None)
@@ -92,6 +104,162 @@ def test_preview_rejects_text_that_is_only_emoji(client):
 def test_clips_is_empty_but_well_formed_before_any_render(client):
     body = client.get("/api/voice/clips").json()
     assert body == {"clips": [], "count": 0}
+
+
+def test_persona_defaults_are_part_of_status(client):
+    body = client.get("/api/voice/status").json()
+    assert body["persona_defaults"]["meera-sharma"] == {"language": "hinglish", "mood": "playful"}
+    assert "calm" in body["moods"]
+    assert body["languages"] == ["en", "hi", "hinglish"]
+    assert body["expressive"]["available"] is False
+    assert body["kokoro"]["available"] is False
+    pins = body["kokoro_voices"]
+    assert set(pins) == {"en", "hi"}
+    assert pins["en"].startswith(("af_", "am_")) and pins["hi"].startswith(("hf_", "hm_"))
+    from app.services import voice as voice_svc
+
+    assert pins["en"] == voice_svc.KOKORO_VOICES["en"]
+
+
+def test_preview_rejects_unknown_mood_and_language(client):
+    r = client.post("/api/voice/preview", json={"text": "hello", "mood": "sarcastic"})
+    assert r.status_code == 422
+    assert "unknown mood" in r.json()["detail"]
+    r = client.post("/api/voice/preview", json={"text": "hello", "language": "ta"})
+    assert r.status_code == 422
+    assert "unknown language" in r.json()["detail"]
+
+
+def test_hindi_never_falls_back_to_english_piper(client):
+    r = client.post("/api/voice/preview", json={"text": "नमस्ते, कैसी हो?", "language": "hi"})
+    assert r.status_code == 503
+    assert "expressive engine" in r.json()["detail"]
+    assert "start it with" in r.json()["detail"]
+
+
+def test_auto_prefers_chatterbox_when_it_is_healthy(client, monkeypatch, tmp_path):
+    from app.config import get_settings
+    from app.services import voice as voice_svc
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "assets_dir", tmp_path)
+    monkeypatch.setattr(voice_svc, "chatterbox_health", lambda *a, **k: {
+        "available": True, "url": "http://127.0.0.1:8001", "loaded": True,
+        "device": "cuda", "model": "Chatterbox-Multilingual-v3", "error": None,
+    })
+    seen = {}
+
+    def fake(text, out, *, language, mood, seed):
+        import io
+        import wave as _wave
+
+        seen.update(text=text, language=language, mood=mood, seed=seed)
+        buf = io.BytesIO()
+        with _wave.open(buf, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(24000)
+            w.writeframes(b"\0\0" * 2400)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(buf.getvalue())
+        return voice_svc.VoiceResult(
+            path=f"assets/audio/{out.name}", abs_path=out,
+            voice="chatterbox-hi-v3", chars=len(text), duration_s=0.1,
+            size_bytes=out.stat().st_size, engine="chatterbox",
+            language=language, mood=mood,
+        )
+
+    monkeypatch.setattr(voice_svc, "_synthesize_chatterbox", fake)
+    r = client.post("/api/voice/preview", json={
+        "text": "Aaj mausam accha hai na?", "language": "hinglish", "mood": "playful",
+    })
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["engine"] == "chatterbox"
+    assert body["language"] == "hinglish"
+    assert body["mood"] == "playful"
+    assert seen["language"] == "hinglish" and seen["mood"] == "playful"
+    assert isinstance(seen["seed"], int)
+
+
+def test_auto_prefers_chatterbox_then_kokoro(client, monkeypatch, tmp_path):
+    """Chatterbox is the default voice; Kokoro answers only when it is down.
+
+    Chatterbox carries Ananya's cloned reference plus emotion controls, so it must win the
+    auto race even though Kokoro also speaks Hindi.
+    """
+    from app.config import get_settings
+    from app.services import voice as voice_svc
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "assets_dir", tmp_path)
+    monkeypatch.setattr(voice_svc, "kokoro_health", lambda *a, **k: {
+        "available": True, "url": "http://127.0.0.1:8002", "loaded": True,
+        "device": "cpu", "model": "hexgrad/Kokoro-82M",
+        "voices": {"en": "af_heart", "hi": "hf_alpha"}, "error": None,
+    })
+    seen = {}
+
+    def fake(text, out, *, language, mood, voice=None):
+        seen.update(text=text, language=language, mood=mood, voice=voice)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(b"RIFF" + b"\0" * 100)
+        return voice_svc.VoiceResult(
+            path=f"assets/audio/{out.name}", abs_path=out,
+            voice="kokoro-hf_alpha", chars=len(text), duration_s=0.1,
+            size_bytes=out.stat().st_size, engine="kokoro",
+            language=language, mood=mood,
+        )
+
+    monkeypatch.setattr(voice_svc, "_synthesize_kokoro", fake)
+    # Chatterbox healthy: auto must route there instead.
+    monkeypatch.setattr(voice_svc, "chatterbox_health", lambda *a, **k: {
+        "available": True, "url": "http://127.0.0.1:8001", "languages": ["en", "hi"],
+        "error": None,
+    })
+    routed = {}
+
+    def fake_cb(text, out, *, language, mood, seed=None):
+        routed.update(language=language, mood=mood)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(b"RIFF" + b"\0" * 100)
+        return voice_svc.VoiceResult(
+            path=f"assets/audio/{out.name}", abs_path=out, voice="ananya-en-ref",
+            chars=len(text), duration_s=0.1, size_bytes=out.stat().st_size,
+            engine="chatterbox", language=language, mood=mood,
+        )
+
+    monkeypatch.setattr(voice_svc, "_synthesize_chatterbox", fake_cb)
+    first = client.post("/api/voice/preview", json={
+        "text": "अरे, तुम आ गए? बैठो ना.", "language": "hi", "mood": "warm",
+    })
+    assert first.status_code == 200, first.text
+    assert first.json()["engine"] == "chatterbox"
+    assert routed["language"] == "hi"
+
+    # Chatterbox down -> Kokoro carries Hindi, and a Piper id is still dropped.
+    monkeypatch.setattr(voice_svc, "chatterbox_health", lambda *a, **k: {
+        "available": False, "url": "http://127.0.0.1:8001", "error": "down",
+    })
+    # A Piper voice id must be dropped rather than forwarded: HF 404s on voices/<name>.pt.
+    r = client.post("/api/voice/preview", json={
+        "text": "अरे, तुम आ गए? बैठो ना.", "language": "hi", "mood": "warm",
+        "voice": "en_US-lessac-medium",
+    })
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["engine"] == "kokoro"
+    assert body["language"] == "hi"
+    assert seen["language"] == "hi" and seen["mood"] == "warm"
+    assert seen["voice"] is None, "a Piper voice id must not be forwarded to Kokoro"
+
+
+def test_unknown_engine_names_kokoro(client):
+    """An unknown engine is a VoiceError (503 here), and the message must list kokoro."""
+    r = client.post("/api/voice/preview", json={"text": "hello", "engine": "elevenlabs"})
+    assert r.status_code == 503
+    detail = r.json()["detail"]
+    assert "unknown voice engine" in detail and "kokoro" in detail
 
 
 def _mounted_assets_dir() -> Path:
