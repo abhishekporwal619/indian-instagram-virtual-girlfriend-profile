@@ -34,7 +34,30 @@ async function copyText(text) {
   }
 }
 
-export default function Publish({ notify = () => {}, onChanged = () => {} }) {
+function previewText(value, limit = 92) {
+  const text = (value || "").trim();
+  return text.length <= limit ? text : `${text.slice(0, limit).replace(/\s+\S*$/, "")}…`;
+}
+
+// Backend reasons are precise but technical; show one plain phrase per row.
+function friendlyReason(reason) {
+  const text = String(reason || "");
+  if (/paired into image/i.test(text)) return "Waiting on image approval";
+  if (/media missing|no media/i.test(text)) return "Image file is missing";
+  if (/disclosure/i.test(text)) return "AI disclosure is missing";
+  return text;
+}
+
+function formatApprovedAt(value) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return `${new Intl.DateTimeFormat(undefined, {
+    day: "numeric", month: "short", hour: "numeric", minute: "2-digit",
+  }).format(date)} local`;
+}
+
+export default function Publish({ notify = () => {}, onChanged = () => {}, reloadToken = 0, onFindItem = () => {} }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [packet, setPacket] = useState(null);
@@ -56,7 +79,8 @@ export default function Publish({ notify = () => {}, onChanged = () => {} }) {
     }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  // The header Refresh button bumps reloadToken; this page has no second Refresh.
+  useEffect(() => { load(); }, [load, reloadToken]);
 
   const openPacket = async (id) => {
     setBusy(true);
@@ -141,15 +165,12 @@ export default function Publish({ notify = () => {}, onChanged = () => {} }) {
   return (
     <>
       <div className="card">
-        <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
-          <h3 style={{ margin: 0 }}>Publish</h3>
-          <button className="btn sm secondary" onClick={load} disabled={busy}>Refresh</button>
-        </div>
+        <h3 style={{ margin: 0 }}>How publishing works here</h3>
         <p className="small muted">
-          You post; the studio prepares and records. This page never logs into Instagram,
-          never drives a browser, and never claims a post it did not see a permalink for.
+          You post in your own browser; the studio prepares the packet and records the permalink after you paste it.
+          Nothing here logs into Instagram.
         </p>
-        <div style={{ display: "grid", gap: 6, marginTop: 8 }}>
+        <div className="publish-lanes">
           <Lane label="manual" state={lanes.manual?.state} detail={lanes.manual?.detail} />
           <Lane label="graph api" state={lanes.graph_api?.state} detail={lanes.graph_api?.detail} />
           <Lane label="browser automation" state={lanes.browser_automation?.state}
@@ -161,8 +182,7 @@ export default function Publish({ notify = () => {}, onChanged = () => {} }) {
         <div className="card" data-testid="pairing-card">
           <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
             <h3 style={{ margin: 0 }}>
-              Caption drafts with no image ({plan.pairs.length}
-              {plan.unmatched.length > 0 ? ` of ${plan.pairs.length + plan.unmatched.length}` : ""})
+              Captions that need an image ({plan.pairs.length})
             </h3>
             {!confirmPairing && (
               <button className="btn sm" disabled={busy} onClick={() => setConfirmPairing(true)}>
@@ -223,10 +243,11 @@ export default function Publish({ notify = () => {}, onChanged = () => {} }) {
       )}
 
       <div className="card">
-        <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
-          <h3 style={{ margin: 0 }}>Ready to post ({readyCount} of {items.length})</h3>
-          <span className="small muted">approved items, newest decision first</span>
+        <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+          <h3 style={{ margin: 0 }}>Approved drafts ({items.length})</h3>
+          <span className="small muted">{readyCount} ready to post · {items.length - readyCount} need attention</span>
         </div>
+        <p className="small muted">Only items with an image can be prepared. The caption comes from the draft.</p>
         {error && <p className="small" style={{ color: "var(--bad)" }}>{error}</p>}
         {!error && items.length === 0 && (
           <p className="small muted">Nothing approved yet. Approve an item in the approval queue first.</p>
@@ -234,35 +255,52 @@ export default function Publish({ notify = () => {}, onChanged = () => {} }) {
         {items.length > 0 && (
           <table>
             <thead>
-              <tr><th>preview</th><th>persona</th><th>kind</th><th>caption</th><th>approved</th><th /></tr>
+              <tr><th>preview</th><th>persona</th><th>kind</th><th>caption</th><th>status</th><th>approved at</th><th>action</th></tr>
             </thead>
             <tbody>
               {items.map((i) => (
-                <tr key={i.id}>
+                <tr key={i.id} className={i.ready ? "" : "muted"}>
                   <td>
                     {i.thumb
                       ? <img className="thumb" style={{ width: 56 }} src={assetUrl(i.thumb)} alt="" />
-                      : <span className="tag red">no media</span>}
+                      : <span className="tag red">no image</span>}
                   </td>
-                  <td className="mono small">{i.persona}</td>
+                  <td className="mono small" style={{ whiteSpace: "nowrap" }}>{i.persona}</td>
                   <td><span className="tag">{i.kind}</span></td>
                   <td className="small">
-                    {i.caption_preview || <span className="muted">no caption</span>}
-                    {!i.ready && <div className="small muted">blocked: {i.reasons.join("; ")}</div>}
+                    <span className="cell-preview" title={i.caption_preview || ""}>
+                      {i.caption_preview
+                        ? previewText(i.caption_preview)
+                        : (i.kind === "image" ? "caption from image draft" : "no caption")}
+                    </span>
                     {i.paired_from && <span className="tag blue">paired caption</span>}
                   </td>
-                  <td className="small muted">{i.approved_at ? i.approved_at.slice(0, 16).replace("T", " ") : "—"}</td>
                   <td>
+                    {i.ready
+                      ? <span className="tag green">Ready to post</span>
+                      : <div>
+                          <span className="tag red">Blocked</span>
+                          <div className="small muted" style={{ marginTop: 3 }}>{friendlyReason(i.reasons.join("; "))}</div>
+                          <button className="link-btn" onClick={() => onFindItem(i.id)}>
+                            Find item
+                          </button>
+                        </div>}
+                  </td>
+                  <td className="small muted" style={{ whiteSpace: "nowrap" }}>
+                    {i.approved_at ? formatApprovedAt(i.approved_at) : "—"}
+                  </td>
+                  <td style={{ whiteSpace: "nowrap" }}>
                     <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
                       {i.paired_from && (
                         <button className="btn sm secondary" disabled={busy} onClick={() => showPaired(i.id)}>
                           Show caption / unpair
                         </button>
                       )}
-                      <button className="btn sm secondary" disabled={!i.ready || busy}
-                              title={i.ready ? "Build the hand-off packet" : i.reasons.join("; ")}
+                      <button className={`btn sm ${i.ready ? "" : "secondary"}`}
+                              disabled={!i.ready || busy}
+                              title={i.ready ? "Build the hand-off packet" : friendlyReason(i.reasons.join("; "))}
                               onClick={() => openPacket(i.id)}>
-                        Prepare
+                        {i.ready ? "Build packet" : "Unavailable"}
                       </button>
                     </div>
                   </td>

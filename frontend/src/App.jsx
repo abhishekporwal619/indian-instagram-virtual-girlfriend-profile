@@ -208,6 +208,7 @@ export default function App() {
   const [inbox, setInbox] = useState([]);
   const [selected, setSelected] = useState(null);
   const [toast, setToast] = useState("");
+  const [reloadToken, setReloadToken] = useState(0);
   const [busy, setBusy] = useState(false);
   const [batchMode, setBatchMode] = useState(false);
   const [batchPreview, setBatchPreview] = useState(null);
@@ -311,6 +312,7 @@ export default function App() {
       // Keep expired rows visible but non-actionable; apply the persona filter
       // uniformly to both fresh and expired rows.
       setFilteredQueue(personaFilter === "all" ? q : q.filter((item) => item.persona_slug === personaFilter));
+      setReloadToken((n) => n + 1);
     } catch (e) {
       setToast(`backend unreachable: ${e.message}`);
     }
@@ -514,7 +516,7 @@ export default function App() {
   const contentNeedle = contentQuery.trim().toLowerCase();
   const visibleContent = content.filter((c) =>
     (contentStatus === "all" || c.status === contentStatus) &&
-    (!contentNeedle || `${c.caption || ""} ${c.kind || ""}`.toLowerCase().includes(contentNeedle))
+    (!contentNeedle || `${c.caption || ""} ${c.kind || ""} ${c.id || ""}`.toLowerCase().includes(contentNeedle))
   );
   const shownContent = visibleContent.slice(0, contentLimit);
   const hasPublished = visibleContent.some((c) => c.published_as);
@@ -1459,7 +1461,7 @@ export default function App() {
                   <option value="draft">Draft</option>
                   <option value="published">Published</option>
                 </select>
-                <input aria-label="Search content" placeholder="Search captions…"
+                <input aria-label="Search content" placeholder="Search captions or IDs…"
                        value={contentQuery} onChange={(e) => { setContentQuery(e.target.value); setContentLimit(25); }}
                        style={{ width: 220 }} />
                 <span className="small muted">Showing {shownContent.length} of {visibleContent.length}</span>
@@ -1539,7 +1541,8 @@ export default function App() {
         )}
 
         {tab === "Publish" && (
-          <Publish notify={setToast} onChanged={() => { refresh(); }} />
+          <Publish notify={setToast} onChanged={() => { refresh(); }} reloadToken={reloadToken}
+                   onFindItem={(id) => { setContentQuery(id); setContentStatus("all"); setTab("Content"); }} />
         )}
 
         {tab === "Inbox" && (

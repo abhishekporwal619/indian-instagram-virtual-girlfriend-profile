@@ -60,7 +60,7 @@ afterEach(() => { vi.clearAllMocks(); });
 describe('Publish workbench', () => {
   it('shows which publishing lanes are open and which are blocked', async () => {
     render(<Publish />);
-    expect(await screen.findByText(/Ready to post \(1 of 1\)/)).toBeTruthy();
+    expect(await screen.findByText(/Approved drafts \(1\)/)).toBeTruthy();
     expect(screen.getByText('manual')).toBeTruthy();
     expect(screen.getByText('graph api')).toBeTruthy();
     expect(screen.getByText('browser automation')).toBeTruthy();
@@ -72,15 +72,16 @@ describe('Publish workbench', () => {
       thumb: null, ready: false, reasons: ['media missing on disk'],
     }));
     render(<Publish />);
-    const btn = await screen.findByRole('button', { name: 'Prepare' });
+    const btn = await screen.findByRole('button', { name: 'Unavailable' });
     expect(btn).toBeDisabled();
-    expect(screen.getByText(/blocked: media missing on disk/)).toBeTruthy();
+    expect(screen.getByText('Blocked')).toBeTruthy();
+    expect(screen.getByText('Image file is missing')).toBeTruthy();
   });
 
   it('builds the packet with caption, download and steps, then records the permalink', async () => {
     const onChanged = vi.fn();
     render(<Publish onChanged={onChanged} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Prepare' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Build packet' }));
 
     const panel = await screen.findByTestId('publish-packet');
     expect(panel.textContent).toContain('AI-generated character');
@@ -105,7 +106,7 @@ describe('Publish workbench', () => {
   it('keeps recording disabled when the packet is blocked', async () => {
     api.publishPacket.mockResolvedValue({ ...packet, blocked: ['disclosure missing from caption'] });
     render(<Publish />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Prepare' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Build packet' }));
     expect(await screen.findByText(/Blocked: disclosure missing from caption/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText('post permalink'), {
       target: { value: 'https://www.instagram.com/p/CabcDEF123/' },
@@ -124,7 +125,7 @@ describe('Publish workbench', () => {
     render(<Publish onChanged={onChanged} />);
 
     const card = await screen.findByTestId('pairing-card');
-    expect(card.textContent).toContain('Caption drafts with no image (1)');
+    expect(card.textContent).toContain('Captions that need an image (1)');
     expect(api.publishPairing).not.toHaveBeenCalled();  // nothing written on render
 
     fireEvent.click(screen.getByRole('button', { name: 'Pair with images' }));
@@ -136,9 +137,28 @@ describe('Publish workbench', () => {
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
   });
 
+  it('links a blocked item back to Content instead of leaving the reason in the caption cell', async () => {
+    api.publishReady.mockResolvedValue(ready({
+      thumb: null, ready: false, reasons: ['media missing on disk'],
+    }));
+    const onFindItem = vi.fn();
+    render(<Publish onFindItem={onFindItem} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Find item' }));
+    expect(onFindItem).toHaveBeenCalledWith('c-1');
+  });
+
+  it('reloads when the header refresh changes the token, with no second Refresh button', async () => {
+    const { rerender } = render(<Publish reloadToken={0} />);
+    await screen.findByText(/Approved drafts \(1\)/);
+    expect(api.publishReady).toHaveBeenCalledTimes(1);
+    rerender(<Publish reloadToken={1} />);
+    await waitFor(() => expect(api.publishReady).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
+  });
+
   it('hides the pairing card when every approved caption already has media', async () => {
     render(<Publish />);
-    await screen.findByText(/Ready to post/);
+    await screen.findByText(/Approved drafts/);
     expect(screen.queryByTestId('pairing-card')).toBeNull();
   });
 });
