@@ -210,7 +210,7 @@ describe('App dashboard smoke tests', () => {
       version: 1,
       status: 'active',
       canonical_refs: { views: ['front.png', 'three_quarter.png', 'profile.png', 'neutral.png'] },
-      matrix: { status: 'ok', shots: 12, passed: 12, matrix_pass: true, embedder: 'insightface-buffalo_l', missing_files: [] },
+      matrix: { status: 'ok', shots: 12, passed: 12, matrix_pass: true, embedder: 'insightface-buffalo_l', missing_files: [], model_hash_verified: true },
     }]);
     render(<App />);
     fireEvent.click(await screen.findByRole('button', { name: 'Manage sections' }));

@@ -303,6 +303,7 @@ class GuidanceItem(BaseModel):
     title: str
     detail: str
     action: dict
+    count: int | None = None
 
 
 class PlaybookItem(BaseModel):

@@ -622,6 +622,7 @@ function Guidance({ notify, onNavigate }) {
             <span className={`tag ${g.level === "warn" ? "red" : g.level === "action" ? "blue" : "green"}`}>{g.level}</span>{" "}
             <b>{g.title}</b> <span className="small muted">{g.scope}</span>
             <div className="small">{g.detail}</div>
+            {g.count && <div className="small muted">Duplicates grouped: {g.count} items</div>}
           </div>
           {g.action?.label && <button className="btn sm" onClick={() => act(g)}>{g.action.label}</button>}
         </div>
@@ -710,20 +711,26 @@ function Identity({ personas, notify, onNavigate }) {
                     : <span className="small muted">none — images will be unscored</span>}
                 </td>
                 <td>
-                  {kit.matrix?.status === "ok"
-                    ? <>
-                        <span className={`tag ${kit.matrix.matrix_pass ? "green" : "blue"}`}>
-                          {kit.matrix.passed}/{kit.matrix.shots} {kit.matrix.matrix_pass ? "certified" : "uncertified"}
-                        </span>
-                        <div className="small muted">{kit.matrix.embedder}{kit.matrix.missing_files?.length ? ` · ${kit.matrix.missing_files.length} shots missing` : ""}</div>
-                        {!kit.matrix.model_hash_verified && (
-                          <div className="small" style={{ color: "var(--warn)" }}>
-                            not pinned to a checkpoint · {kit.matrix.reason || "model hash missing"}
-                          </div>
-                        )}
-                      </>
-                    : <span className="small muted">no scores on disk</span>}
-                </td>
+                                  {kit.matrix?.status === "ok"
+                                    ? <>
+                                        {kit.matrix.model_hash_verified ? (
+                                          <span className={`tag ${kit.matrix.matrix_pass ? "green" : "blue"}`}>
+                                            {kit.matrix.passed}/{kit.matrix.shots} {kit.matrix.matrix_pass ? "certified" : "uncertified"}
+                                          </span>
+                                        ) : (
+                                          <span className="tag orange">
+                                            {kit.matrix.passed}/{kit.matrix.shots} matrix certified · not pinned to a checkpoint
+                                          </span>
+                                        )}
+                                        <div className="small muted">{kit.matrix.embedder}{kit.matrix.missing_files?.length ? ` · ${kit.matrix.missing_files.length} shots missing` : ""}</div>
+                                        {!kit.matrix.model_hash_verified && (
+                                          <div className="small" style={{ color: "var(--warn)" }}>
+                                            {kit.matrix.reason || "model hash missing — certification not pinned to a model"}
+                                          </div>
+                                        )}
+                                      </>
+                                    : <span className="small muted">no scores on disk</span>}
+                                </td>
                 <td>
                   <span className={`tag ${kit.status === "active" ? "green" : "blue"}`}>{kit.status}</span>
                 </td>
