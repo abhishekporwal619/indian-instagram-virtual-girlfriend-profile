@@ -4,8 +4,9 @@ Decisions locked (owner):
 - Browser lane mechanism: **OS-level virtual mouse + keyboard** (`pyautogui`/`pynput`) driving the user's own browser window.
 - Safety boundary: **browser automation allowed for the personal account only**, **approval-per-post**, **never unattended**. Overrides the `local-instagram-studio` skill's "Graph API only" line.
 
-Current state (verified 2026-12-01, post-execution): branch `phase0/freeze-and-honest`, HEAD `42b00dc`; tree clean except the reconcile commit; backend `425 passed`, frontend `53 passed`, `npm run build` clean; services up on `:8000`/`:5173`/`:8188`; browser lane + deps installed; 1 worktree (main).
-Deviation from the plan snapshot below: Phase 0 step 5's "identity+pairing in one commit, guidance dedupe in a second" shipped as **two** commits (`e596e43` accounts/identity + pairing, `5c2b2dd` P1-1/P2-3) rather than three; `master` and this branch have **diverged** (`master` carries the ST-xx line) and are intentionally left un-merged pending an owner decision on which line is canonical.
+Current state (verified 2026-12-01, post-execution): branch `master` (canonical, reconciled), tree clean; backend `425 passed`, frontend `53 passed`, `npm run build` clean; services up on `:8000`/`:5173`/`:8188`; browser lane + deps installed; 1 worktree (main).
+Deviation from the plan snapshot below: Phase 0 step 5's "identity+pairing in one commit, guidance dedupe in a second" shipped as **two** commits (`e596e43` accounts/identity + pairing, `5c2b2dd` P1-1/P2-3) rather than three.
+Branch reconciliation (2026-12-01): `master` and `phase0/freeze-and-honest` had diverged — a rebase split the SHAs, so 45 of master's 46 "unique" commits were patch-duplicates already present on phase0, and master's only real extra was ~700 MB of tracked model binaries (now gitignored; the weights remain on disk). Per owner decision, **`master` is canonical**: it was advanced to the complete (phase0) tip, which is now checked out. The pre-reconcile master is preserved at tag `reconcile/old-master-56b7e87`; `phase0/freeze-and-honest` is kept as a redundant safety ref.
 
 ---
 
