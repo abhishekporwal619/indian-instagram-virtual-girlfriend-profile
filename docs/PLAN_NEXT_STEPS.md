@@ -32,12 +32,13 @@ Brittleness caveat: OS-level input has **no DOM access**, so success is proven b
 - Frontend `BrowserCalibration.jsx` ✅: view/edit calibration points, find/activate window, start interactive calibration. Integrated into Publish page.
 - Frontend `api.js` ✅: added `browserCalibration`, `browserUpdateCalibration`, `browserCalibrate`, `browserFindWindow`, `browserActivateWindow`, `browserPublish`.
 
-## Phase 2 — Audit follow-ups (`docs/AUDIT_DASHBOARD_20261130.md`)
-- Batch-approve (≤10) requires confirmation.
-- LLM `415` shown green → fix status mapping.
-- KPI key leakage in UI.
-- Verify "12/12 certified" reflects real `identitykit.model_hash` state.
-- Light-theme contrast pass.
+## Phase 2 — Audit follow-ups (`docs/AUDIT_DASHBOARD_20261130.md`) — **DONE**
+- Batch-approve (≤10) requires confirmation ✅ (P0-1)
+- LLM `415` shown green → fix status mapping ✅ (P0-2)
+- KPI key leakage in UI ✅ (P0-3)
+- Verify "12/12 certified" reflects real `identitykit.model_hash` state ✅ (P1-1) — combined status shows "matrix certified · not pinned to a checkpoint" when hash missing
+- Light-theme contrast pass ✅ (P2-1)
+- Guidance dedupe + severity ordering ✅ (P2-3) — backend groups by (scope,title) with count, frontend displays count
 
 ## Phase 3 — Optional
 - Unstick `realistic-v2` job (stuck `queue_running`) or re-render Ananya (weakest realism ~5.5/10).
