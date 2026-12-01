@@ -80,7 +80,7 @@ def test_status_fails_closed_when_piper_is_absent(client):
     body = client.get("/api/voice/status").json()
     assert body["available"] is False
     assert body["binary_present"] is False
-    assert body["engine"].startswith("piper")
+    assert "auto:" in body["engine"] and "indicf5" in body["engine"]
     assert "bootstrap_models.sh step [6]" in body["error"]
     assert body["max_chars"] > 0
 
@@ -130,7 +130,19 @@ def test_preview_rejects_unknown_mood_and_language(client):
     assert "unknown language" in r.json()["detail"]
 
 
-def test_hindi_never_falls_back_to_english_piper(client):
+def test_hindi_never_falls_back_to_english_piper(client, monkeypatch):
+    from app.services import voice as voice_svc
+
+    # Hermetic: no live loopback service should decide this.
+    monkeypatch.setattr(voice_svc, "indicf5_health", lambda *a, **k: {
+        "available": False, "url": "http://127.0.0.1:8003", "error": "down",
+    })
+    monkeypatch.setattr(voice_svc, "chatterbox_health", lambda *a, **k: {
+        "available": False, "url": "http://127.0.0.1:8001", "error": "down",
+    })
+    monkeypatch.setattr(voice_svc, "kokoro_health", lambda *a, **k: {
+        "available": False, "url": "http://127.0.0.1:8002", "error": "down",
+    })
     r = client.post("/api/voice/preview", json={"text": "नमस्ते, कैसी हो?", "language": "hi"})
     assert r.status_code == 503
     assert "expressive engine" in r.json()["detail"]
@@ -143,6 +155,11 @@ def test_auto_prefers_chatterbox_when_it_is_healthy(client, monkeypatch, tmp_pat
 
     settings = get_settings()
     monkeypatch.setattr(settings, "assets_dir", tmp_path)
+    # Hinglish prefers IndicF5 (transliterated); force it down to test the fallback.
+    monkeypatch.setattr(voice_svc, "indicf5_health", lambda *a, **k: {
+        "available": False, "url": "http://127.0.0.1:8003", "languages": ["hi"],
+        "error": "down",
+    })
     monkeypatch.setattr(voice_svc, "chatterbox_health", lambda *a, **k: {
         "available": True, "url": "http://127.0.0.1:8001", "loaded": True,
         "device": "cuda", "model": "Chatterbox-Multilingual-v3", "error": None,
@@ -182,76 +199,167 @@ def test_auto_prefers_chatterbox_when_it_is_healthy(client, monkeypatch, tmp_pat
     assert isinstance(seen["seed"], int)
 
 
-def test_auto_prefers_chatterbox_then_kokoro(client, monkeypatch, tmp_path):
-    """Chatterbox is the default voice; Kokoro answers only when it is down.
+def test_hinglish_is_transliterated_and_routed_to_indicf5(client, monkeypatch, tmp_path):
+    """Romanised Hinglish must reach IndicF5 as Devanagari, not as Latin babble.
 
-    Chatterbox carries Ananya's cloned reference plus emotion controls, so it must win the
-    auto race even though Kokoro also speaks Hindi.
+    Chatterbox renders ``mausam`` as ``माउजम``; IndicF5 given the Devanagari form is
+    word-exact. So `auto` transliterates first and only then calls the engine.
     """
     from app.config import get_settings
     from app.services import voice as voice_svc
 
     settings = get_settings()
     monkeypatch.setattr(settings, "assets_dir", tmp_path)
-    monkeypatch.setattr(voice_svc, "kokoro_health", lambda *a, **k: {
-        "available": True, "url": "http://127.0.0.1:8002", "loaded": True,
-        "device": "cpu", "model": "hexgrad/Kokoro-82M",
-        "voices": {"en": "af_heart", "hi": "hf_alpha"}, "error": None,
+    monkeypatch.setattr(voice_svc, "indicf5_health", lambda *a, **k: {
+        "available": True, "url": "http://127.0.0.1:8003", "loaded": True,
+        "device": "cuda", "languages": ["hi"], "error": None,
     })
-    seen = {}
+    monkeypatch.setattr(voice_svc, "chatterbox_health", lambda *a, **k: {
+        "available": True, "url": "http://127.0.0.1:8001", "error": None,
+    })
 
-    def fake(text, out, *, language, mood, voice=None):
-        seen.update(text=text, language=language, mood=mood, voice=voice)
+    got = {}
+
+    def fake_if5(text, out, *, language, mood, seed=None):
+        got.update(text=text, language=language)
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_bytes(b"RIFF" + b"\0" * 100)
         return voice_svc.VoiceResult(
-            path=f"assets/audio/{out.name}", abs_path=out,
-            voice="kokoro-hf_alpha", chars=len(text), duration_s=0.1,
-            size_bytes=out.stat().st_size, engine="kokoro",
-            language=language, mood=mood,
+            path=f"assets/audio/{out.name}", abs_path=out, voice="indicf5-hi-ananya",
+            chars=len(text), duration_s=0.1, size_bytes=out.stat().st_size,
+            engine="indicf5", language=language, mood=mood,
         )
 
-    monkeypatch.setattr(voice_svc, "_synthesize_kokoro", fake)
-    # Chatterbox healthy: auto must route there instead.
-    monkeypatch.setattr(voice_svc, "chatterbox_health", lambda *a, **k: {
-        "available": True, "url": "http://127.0.0.1:8001", "languages": ["en", "hi"],
-        "error": None,
+    monkeypatch.setattr(voice_svc, "_synthesize_indicf5", fake_if5)
+    monkeypatch.setattr(voice_svc, "_synthesize_chatterbox",
+                        lambda *a, **k: pytest.fail("hinglish must not fall back to chatterbox"))
+
+    r = client.post("/api/voice/preview", json={
+        "text": "Aaj mausam kitna accha hai na? Chalo coffee peete hain.",
+        "language": "hinglish", "mood": "warm",
     })
-    routed = {}
+    assert r.status_code == 200, r.text
+    assert r.json()["engine"] == "indicf5"
+    assert got["language"] == "hinglish"
+    assert got["text"] == "आज मौसम कितना अच्छा है ना? चलो कॉफ़ी पीते हैं."
+    assert all("\u0900" <= ch <= "\u097F" or not ch.isalpha() for ch in got["text"])
+
+
+def test_hinglish_stays_on_chatterbox_when_the_switch_is_off(client, monkeypatch, tmp_path):
+    from app.config import get_settings
+    from app.services import voice as voice_svc
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "assets_dir", tmp_path)
+    monkeypatch.setattr(settings, "tts_hinglish_via_indicf5", False)
+    monkeypatch.setattr(voice_svc, "indicf5_health", lambda *a, **k: {
+        "available": True, "url": "http://127.0.0.1:8003", "languages": ["hi"], "error": None,
+    })
+    monkeypatch.setattr(voice_svc, "chatterbox_health", lambda *a, **k: {
+        "available": True, "url": "http://127.0.0.1:8001", "error": None,
+    })
 
     def fake_cb(text, out, *, language, mood, seed=None):
-        routed.update(language=language, mood=mood)
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_bytes(b"RIFF" + b"\0" * 100)
         return voice_svc.VoiceResult(
-            path=f"assets/audio/{out.name}", abs_path=out, voice="ananya-en-ref",
+            path=f"assets/audio/{out.name}", abs_path=out, voice="chatterbox-hinglish",
             chars=len(text), duration_s=0.1, size_bytes=out.stat().st_size,
             engine="chatterbox", language=language, mood=mood,
         )
 
     monkeypatch.setattr(voice_svc, "_synthesize_chatterbox", fake_cb)
-    first = client.post("/api/voice/preview", json={
-        "text": "अरे, तुम आ गए? बैठो ना.", "language": "hi", "mood": "warm",
+    r = client.post("/api/voice/preview", json={
+        "text": "Aaj mausam accha hai na?", "language": "hinglish",
     })
-    assert first.status_code == 200, first.text
-    assert first.json()["engine"] == "chatterbox"
-    assert routed["language"] == "hi"
+    assert r.status_code == 200, r.text
+    assert r.json()["engine"] == "chatterbox"
 
-    # Chatterbox down -> Kokoro carries Hindi, and a Piper id is still dropped.
+
+def test_auto_prefers_indicf5_for_hindi_then_chatterbox_then_kokoro(client, monkeypatch, tmp_path):
+    """Hindi precedence is indicf5 -> chatterbox -> kokoro, and never English Piper.
+
+    IndicF5 is the only engine whose Devanagari transcribes word-exact, so it owns Hindi
+    whenever its service is up; Chatterbox (Hinglish/English, cloned reference) is the
+    next fallback, and Kokoro is the CPU last resort.
+    """
+    from app.config import get_settings
+    from app.services import voice as voice_svc
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "assets_dir", tmp_path)
+
+    def _wav(out, engine, voice):
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(b"RIFF" + b"\0" * 100)
+        return voice_svc.VoiceResult(
+            path=f"assets/audio/{out.name}", abs_path=out, voice=voice,
+            chars=1, duration_s=0.1, size_bytes=out.stat().st_size,
+            engine=engine, language="hi", mood="warm",
+        )
+
+    seen = {}
+    engine_calls = []
+
+    monkeypatch.setattr(voice_svc, "indicf5_health", lambda *a, **k: {
+        "available": True, "url": "http://127.0.0.1:8003", "loaded": True,
+        "device": "cuda", "model": "IndicF5 (ai4bharat) + f5_tts fork",
+        "languages": ["hi"], "error": None,
+    })
+
+    def fake_if5(text, out, *, language, mood, seed=None):
+        engine_calls.append("indicf5")
+        seen.update(language=language, mood=mood)
+        assert language == "hi"
+        return _wav(out, "indicf5", "indicf5-hi-ananya")
+
+    monkeypatch.setattr(voice_svc, "_synthesize_indicf5", fake_if5)
+    monkeypatch.setattr(voice_svc, "chatterbox_health", lambda *a, **k: {
+        "available": True, "url": "http://127.0.0.1:8001", "languages": ["en", "hi"],
+        "error": None,
+    })
+
+    def fake_cb(text, out, *, language, mood, seed=None):
+        engine_calls.append("chatterbox")
+        return _wav(out, "chatterbox", "ananya-en-ref")
+
+    monkeypatch.setattr(voice_svc, "_synthesize_chatterbox", fake_cb)
+    monkeypatch.setattr(voice_svc, "kokoro_health", lambda *a, **k: {
+        "available": True, "url": "http://127.0.0.1:8002", "voices": {"hi": "hf_alpha"},
+        "error": None,
+    })
+
+    def fake_kokoro(text, out, *, language, mood, voice=None):
+        engine_calls.append("kokoro")
+        seen.update(voice=voice)
+        return _wav(out, "kokoro", "kokoro-hf_alpha")
+
+    monkeypatch.setattr(voice_svc, "_synthesize_kokoro", fake_kokoro)
+
+    payload = {"text": "अरे, तुम आ गए? बैठो ना.", "language": "hi", "mood": "warm"}
+    first = client.post("/api/voice/preview", json=payload)
+    assert first.status_code == 200, first.text
+    assert first.json()["engine"] == "indicf5"
+    assert seen["language"] == "hi"
+
+    # indicf5 down -> Chatterbox carries Hindi rather than failing.
+    monkeypatch.setattr(voice_svc, "indicf5_health", lambda *a, **k: {
+        "available": False, "url": "http://127.0.0.1:8003", "error": "down",
+    })
+    second = client.post("/api/voice/preview", json=payload)
+    assert second.status_code == 200, second.text
+    assert second.json()["engine"] == "chatterbox"
+
+    # Both down -> Kokoro, and a Piper voice id is dropped rather than forwarded
+    # (HF 404s on voices/<name>.pt).
     monkeypatch.setattr(voice_svc, "chatterbox_health", lambda *a, **k: {
         "available": False, "url": "http://127.0.0.1:8001", "error": "down",
     })
-    # A Piper voice id must be dropped rather than forwarded: HF 404s on voices/<name>.pt.
-    r = client.post("/api/voice/preview", json={
-        "text": "अरे, तुम आ गए? बैठो ना.", "language": "hi", "mood": "warm",
-        "voice": "en_US-lessac-medium",
-    })
-    assert r.status_code == 200, r.text
-    body = r.json()
-    assert body["engine"] == "kokoro"
-    assert body["language"] == "hi"
-    assert seen["language"] == "hi" and seen["mood"] == "warm"
+    third = client.post("/api/voice/preview", json={**payload, "voice": "en_US-lessac-medium"})
+    assert third.status_code == 200, third.text
+    assert third.json()["engine"] == "kokoro"
     assert seen["voice"] is None, "a Piper voice id must not be forwarded to Kokoro"
+    assert engine_calls == ["indicf5", "chatterbox", "kokoro"]
 
 
 def test_unknown_engine_names_kokoro(client):
@@ -337,3 +445,46 @@ def test_preview_renders_a_playable_wav_served_from_assets(client, monkeypatch):
 
     # Nothing was approved, queued or published by rendering audio.
     assert client.get("/api/content?status=published").json() == []
+
+def test_indicf5_rejects_a_collapsed_take_and_rerolls_the_seed(tmp_path, monkeypatch):
+    """A bad seed must not be served forever: re-roll and keep the sane take.
+
+    Regression: with the audited config, a 79-character Hindi line rendered as 1.83 s
+    of babble from a text-derived seed, and the identical seed meant every future
+    request for that line returned the same broken file.
+    """
+    import io
+    import wave
+
+    from app.services import voice as voice_svc
+
+    def wav_bytes(seconds: float, sr: int = 24000) -> bytes:
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(sr)
+            w.writeframes(b"\x00\x00" * int(sr * seconds))
+        return buf.getvalue()
+
+    monkeypatch.setattr(voice_svc, "indicf5_health", lambda *a, **k: {
+        "available": True, "url": "http://127.0.0.1:8003", "loaded": True,
+        "ref": "C:/x/models/indicf5/ref/uzc-hi-ref.wav",
+    })
+    text = "अरे तुम आ गए, मैं सोच रही थी तुम कब मिलोगे, चलो बैठो और मस्ती करते हैं।"
+    durations = [1.6, 4.4]           # collapsed take, then a plausible one
+    payloads: list[dict] = []
+
+    def fake_post(url, payload, settings):
+        payloads.append(dict(payload))
+        return wav_bytes(durations[len(payloads) - 1])
+
+    monkeypatch.setattr(voice_svc, "_post_indicf5", fake_post)
+    out = tmp_path / "voiceover-test.wav"
+    result = voice_svc._synthesize_indicf5(text, out, language="hi", mood="warm", seed=4096)
+
+    assert len(payloads) == 2, "the collapsed take should have been rejected"
+    assert payloads[0]["seed"] == 4096 and payloads[1]["seed"] == 4097
+    assert abs(result.duration_s - 4.4) < 0.05
+    assert result.voice == "indicf5-hi-uzc"
+    assert not list(tmp_path.glob("*.part*")), "temp takes must not be left behind"

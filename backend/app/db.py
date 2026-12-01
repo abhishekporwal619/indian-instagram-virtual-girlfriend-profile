@@ -15,7 +15,15 @@ _engine = None
 
 def _sqlite_pragmas(dbapi_conn, _record) -> None:
     """Local studio DB: WAL lets readers run while a writer is active, and a
-    30s busy timeout absorbs brief contention (approval while a render runs)."""
+    30s busy timeout absorbs brief contention (approval while a render runs).
+
+    ``foreign_keys`` is deliberately NOT enabled here. The schema declares no FK
+    constraints at all (models.py: "foreign keys are plain fields and joins are
+    explicit queries"), so switching the pragma on would enforce nothing while looking
+    like a control. Referential integrity is verified by the orphan scan in
+    ``scripts/verify_all.sh`` instead. Do not add the pragma without also declaring the
+    constraints, and do not declare them without a table rebuild on every live DB.
+    """
     cur = dbapi_conn.cursor()
     try:
         cur.execute("PRAGMA journal_mode=WAL")
@@ -31,7 +39,15 @@ def get_engine():
         _engine = create_engine(
             f"sqlite:///{s.db_path}",
             echo=False,
-            connect_args={"check_same_thread": False, "timeout": 30},
+            # BEGIN IMMEDIATE: SQLite allows one writer, and in WAL a reader that later
+            # writes can be refused with SQLITE_BUSY_SNAPSHOT — which busy_timeout does
+            # NOT retry. Observed live: four persona schedules all fire at 09:00, and one
+            # job died with "database is locked" inside its audit insert. Taking the write
+            # lock when a write transaction starts makes concurrent writers queue on
+            # busy_timeout instead of deadlocking. Reads stay deferred (pysqlite only
+            # begins a transaction before DML), so read concurrency is unaffected.
+            connect_args={"check_same_thread": False, "timeout": 30,
+                          "isolation_level": "IMMEDIATE"},
         )
         event.listen(_engine, "connect", _sqlite_pragmas)
     return _engine

@@ -73,21 +73,45 @@ Verify the restart actually landed by comparing a field you just changed in `cur
 2. **The job only generates drafts.** `_run_job` writes text + image drafts into the approval queue and never publishes. Publishing still requires an explicit approved action through the Graph API path.
 3. **`cadence.enabled` and `cadence.time` are live.** `PATCH /api/schedules/{slug}` calls `sync_jobs` immediately (no restart): `enabled: false` removes the job, `time` sets the first fire slot (UTC `HH:MM`), `every_days` sets the interval. A cadence edit that does not change `/api/schedules` output is a bug, not a UI lag.
 
-### Local TTS voiceover (Kokoro default, Piper + optional Chatterbox, offline)
+### Local TTS voiceover (IndicF5 for Hindi + Hinglish, Chatterbox for English, Kokoro + Piper fallbacks, offline)
 
-There are three local engines. **Kokoro 82M** is the default voice: warm young-adult
-female (22–28) in both English and Hindi, CPU-only, ~0.5 s per clause once warm. **Chatterbox
-multilingual v2** is still wired for experiments (exaggeration dial, GPU).
-**Piper** is the small English CPU fallback. All three run on this machine; none has a cloud path.
+There are four local engines, all loopback-only. **IndicF5 (ai4bharat)** owns Hindi and
+Hinglish: it is the only engine whose Devanagari transcribes word-exact, and a romanised
+Hinglish line is transliterated to Devanagari before it reaches this engine. **Chatterbox
+multilingual v2** carries English, and Hinglish that is mostly English (cloned reference,
+exaggeration dial, GPU). **Kokoro 82M** is the CPU fallback for both languages. **Piper**
+is the small English-only last resort. None has a cloud path.
 
 ```bash
 bash scripts/bootstrap_models.sh          # step [6] fetches Piper + en_US-lessac-medium
 bash scripts/bootstrap_kokoro.sh          # ~1 GB CPU venv at models/kokoro/.venv + 330 MB weights
 bash scripts/bootstrap_chatterbox.sh      # optional: ~3.2 GB model + isolated GPU venv
-bash scripts/start_studio.sh restart      # starts kokoro (:8002) and chatterbox (:8001) when present
+bash scripts/bootstrap_indicf5.sh         # Hindi: ai4bharat fork of f5_tts + 1.4 GB checkpoint
+bash scripts/start_studio.sh restart      # starts indicf5 (:8003), kokoro (:8002), chatterbox (:8001) when present
+curl -s http://127.0.0.1:8003/health      # indicf5: ok/loaded/device/ref/config/languages
 curl -s http://127.0.0.1:8002/health      # kokoro: ok/loaded/device/voices/error
 curl -s http://127.0.0.1:8001/health      # chatterbox: ok/loaded/device/error
 ```
+
+The IndicF5 service binds `127.0.0.1:8003`, is Hindi-only (`language_id: "hi"`; anything
+else is a `400` so a Hinglish line cannot silently get a mangled take), loads lazily and
+ships the one verified config (`nfe_step=48, cfg_strength=2.0, speed=0.92, sway=-1.0`).
+**Voice frozen 2026-11-30:** reference `models/indicf5/ref/uzc-hi-ref.wav` + its 126-char transcript,
+approved render `workspace/voice_samples/indicf5-uzc-voice-T1.wav`. Do not re-audition references or
+re-tune the four knobs — a line that sounds off gets a seed re-roll, not a new config. Decision record
+and measured numbers: `docs/VOICE_FINAL_INDICF5.md`.
+Its assets are shared with the audition workbench via `STUDIO_INDICF5_HOME`
+(default `C:/HERMES/chatterbox-spike/f5`), which must contain `weights/indicf5-orig.safetensors`,
+`indicf5_repo/f5_tts` (**the ai4bharat fork — PyPI f5-tts 1.2.x renders babble**) and `vocab.txt`.
+Hinglish in Devanagari script is word-exact on this engine; romanised Hinglish is not — so
+`auto` transliterates romanised Hinglish to Devanagari in `backend/app/services/translit.py`
+(a curated dictionary of the words chat actually uses, then deterministic rules) and renders
+it here. Measured on `Aaj mausam kitna accha hai na? Chalo thodi der baithte hain phir coffee
+peete hain.`: Chatterbox returns `आज माउजम कितना आचा हाई ना… दरबाई थाईन`, IndicF5 after
+transliteration returns the sentence word-exact. Lines that carry real English sentences stay
+on Chatterbox (its English is native; transliterating `girlfriend` gives `गिर्ल्फ़्रिएन्द`) —
+the gate is `translit.english_leak_ratio() <= 0.2`. Switch the whole behaviour off with
+`STUDIO_TTS_HINGLISH_VIA_INDICF5=false`.
 
 The Kokoro service binds `127.0.0.1:8002` and pulls `hexgrad/Kokoro-82M` into
 `models/kokoro/hf`; the bootstrap warms that cache (config + `af_heart` + `hf_alpha`), and
@@ -124,10 +148,10 @@ Operational rules:
 3. Rejections are deliberate: whitespace-only → `422 text is required`; emoji/control-only → `422 nothing to speak: the text is empty after cleaning`; over `tts_max_chars` (1200) → `422 text is N characters; the local voice accepts at most 1200`.
 4. `tts_max_chars` (1200) and `tts_timeout_s` (120) are in `backend/app/config.py`; the Voice tab's script box mirrors the character cap.
 5. Measured Piper CPU real-time factor is 0.0419 (~24× realtime) — no GPU for Piper. **Chatterbox is GPU-bound** (torch 2.6.0+cu124, RTX 4070 SUPER): first render pays the lazy checkpoint load, later renders reuse the loaded model. Voiceover is rendered locally; **reel assembly is now a local draft step**: `/api/voice/mux` muxes a rendered WAV onto an existing video in `assets/` and writes `assets/reels/reel-<digest>.mp4`. Kill switch → 409, ffmpeg missing → 503, path outside `assets/` → 422. Nothing is uploaded, approved or published, and `feature_video` stays `false`.
-6. `engine` is one of `auto` (default) | `kokoro` | `chatterbox` | `piper`. `auto` prefers Kokoro when `GET :8002/health` reports `ok`, then Chatterbox (`:8001`), then Piper **for English only**; Hindi with no expressive engine running is a hard `503`, never an English voice.
+6. `engine` is one of `auto` (default) | `indicf5` | `kokoro` | `chatterbox` | `piper`. `auto` routes by language: Hindi and Hinglish → IndicF5 (`:8003`, Hinglish transliterated first, then Chatterbox, then Kokoro), English → Chatterbox (`:8001`, then Kokoro, then Piper). Hindi with no expressive engine running is a hard `503`, never an English voice. Asking for `indicf5` with a language it cannot speak (`en`) is a `503`, not a silent downgrade.
 7. Kokoro ignores any voice id that is not `af_*`/`am_*` (English) or `hf_*`/`hm_*` (Hindi) and falls back to the pinned `af_heart`/`hf_alpha`, so a persona's Piper voice cannot break the render. Tune the pins with `STUDIO_KOKORO_VOICE_EN` / `_HI` and the Hindi F0 spread with `STUDIO_KOKORO_F0_HI` (default 1.25), and every pause with `STUDIO_KOKORO_PAUSE` (1.0 = conversational).
 8. The service trims Kokoro's own 0.6–0.9 s per-clause tail before inserting one pause (`PAUSE_AFTER`: 0.30 s full stop, 0.34 s question, 0.32 s danda, then × mood scale). Never append a fixed silence block on top of a clause — that is what made sentence gaps 1.3 s and read as stalling.
-7. Hindi and Hinglish never silently degrade to English Piper. If Chatterbox is unhealthy those requests fail `503` with `expressive engine … start it with …` rather than returning an English voice reading Devanagari or romanised Hindi. Hinglish is spoken with `language_id="hi"` over romanised text.
+7. Hindi and Hinglish never silently degrade to English Piper. If Chatterbox is unhealthy those requests fail `503` with `expressive engine … start it with …` rather than returning an English voice reading Devanagari or romanised Hindi. Hinglish is transliterated to Devanagari and spoken with `language_id="hi"`.
 8. `language` is `en` | `hi` | `hinglish`; `mood` is one of `neutral warm playful excited calm serious`, mapped to `exaggeration`/`cfg_weight`/`temperature`. A mood preset is a **delivery dial, not an emotion classifier** — the wording still carries most of the feeling. Unknown language or mood → `422`.
 9. Delivered WAVs are `pcm_s16le`, 22050 Hz, mono, 16-bit.
 

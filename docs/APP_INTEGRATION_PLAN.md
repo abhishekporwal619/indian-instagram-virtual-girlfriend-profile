@@ -191,6 +191,22 @@ Each row is deliverable scope, not a vague aspiration. "Endpoint" = new/changed 
 
 ### M-E Queue (approval gate v2)
 - Review drawer: media, caption editor (edit creates `edited_from` lineage), disclosure + label checkmarks, consistency score vs threshold, provenance line.
+- **Review is an Instagram replica** (amendment 3 in `DECISION_C1_C4.md`): the drawer opens on a
+  feed-accurate card — 40px avatar, handle, 1:1 media, action row, caption — so the operator
+  approves the post, not a form. Same card renders the publish packet, and a compact variant
+  renders each live post on the Feedback page. Implementation: `frontend/src/InstagramPreview.jsx`
+  (+ `.ig-*` rules in `styles.css`), payload from `backend/app/services/post_preview.py`.
+  - Caption in the card comes from the **same resolution the hand-off uses** (disclosure applied),
+    so review text and published text cannot drift.
+  - A draft card says "not posted yet" — no invented engagement, no zero-likes placeholder.
+  - Heart/comment/share/bookmark are **decorative** (`aria-hidden`, no handlers). A preview must
+    not behave like a live post.
+  - Endpoints: `GET /api/content/{id}/preview`, `GET /api/feedback/{persona}/posts?limit=30`.
+- **Feedback page** (`frontend/src/FeedbackCapture.jsx`, nav: Workspace → Feedback): lists posted
+  items per persona with the live card, takes one operator-typed reading per post (likes, saves,
+  comments, reach, note → `POST /api/feedback`), and shows verbatim the learnings block that the
+  next brief will receive. Readings are advisory text only: they cannot publish, schedule, or
+  approve anything, and the learnings block names no raw metric values.
 - Filters: persona, kind, min score, disclosure missing, expired.
 - Batch approve/reject with confirm (existing behavior, kept) + select-filter shortcut ("all below 0.62").
 - Endpoints: `PATCH /api/content/{id}` (caption edit, audited), existing decide/batch.

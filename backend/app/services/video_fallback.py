@@ -67,13 +67,21 @@ def ken_burns(images: list[str | Path], out_path: str | Path, *,
         def _esc(value: str) -> str:
             return value.replace("\\", "\\\\").replace(":", "\\:").replace("'", "")
 
-        font_esc, cap, lab = _esc(font), _esc(caption), _esc(label)
+        font_esc, lab = _esc(font), _esc(label)
+        # An empty caption used to be handed to drawtext as ``text=''``, which ffmpeg's
+        # filtergraph parser rejects ("Error parsing a filter description") — killing the
+        # whole MP4, including the mandatory AI-GENERATED burn-in that follows it. Drop
+        # only the caption node on an empty caption; the disclosure label is never optional.
+        prev = "[vcat]"
+        if caption.strip():
+            filters.append(
+                f"[vcat]drawtext=fontfile='{font_esc}':text='{_esc(caption)}'"
+                f":x=(w-text_w)/2:y=h-140:fontsize=34:fontcolor=white:box=1:"
+                f"boxcolor=black@0.55:expansion=none[vcap]"
+            )
+            prev = "[vcap]"
         filters.append(
-            f"[vcat]drawtext=fontfile='{font_esc}':text='{cap}':x=(w-text_w)/2:y=h-140:"
-            f"fontsize=34:fontcolor=white:box=1:boxcolor=black@0.55:expansion=none[vcap]"
-        )
-        filters.append(
-            f"[vcap]drawtext=fontfile='{font_esc}':text='{lab}':x=24:y=h-70:"
+            f"{prev}drawtext=fontfile='{font_esc}':text='{lab}':x=24:y=h-70:"
             f"fontsize=30:fontcolor=white:box=1:boxcolor=black@0.6:expansion=none[vout]"
         )
         last = "[vout]"

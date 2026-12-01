@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
 import subprocess
@@ -29,6 +30,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..config import get_settings
+from .translit import (
+    devanagari_ratio,
+    english_leak_ratio,
+    hinglish_to_devanagari,
+)
 
 DEFAULT_VOICE = "en_US-lessac-medium"
 
@@ -166,10 +172,12 @@ def status() -> dict:
         "voice_present": voice.is_file(),
         "voices": voices,
         "error": problem,
-        "engine": "piper (local, CPU-only, offline)",
+        "engine": "auto: hi & hinglish → indicf5 (hinglish transliterated), en → chatterbox, fallback kokoro/piper",
         "default_engine": s.tts_engine,
         "kokoro": kokoro_health(),
         "kokoro_voices": dict(KOKORO_VOICES),
+        "indicf5": indicf5_health(),
+        "indicf5_languages": list(INDICF5_LANGUAGES),
         "expressive": chatterbox_health(),
         "moods": list(MOOD_PRESETS),
         "languages": list(LANGUAGES),
@@ -190,6 +198,9 @@ def sanitize_text(text: str, max_chars: int | None = None) -> str:
     if not cleaned:
         raise VoiceError("nothing to speak: the text is empty after cleaning")
     return cleaned
+
+
+log = logging.getLogger(__name__)
 
 
 def _duration_s(path: Path) -> float:
@@ -269,6 +280,130 @@ KOKORO_MOOD_SPEED = {
     "excited": 1.03, "calm": 0.96, "serious": 0.95,
 }
 KOKORO_LANGUAGES = ("en", "hi", "hinglish")
+
+
+# IndicF5 (ai4bharat) is wired for Hindi only. Its English is not usable — a pure
+# English line transcribes as nonsense even when Hindi lines come back word-exact, and
+# English loanwords inside Hinglish ("virtual girlfriend", "coffee") turn into Indic
+# syllables — so Hinglish stays on Chatterbox where both halves are intelligible.
+INDICF5_LANGUAGES = ("hi",)
+# What the router may send to IndicF5: Devanagari Hindi, plus Hinglish which the service
+# layer transliterates to Devanagari first. The engine's own wire language stays "hi".
+INDICF5_ROUTES = INDICF5_LANGUAGES + ("hinglish",)
+
+
+def indicf5_health(timeout: float = 0.6) -> dict:
+    """Probe the local IndicF5 Hindi service. Loopback only — never leaves the machine."""
+    s = _s()
+    url = (getattr(s, "tts_indicf5_url", "") or "").rstrip("/")
+    if not url:
+        return {"available": False, "url": "", "error": "indicf5 voice is not configured"}
+    try:
+        with urllib.request.urlopen(f"{url}/health", timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        return {"available": False, "url": url, "loaded": False,
+                "error": f"indicf5 voice service is not running at {url} ({exc})"}
+    return {
+        "available": bool(data.get("ok")),
+        "url": url,
+        "loaded": bool(data.get("loaded")),
+        "device": data.get("device"),
+        "model": data.get("model"),
+        "sr": data.get("sr"),
+        "ref": data.get("ref"),
+        "config": data.get("config") or {},
+        "languages": data.get("languages") or ["hi"],
+        "error": data.get("error") or None,
+    }
+
+
+def _post_indicf5(url: str, payload: dict, settings) -> bytes:
+    """POST one TTS job to the local IndicF5 service and return the WAV bytes."""
+    req = urllib.request.Request(
+        f"{url}/tts",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=settings.tts_indicf5_timeout_s) as resp:
+            body = resp.read()
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", "replace")[:500]
+        raise VoiceError(f"indicf5 voice failed (HTTP {exc.code}): {detail}") from exc
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise VoiceError(
+            f"indicf5 voice timed out after {settings.tts_indicf5_timeout_s:.0f}s: {exc}"
+        ) from exc
+    if len(body) < 44 or body[:4] != b"RIFF":
+        raise VoiceError("indicf5 returned no playable WAV")
+    return body
+
+
+def _synthesize_indicf5(text: str, out: Path, *, language: str, mood: str,
+                        seed: int | None = None) -> VoiceResult:
+    """Render Hindi with the local IndicF5 service and write its WAV atomically.
+
+    A mood does not reach the model: IndicF5 has no exaggeration dial, and the one
+    verified generation config (48 NFE, cfg 2.0, speed 0.92, sway -1) is what keeps it
+    intelligible. Emotion comes from the studio master chain the service applies.
+    """
+    s = _s()
+    if language not in INDICF5_ROUTES:
+        raise VoiceError(
+            f"indicf5 is Devanagari-only; {language!r} must use the Chatterbox engine"
+        )
+    health = indicf5_health()
+    if not health["available"]:
+        raise VoiceError(
+            "the IndicF5 Hindi service is not running — start it with "
+            "`bash scripts/start_studio.sh restart` (or run scripts/bootstrap_indicf5.sh)"
+        )
+    # IndicF5's duration predictor occasionally collapses (a 79-character Hindi line
+    # came back as 1.83 s of babble) or runs away on a given seed, even with the audited
+    # config. The seed is derived from the text, so without this the same line would stay
+    # broken forever. Re-roll the seed and keep the take closest to the expected length.
+    expected_s = max(0.6, len(text) / 14.0)
+    lo, hi = 0.45 * expected_s, 2.2 * expected_s
+    candidates: list[tuple[float, Path]] = []
+    attempts = 3
+    for attempt in range(attempts):
+        payload: dict[str, object] = {"text": text, "language_id": "hi"}
+        if seed is not None:
+            payload["seed"] = int(seed) + attempt
+        body = _post_indicf5(health["url"], payload, s)
+        part = out.with_suffix(out.suffix + f".part{attempt}")
+        part.write_bytes(body)
+        duration = _duration_s(part)
+        if lo <= duration <= hi:
+            part.replace(out)
+            break
+        candidates.append((abs(duration - expected_s), part))
+    else:
+        candidates.sort(key=lambda c: c[0])
+        best = candidates[0][1]
+        best.replace(out)
+        log.warning(
+            "indicf5: every take fell outside %.2f-%.2fs for %s chars; kept the closest",
+            lo, hi, len(text),
+        )
+    for _, leftover in candidates:
+        leftover.unlink(missing_ok=True)
+    if not out.is_file() or out.stat().st_size == 0:
+        raise VoiceError("indicf5 produced an empty file")
+    ref_slug = Path(str(health.get("ref") or "")).stem.replace("-hi-ref", "").strip("-")
+    return VoiceResult(
+        path=_relative_to_content(out),
+        abs_path=out,
+        voice=f"indicf5-hi-{ref_slug}" if ref_slug else "indicf5-hi",
+        chars=len(text),
+        duration_s=_duration_s(out),
+        size_bytes=out.stat().st_size,
+        engine="indicf5",
+        language=language,
+        mood=mood,
+    )
 
 
 def kokoro_health(timeout: float = 0.6) -> dict:
@@ -498,10 +633,12 @@ def synthesize(text: str, out_path: str | Path | None = None, *,
                seed: int | None = None) -> VoiceResult:
     """Render speech locally, preferring the expressive engine when asked.
 
-    ``engine="auto"`` prefers Chatterbox (Ananya's cloned voice, with emotion and CFG
-    controls), falls back to Kokoro, then to Piper for English. Hindi/Hinglish never
-    silently fall back to an English Piper voice: that would be unintelligible, so it
-    fails with an actionable message instead.
+    ``engine="auto"`` routes by language: Hindi goes to IndicF5 (trained on Indian
+    languages, cloned from the studio Hindi reference, the only engine that reads
+    Devanagari naturally), English and Hinglish go to Chatterbox (IndicF5's English
+    loanwords are unintelligible). Kokoro is the CPU fallback; Piper is English-only.
+    Hindi never silently falls back to an English voice: that would be unintelligible,
+    so it fails with an actionable message instead.
     """
     s = _s()
     if not s.tts_enabled:
@@ -509,17 +646,31 @@ def synthesize(text: str, out_path: str | Path | None = None, *,
     spoken = sanitize_text(text)
     lang, tone = resolve_voice_defaults(None, language, mood)
     chosen = (engine or getattr(s, "tts_engine", "auto") or "auto").strip().lower()
-    if chosen not in {"auto", "piper", "chatterbox", "kokoro"}:
+    if chosen not in {"auto", "piper", "chatterbox", "kokoro", "indicf5"}:
         raise VoiceError(
-            f"unknown voice engine {chosen!r}; choose auto, kokoro, chatterbox or piper"
+            "unknown voice engine "
+            f"{chosen!r}; choose auto, indicf5, kokoro, chatterbox or piper"
         )
 
     if chosen == "auto":
-        # Chatterbox first: it renders through Ananya's cloned reference (EN + HI) and
-        # exposes exaggeration/cfg_weight, which is what carries the emotional contour a
-        # girlfriend voice needs. Kokoro is the CPU fallback — its Hindi is flat and its
-        # English reads bright/thin against the reference timbre. Piper is last.
-        if chatterbox_health()["available"]:
+        # Hindi first: IndicF5 is the only local engine whose Devanagari is word-exact.
+        # Hinglish is romanised Hindi, so it goes the same way — transliterated first —
+        # instead of Chatterbox, which turns `mausam` into `माउजम`. English stays on
+        # Chatterbox, whose cloning carries it without mangling.
+        hinglish_ok = (
+            bool(getattr(s, "tts_hinglish_via_indicf5", True))
+            and lang == "hinglish"
+            and bool(spoken.strip())
+            and devanagari_ratio(spoken) < 1.0
+            # A line carrying real English sentences stays on Chatterbox: its English is
+            # native, whereas transliterating "girlfriend" gives गिर्ल्फ़्रिएन्द.
+            and english_leak_ratio(spoken) <= 0.2
+        )
+        if lang == "hi" and indicf5_health()["available"]:
+            chosen = "indicf5"
+        elif hinglish_ok and indicf5_health()["available"]:
+            chosen = "indicf5"
+        elif chatterbox_health()["available"]:
             chosen = "chatterbox"
         elif kokoro_health()["available"]:
             chosen = "kokoro"
@@ -527,10 +678,15 @@ def synthesize(text: str, out_path: str | Path | None = None, *,
             chosen = "piper"
         else:
             raise VoiceError(
-                f"{lang} voice needs a local expressive engine, and neither is running — "
+                f"{lang} voice needs a local expressive engine, and none is running — "
                 "start it with `bash scripts/start_studio.sh restart` "
-                "(or run scripts/bootstrap_kokoro.sh)"
+                "(or run scripts/bootstrap_indicf5.sh / scripts/bootstrap_kokoro.sh)"
             )
+
+    if chosen == "indicf5" and lang not in INDICF5_ROUTES:
+        raise VoiceError(
+            f"the IndicF5 engine is Hindi-only; {lang} needs the Chatterbox engine"
+        )
 
     if chosen == "piper" and lang != "en":
         raise VoiceError(
@@ -543,6 +699,24 @@ def synthesize(text: str, out_path: str | Path | None = None, *,
         out_path = audio_dir / "voiceover.wav"
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)
+
+    if chosen == "indicf5":
+        hindi = spoken
+        if lang == "hinglish":
+            # The engine only reads Devanagari: transliterate the romanised line first.
+            hindi = hinglish_to_devanagari(spoken)
+            if devanagari_ratio(hindi) < 0.5:
+                raise VoiceError(
+                    "could not transliterate this Hinglish line to Devanagari, and the "
+                    "IndicF5 engine is Devanagari-only"
+                )
+        stable_seed = seed
+        if stable_seed is None:
+            stable_seed = int(hashlib.sha1(
+                f"{hindi}|{lang}|{tone}".encode("utf-8")
+            ).hexdigest()[:8], 16)
+        return _synthesize_indicf5(hindi, out, language=lang, mood=tone,
+                                   seed=stable_seed)
 
     if chosen == "kokoro":
         return _synthesize_kokoro(

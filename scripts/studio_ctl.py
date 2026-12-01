@@ -36,6 +36,15 @@ TTS_PY = ROOT / "models" / "chatterbox" / ".venv" / "Scripts" / "python.exe"
 # Kokoro lives in its own venv (CPU torch + misaki + pyworld ≈ 1 GB) so it never drags
 # the app venv's dependency set around. scripts/bootstrap_kokoro.sh creates it.
 KOKORO_PY = ROOT / "models" / "kokoro" / ".venv" / "Scripts" / "python.exe"
+# IndicF5 likewise: it pins its own torch plus the ai4bharat fork of f5_tts and a 1.4 GB
+# checkpoint. The stack is shared with the audition workbench, so its home is
+# configurable (STUDIO_INDICF5_HOME) and defaults to the workbench checkout.
+INDICF5_HOME = Path(os.environ.get("STUDIO_INDICF5_HOME", r"C:/HERMES/chatterbox-spike/f5"))
+INDICF5_PY = Path(os.environ.get(
+    "STUDIO_INDICF5_PY", str(INDICF5_HOME / ".." / "f5-venv" / "Scripts" / "python.exe")
+)).resolve()
+INDICF5_WEIGHTS = INDICF5_HOME / "weights" / "indicf5-orig.safetensors"
+INDICF5_FORK = INDICF5_HOME / "indicf5_repo" / "f5_tts"
 TTS_WEIGHTS = ROOT / "models" / "chatterbox" / "weights"
 TTS_REQUIRED = ("ve.pt", "t3_mtl23ls_v2.safetensors", "s3gen.pt",
                 "grapheme_mtl_merged_expanded_v1.json", "conds.pt", "Cangjie5_TC.json")
@@ -81,6 +90,18 @@ SERVICES: dict[str, dict] = {
             "timeout": 30,
             "optional": True,
         },
+        "indicf5": {
+            # Hindi voice: ai4bharat IndicF5 cloned from the studio Hindi reference.
+            # Loopback only, model loaded lazily on the first Hindi render.
+            # Skipped cleanly (not failed) until scripts/bootstrap_indicf5.sh has run.
+            "port": 8003,
+            "probe": "/health",
+            "cwd": str(ROOT),
+            "cmd": [str(INDICF5_PY), str(ROOT / "scripts" / "indicf5_server.py")],
+            "env": {"STUDIO_INDICF5_HOME": str(INDICF5_HOME)},
+            "timeout": 30,
+            "optional": True,
+        },
     "backend": {
         "port": 8000,
         "probe": "/api/health",
@@ -97,9 +118,9 @@ SERVICES: dict[str, dict] = {
         "timeout": 90,
     },
 }
-# RUNBOOK 2. kokoro and tts are both optional loopback voice services; the backend picks
-# whichever answers /health, preferring kokoro.
-ORDER = ["llm", "comfy", "backend", "kokoro", "tts", "frontend"]
+# RUNBOOK 2. kokoro, indicf5 and tts are all optional loopback voice services; the
+# backend routes Hindi to indicf5, English/Hinglish to tts, and falls back to kokoro.
+ORDER = ["llm", "comfy", "backend", "indicf5", "kokoro", "tts", "frontend"]
 
 
 def listening(port: int) -> bool:
@@ -142,6 +163,15 @@ def missing_prereqs(name: str) -> list[str]:
         missing = [n for n in TTS_REQUIRED if not (TTS_WEIGHTS / n).is_file()]
         if missing:
             bad.append(f"missing Chatterbox weights: {', '.join(missing)}")
+    if name == "indicf5":
+        if not INDICF5_PY.is_file():
+            bad.append(
+                f"missing IndicF5 venv: {INDICF5_PY} (run scripts/bootstrap_indicf5.sh)"
+            )
+        for label, path in (("weights", INDICF5_WEIGHTS), ("f5_tts fork", INDICF5_FORK),
+                            ("vocab", INDICF5_HOME / "vocab.txt")):
+            if not path.exists():
+                bad.append(f"missing IndicF5 {label}: {path}")
     return bad
 
 
@@ -162,11 +192,12 @@ def start_one(name: str, quiet: bool = False) -> bool:
     LOGDIR.mkdir(parents=True, exist_ok=True)
     PIDDIR.mkdir(parents=True, exist_ok=True)
     out = open(LOGDIR / f"{name}.log", "ab", buffering=0)
+    child_env = {**os.environ, **s["env"]} if s.get("env") else None
     try:
         if os.name == "nt":
             proc = subprocess.Popen(
                 s["cmd"], cwd=s["cwd"], stdin=subprocess.DEVNULL, stdout=out,
-                stderr=subprocess.STDOUT, close_fds=True,
+                stderr=subprocess.STDOUT, close_fds=True, env=child_env,
                 # CREATE_NO_WINDOW and DETACHED_PROCESS are mutually exclusive;
                 # using both on Windows lets a console host (Windows Terminal)
                 # still open a visible window for each service.
@@ -176,7 +207,7 @@ def start_one(name: str, quiet: bool = False) -> bool:
         else:
             proc = subprocess.Popen(
                 s["cmd"], cwd=s["cwd"], stdin=subprocess.DEVNULL, stdout=out,
-                stderr=subprocess.STDOUT, close_fds=True,
+                stderr=subprocess.STDOUT, close_fds=True, env=child_env,
             )
     except Exception as exc:
         print(f"[FAIL] {name}: launch error: {exc}", file=sys.stderr)

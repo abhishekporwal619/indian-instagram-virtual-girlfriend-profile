@@ -84,15 +84,25 @@ class Settings(BaseSettings):
     tts_max_chars: int = 1200
     # Expressive local engine (Chatterbox multilingual, GPU). Optional: the backend
     # probes this loopback service and falls back to Piper when it is not running.
-    # Two local engines, both loopback services probed at render time:
-    #   kokoro     — 82M model, warm young-adult female, EN + Hindi (the default voice)
-    #   chatterbox — adapter-cloning, GPU, kept for experiments
+    # Three local engines, all loopback services probed at render time:
+    #   kokoro     — 82M model, warm young-adult female, EN + Hindi (the CPU default)
+    #   indicf5    — ai4bharat IndicF5, Hindi ONLY, cloned from the studio Hindi ref
+    #   chatterbox — adapter-cloning, GPU, carries EN and Hinglish
     # Piper remains the CPU fallback for English.
-    tts_engine: str = "auto"                 # auto | kokoro | chatterbox | piper
+    tts_engine: str = "auto"                 # auto | kokoro | indicf5 | chatterbox | piper
     tts_kokoro_url: str = "http://127.0.0.1:8002"
     tts_kokoro_timeout_s: float = 180.0
     tts_chatterbox_url: str = "http://127.0.0.1:8001"
     tts_chatterbox_timeout_s: float = 240.0
+    # IndicF5 renders 48 NFE steps per chunk on CPU/GPU, so it is slower than the
+    # other engines; a 1200-char script split into ~6 chunks can take minutes.
+    tts_indicf5_url: str = "http://127.0.0.1:8003"
+    tts_indicf5_timeout_s: float = 600.0
+    # Hinglish is Devanagari-free by definition, and IndicF5 only reads Devanagari. With this
+    # on, `auto` transliterates a romanised Hinglish line and sends it to IndicF5 (word-exact)
+    # instead of Chatterbox (whose romanised Hindi comes out mangled). Set false to keep the
+    # old Chatterbox routing.
+    tts_hinglish_via_indicf5: bool = True
 
     # --- graph api ---
     graph_base_url: str = "https://graph.instagram.com"
@@ -124,7 +134,7 @@ class Settings(BaseSettings):
     def _validate_loopback(self):
         """Fail closed: model endpoints must be loopback (GUARDRAILS H1)."""
         for url in (self.llm_base_url, self.comfy_base_url,
-                    self.tts_kokoro_url, self.tts_chatterbox_url):
+                    self.tts_kokoro_url, self.tts_chatterbox_url, self.tts_indicf5_url):
             host = url.split("://", 1)[-1].split("/", 1)[0].split(":", 1)[0]
             if host not in {"127.0.0.1", "localhost", "::1"}:
                 raise ValueError(
