@@ -107,6 +107,59 @@ def _redact(text: str) -> str:
     return _REDACT_USERINFO.sub(r"\1[REDACTED]@", text)
 
 
+def _is_staging_detail(detail: dict | None) -> bool:
+    """Whether an item's detail marks it as a staging-only Blender render (R10).
+
+    Mirrors ``services.approval.is_staging`` so the Content view's badge agrees with the
+    gate that actually blocks approval. Reads provenance as well as the explicit flag,
+    because renders written before ``staging_only`` existed carry only the provenance.
+    """
+    if not isinstance(detail, dict):
+        return False
+    if detail.get("staging_only"):
+        return True
+    return detail.get("source") == "blender" or bool(detail.get("raw_render"))
+
+
+def _rejection_reason(detail: dict) -> str | None:
+    """Human-readable reason a rejected item was rejected, or None.
+
+    Every rejection path writes a structured reason into ``ContentItem.detail`` (content
+    gate violations, consistency below threshold, near-duplicate). Before this the API
+    returned no reason at all, so the Content view could only show the word "rejected" for
+    83 of 101 live rows. Keep the wording here, not in the frontend: the same string is
+    what an operator cites when they explain a rejection to the person who owns the account.
+    """
+    if not isinstance(detail, dict) or not detail:
+        return None
+    gate = detail.get("gate_result") or {}
+    violations = detail.get("violations") or gate.get("violations") or []
+    if violations:
+        names = ", ".join(str(v) for v in violations)
+        return f"content gate: {names}"
+    reasons = gate.get("reasons") or []
+    if reasons:
+        return f"content gate: {', '.join(str(r) for r in reasons)}"
+    consistency = detail.get("consistency")
+    if consistency == "below_threshold":
+        score, threshold = detail.get("score"), detail.get("threshold")
+        if isinstance(score, (int, float)) and threshold is not None:
+            return f"consistency {score:.3f} below threshold {threshold}"
+        return "consistency below threshold"
+    if consistency == "unscored_no_reference":
+        return "not scored — the persona has no canonical reference to score against"
+    if detail.get("dedupe") == "near_duplicate":
+        return "near-duplicate of an already published item"
+    # A Blender render the content gate refused at render time. It carries no rule list:
+    # the renderer passed the violations as an audit *payload*, which is stored hashed
+    # (audit.py), so they cannot be read back. Say what is known and stop there.
+    if detail.get("gate_passed") is False:
+        return "content gate: rejected at render time (violated rules were hashed into the audit row)"
+    if detail.get("reason"):
+        return str(detail["reason"])
+    return None
+
+
 def _content_out(i: ContentItem) -> dict:
     detail = i.detail or {}
     return {
@@ -114,6 +167,15 @@ def _content_out(i: ContentItem) -> dict:
         "caption": i.caption, "consistency_score": i.consistency_score,
         "score_breakdown": detail.get("score_breakdown", {}),
         "violations": detail.get("violations", []),
+        # The Content view badges staging-only Blender renders, but it was reading
+        # `detail`, which this endpoint never returned — so the badge never rendered and
+        # a scene render looked like persona media. Export the flag and the reason.
+        "staging_only": _is_staging_detail(detail),
+        # A reason explains a *rejection*. An item can carry a stale gate result in its
+        # detail and then be approved later (the 4 `not scored` rows live this way), so
+        # report the reason only while the item is actually rejected — otherwise the
+        # Content view paints a red reason on a row that shipped.
+        "rejection_reason": _rejection_reason(detail) if i.status == "rejected" else None,
         "disclosure": i.disclosure, "disclosure_label_path": i.disclosure_label_path,
         "payload_path": i.payload_path, "seed": i.seed,
         "model_hash": i.model_hash, "created_at": i.created_at.isoformat(),
@@ -1152,6 +1214,39 @@ def record_feedback(body: FeedbackCapture):
             "permalink": row.permalink,
             "captured_at": row.captured_at.isoformat(),
         }
+
+
+@router.get("/content/{content_id}/preview")
+def content_preview(content_id: str):
+    """One item rendered as an Instagram post card (read-only).
+
+    Feeds the replica view the operator approves from: persona handle/avatar, media,
+    disclosure-applied caption, and any readings already recorded off the live post.
+    """
+    from ..services import post_preview
+
+    with Session(_engine()) as session:
+        try:
+            return post_preview.preview(session, content_id, root=_assets_root())
+        except post_preview.PreviewError as exc:
+            raise HTTPException(404, str(exc)) from exc
+
+
+@router.get("/feedback/{persona_slug}/posts")
+def feedback_posts(persona_slug: str, limit: int = 30):
+    """Published posts for one persona with their recorded readings — read-only.
+
+    Existing, unread posts are listed explicitly so the feedback loop asks for a
+    reading instead of quietly learning nothing.
+    """
+    from ..services import post_preview
+
+    with Session(_engine()) as session:
+        try:
+            return post_preview.board(session, persona_slug,
+                                      root=_assets_root(), limit=limit)
+        except post_preview.PreviewError as exc:
+            raise HTTPException(404, str(exc)) from exc
 
 
 @router.get("/feedback/{persona_slug}")

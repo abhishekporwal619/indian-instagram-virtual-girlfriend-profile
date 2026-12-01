@@ -77,14 +77,25 @@ def _latest_pending(session: Session, content_item_id: str) -> ApprovalQueue | N
 
 
 def is_staging(item: ContentItem) -> bool:
-    """True for Blender scene-composition renders (R10): staging, never persona media."""
+    """True for Blender scene-composition renders (R10): staging, never persona media.
+
+    Two shapes exist. Current renders set ``staging_only``; renders written before that
+    key was added carry only their provenance (``source: "blender"`` / a ``raw_render``
+    path). Reading provenance as well is what keeps the R10 guard closed on the older
+    rows — with ``staging_only`` alone they read as ordinary persona media and would
+    become approvable and publishable.
+    """
     detail = item.detail
     if isinstance(detail, str):
         try:
             detail = json.loads(detail)
         except (TypeError, ValueError):
             return False
-    return bool(isinstance(detail, dict) and detail.get("staging_only"))
+    if not isinstance(detail, dict):
+        return False
+    if detail.get("staging_only"):
+        return True
+    return detail.get("source") == "blender" or bool(detail.get("raw_render"))
 
 
 def decide(session: Session, content_item_id: str, decision: str, *,
@@ -141,6 +152,15 @@ def decide(session: Session, content_item_id: str, decision: str, *,
 
     item.status = "approved" if decision == "approve" else "rejected"
     item.status_changed_at = now
+    if decision == "reject":
+        # The note the operator typed is the most authoritative reason there is, and it
+        # was being kept only on the queue row, where the Content view cannot read it.
+        # Merge it into the item's detail so the rejection explains itself; anything the
+        # content gate already recorded stays put.
+        detail = dict(item.detail or {})
+        if note.strip():
+            detail["reason"] = note.strip()
+            item.detail = detail
     session.add(item)
     session.add(queue)
     session.flush()

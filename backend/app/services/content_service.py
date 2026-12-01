@@ -537,8 +537,16 @@ class ContentService:
         item.full_prompt = pos
         item.model_hash = model_hash
         item.consistency_score = last_score
+        # "Unscored" and "scored but below threshold" are different outcomes and an operator
+        # must be able to tell them apart from the row itself. Before this, a below-threshold
+        # rejection carried detail={} and the dashboard could only say "rejected" — 60 of the
+        # 83 rejected rows in the live DB were in that state. The reason is also a
+        # verifiable reconstruction of the `score` audit row for the same subject_id.
         if unscored:
             item.detail = {**(item.detail or {}), "consistency": "unscored_no_reference"}
+        elif not passed:
+            item.detail = {**(item.detail or {}), "consistency": "below_threshold",
+                           "score": last_score, "threshold": s.consistency_threshold}
         item.dedupe_phash = phash_of(out)
         session.add(item)
         append_audit(session, actor=actor, action="generate", subject_type="content_item",
@@ -548,12 +556,22 @@ class ContentService:
                      subject_id=item.id, payload={"label": "AI-GENERATED", "path": item.payload_path,
                                                 "c2pa_path": item.c2pa_path})
         if last_score is not None and not passed:
+            # The API reads a rejection reason off `detail`, not off the audit row — the
+            # audit payload is stored hashed and cannot be read back. Without this the
+            # item is refused for a reason the operator can never see: the Content view
+            # said "no reason recorded" for a reason that had in fact been recorded.
+            item.detail = {**(item.detail or {}),
+                           "consistency": "below_threshold",
+                           "score": float(last_score),
+                           "threshold": s.consistency_threshold}
             append_audit(session, actor=actor, action="reject", subject_type="content_item",
                          subject_id=item.id, payload={"reason": "consistency_below_threshold",
                                                      "score": last_score})
             return item
         if self._is_duplicate(session, persona.id, item.dedupe_phash):
             item.status = "rejected"
+            item.detail = {**(item.detail or {}), "dedupe": "near_duplicate",
+                           "phash": item.dedupe_phash}
             append_audit(session, actor=actor, action="dedupe", subject_type="content_item",
                          subject_id=item.id, payload={"reason": "near_duplicate",
                                                      "phash": item.dedupe_phash})
