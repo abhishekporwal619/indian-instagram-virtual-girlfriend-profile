@@ -161,6 +161,30 @@ def test_05_guidance_returns_without_raising(persona):
     assert isinstance(result, list)
 
 
+def test_05b_group_rules_collapses_duplicates():
+    from app.services.coach import _group_rules
+
+    rules = [
+        {"level": "warn", "scope": "zoya", "title": "Approval pending",
+         "detail": "pending for 50.0h", "action": {"label": "Review", "kind": "review"}},
+        {"level": "warn", "scope": "zoya", "title": "Approval pending",
+         "detail": "pending for 48.0h", "action": {"label": "Review", "kind": "review"}},
+        {"level": "info", "scope": "global", "title": "Scheduler not running",
+         "detail": "not active", "action": {"label": "Check", "kind": "startup"}},
+    ]
+    out = _group_rules(rules)
+    assert len(out) == 2, out
+    grouped = next(r for r in out if r["title"].startswith("Approval pending"))
+    assert grouped["count"] == 2
+    assert grouped["title"] == "Approval pending ×2"
+    assert "2 items" in grouped["detail"]
+    assert "pending for 50.0h" in grouped["detail"]  # oldest kept
+    assert grouped["action"]["label"] == "Review"  # first action target kept
+    # A unique rule is passed through without a count.
+    unique = next(r for r in out if r["title"] == "Scheduler not running")
+    assert "count" not in unique
+
+
 def test_06_revoke_credential_endpoint_persists(client, persona):
     from app.services import credentials as cred_svc
 

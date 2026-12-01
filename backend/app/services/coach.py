@@ -163,8 +163,20 @@ def guidance(session: Session) -> list[dict]:
         pass
 
     # Dedupe near-identical warnings (e.g. five "pending 50.0h" items for one persona)
-    # into one row with a count. Keep the oldest example in the detail so the human
-    # still sees the severity, and keep the first action target for the Review button.
+    # into one row with a count. See `_group_rules`.
+    rules = _group_rules(rules)
+
+    return sorted(rules, key=lambda r: {"action": 0, "warn": 1, "info": 2}.get(r["level"], 3))
+
+
+def _group_rules(rules: list[dict]) -> list[dict]:
+    """Collapse near-identical guidance rules into one row per (scope, title).
+
+    Duplicates (e.g. five "pending 50.0h" rows for one persona) become a single
+    row carrying ``count`` so the UI can show how many items were grouped. The
+    oldest example is kept in the detail so the severity stays visible, and the
+    first action target is kept for the Review button.
+    """
     grouped: dict[tuple[str, str], dict] = {}
     for rule in rules:
         key = (rule.get("scope", ""), rule["title"])
@@ -176,12 +188,13 @@ def guidance(session: Session) -> list[dict]:
         # The aging rules emit descending ages, so the first detail is the oldest.
         if "pending for" in rule.get("detail", "") and "pending for" not in existing["_oldest"]:
             existing["_oldest"] = rule["detail"]
+    out: list[dict] = []
     for rule in grouped.values():
         count = rule.pop("count")
         oldest = rule.pop("_oldest")
         if count > 1:
-            rule["detail"] = f"{count} items · oldest: {oldest}"
+            rule["count"] = count
             rule["title"] = f"{rule['title']} ×{count}"
-    rules = list(grouped.values())
-
-    return sorted(rules, key=lambda r: {"action": 0, "warn": 1, "info": 2}.get(r["level"], 3))
+            rule["detail"] = f"{count} items · oldest: {oldest}"
+        out.append(rule)
+    return out

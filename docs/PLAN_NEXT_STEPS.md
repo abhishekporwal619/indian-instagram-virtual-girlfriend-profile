@@ -4,7 +4,8 @@ Decisions locked (owner):
 - Browser lane mechanism: **OS-level virtual mouse + keyboard** (`pyautogui`/`pynput`) driving the user's own browser window.
 - Safety boundary: **browser automation allowed for the personal account only**, **approval-per-post**, **never unattended**. Overrides the `local-instagram-studio` skill's "Graph API only" line.
 
-Current state (verified): HEAD `dc1fa97`; 13 modified files + `model_identity.py` (288 insertions, untested); services up on `:8000`/`:5173`/`:8188`; no browser-lane code or deps; `STUDIO_PIN` unset; 3 stale worktrees.
+Current state (verified 2026-12-01, post-execution): branch `phase0/freeze-and-honest`, HEAD `42b00dc`; tree clean except the reconcile commit; backend `425 passed`, frontend `53 passed`, `npm run build` clean; services up on `:8000`/`:5173`/`:8188`; browser lane + deps installed; 1 worktree (main).
+Deviation from the plan snapshot below: Phase 0 step 5's "identity+pairing in one commit, guidance dedupe in a second" shipped as **two** commits (`e596e43` accounts/identity + pairing, `5c2b2dd` P1-1/P2-3) rather than three; `master` and this branch have **diverged** (`master` carries the ST-xx line) and are intentionally left un-merged pending an owner decision on which line is canonical.
 
 ---
 
@@ -13,8 +14,8 @@ Current state (verified): HEAD `dc1fa97`; 13 modified files + `model_identity.py
 2. `cd frontend && npm test` then `npm run build` (prebuild re-runs tests).
 3. Restart backend + frontend so the new code is served.
 4. Smoke-test: identity matrix cert; live-mode gate returns 400 without credential; pairing detail → unpair restores caption.
-5. Commit in 3 logical commits: identity/accounts+model-hash, pairing reversibility, guidance dedupe.
-6. `git worktree remove` the 3 stale worktrees.
+5. Commit logical commits: identity/accounts+model-hash & pairing reversibility (`e596e43`), guidance dedupe + P1-1 (`5c2b2dd`). *(Plan said 3 commits; shipped as 2 — see deviation note.)*
+6. `git worktree remove` the 3 stale worktrees — **done**; the merged `work/*` branches were also deleted during the reconcile (they were fully merged into HEAD).
 
 ## Phase 1 — Browser publishing lane (pyautogui/pynput, Windows) — **DONE**
 Brittleness caveat: OS-level input has **no DOM access**, so success is proven by screenshot evidence only, and coordinate calibration must be redone if the browser/window layout changes.

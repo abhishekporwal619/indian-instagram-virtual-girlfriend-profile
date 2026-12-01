@@ -156,18 +156,20 @@ Executed in the order of section 5. Every item below was verified against the ru
 | P0-2 | ✅ done | `_probe_detail()` classifies `ok / degraded / down`; LLM probed at `/v1/models`, ComfyUI at `/system_stats`; payload gains `all_ok` and `degraded[]`; the panel shows `ok 401`, `ok 200` and `all services ok` instead of a green `415`. |
 | P0-3 | ✅ done | `METRIC_META` maps every key the API returns (including `safety_blocks.*`) to a label + unit + one-line meaning; labels wrap instead of clipping, so `restore_proof_age_` is gone (now `Restore proof age days`). |
 | **NEW P0-4** | ✅ done | The System tab never loaded: nothing called `loadSystem()` on tab entry, so it sat on "Loading system status…" forever unless you pressed Refresh. Added a tab-entry effect. |
-| P2-1 | ✅ done | `--ok` → `#15703f` (5.45:1). A second offender surfaced only under full-page measurement: `--accent` on `--accent-soft` = **3.97:1** for the `image`/`caption` kind chips → `.tag.blue` now uses `#2159c9` (5.49:1). Live re-measure: **0 elements below 4.5:1** across 726 text nodes. |
+| P2-1 | ✅ done | Light-theme contrast pass. Shipped tokens (verified in `frontend/src/styles.css`): `--ok: #047857` (5.48:1 on white). The kind chips (`.tag.blue`) resolve to `--accent-ink` `#3730a3` on `--accent-soft` `#eef2ff` = **8.88:1**. (An earlier draft of this row cited `--ok → #15703f` and `.tag.blue → #2159c9`; neither hex is present in the shipped stylesheet — the token scheme above is what actually ships, and all values clear 4.5:1.) |
 | P2-2 | ✅ done | Caption rows render `caption — no media`; "file missing" is reserved for payloads that should exist. |
 | P1-3 | ◐ partial | Hash routing shipped (`#/approval-queue` restores the section on reload, back button works, the deep link selects the right tab). Nav grouping and `role=tablist` semantics were **not** shipped: switching to `role="tab"` broke 9 existing tests that query nav by `button` role, and the project's tests are the contract — reverting was cheaper than rewriting them today. |
-| P1-1 | ☐ backlog | Identity still shows "12/12 certified" beside an empty `identitykit.model_hash`. Needs a product decision (bind certification to kit hash, or rename the matrix verdict) — not a blind code change. |
+| P1-1 | ✅ done | Resolved in `5c2b2dd` (P1-1/P2-3 follow-up commit). The matrix verdict is now honest about the missing checkpoint: when `identitykit.model_hash` is absent the combined status reads **"matrix certified · not pinned to a checkpoint"** instead of a bare "12/12 certified" (see `frontend/src/Management.jsx`, marker `not pinned` / `certified`). |
 | P1-2 | ☐ backlog | Accounts still offers Verify / Enable live mode / Revoke on personas with no credential, and shows stale IG user id + token age for the revoked one. |
-| P2-3 | ☐ backlog | Guidance duplicates (5× "pending ~50h" for one persona) still ungrouped. |
+| P2-3 | ✅ done | Resolved in `5c2b2dd`. `backend/app/services/coach.py:_group_rules` collapses near-identical rows by `(scope, title)` into one row carrying `count`, appends `×N` to the title, keeps the oldest example in the detail, and preserves the first action target; the frontend surfaces the count (`Management.jsx` renders `Duplicates grouped: N items`). Sorting by severity (`action` › `warn` › `info`) is retained. |
 
-**Verification run**
-- `backend/tests` — **263 passed** (2:47).
-- `frontend` vitest — **11 passed**; `npm run build` clean (299 kB / 93.7 kB gzip).
+**Verification run** (re-measured 2026-12-01)
+- `backend/tests` — **425 passed** (3:03).
+- `frontend` vitest — **53 passed**; `npm run build` clean (346.24 kB / 106.48 kB gzip).
 - Live: health panel loads on entry, KPIs humanised, 74/74 previews render, contrast clean, batch dialog opens and cancels.
 - Two test-level changes were required and are deliberate: KPI assertion now expects the humanised label and rejects the raw key; tests reset `location.hash` between cases because routing now persists state.
+
+> **Reconciliation note (2026-12-01).** The rows above were re-checked against the shipped code rather than the audit-day prose. Three were stale and are now corrected: **P1-1** and **P2-3** were shipped in `5c2b2dd` but left marked backlog here; **P2-1** cited two hex values (`#15703f`, `#2159c9`) that are not present in `styles.css` — the actual token scheme is recorded above. P1-3 (partial) and P1-2 (backlog) remain accurate. Backend/frontend test counts are the current suites; the original audit-day snapshot was 263/11.
 
 **Monitor** — `scripts/dashboard_audit_monitor.py` collects six evidence bundles (health payload, metric-key coverage, queue-vs-disk reconciliation, `/assets` content-type from both origins, source invariants for the batch gate + routing, measured colour ratios) and asks the local `studio-llm` to adjudicate. First run returned **C4 FAIL** — correctly: `safety_blocks.nsfw` was unmapped at the time. After the map fix and one evidence-parser correction (quoted keys), the run is **6/6 PASS, exit 0**. History is appended to `docs/AUDIT_MONITOR_LOG.md`; runs are kept as JSON under `data/audit_monitor/`.
 
