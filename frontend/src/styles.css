@@ -549,13 +549,19 @@ tbody tr:hover td { background: color-mix(in srgb, var(--accent-soft) 45%, trans
 /* ---------- Readable working screens ---------- */
 .empty-state {
   display: grid; justify-items: center; gap: 6px; text-align: center;
-  padding: 40px 20px; color: var(--ink);
+  padding: 40px 20px; color: var(--text);
 }
 .empty-state p { margin: 0; max-width: 360px; line-height: 1.55; }
 
 .cell-preview {
   display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  line-height: 1.45; max-width: 420px; color: var(--ink); cursor: help;
+  line-height: 1.45; max-width: 420px; color: var(--text); cursor: help;
+}
+/* Why an item was rejected. This is the operator's only view of a blocked item's cause,
+   so it wraps rather than truncating — a half-reason is worse than a tall row. */
+.rejection-reason {
+  display: block; max-width: 280px; color: var(--bad);
+  line-height: 1.45; overflow-wrap: anywhere;
 }
 .content-toolbar { margin-bottom: 8px; }
 .content-toolbar input, .content-toolbar select { font-size: 12px; height: 32px; }
@@ -621,6 +627,90 @@ tbody tr:hover td { background: color-mix(in srgb, var(--accent-soft) 45%, trans
   .header-actions { border-left: 0; padding-left: 0; gap: 6px; }
   .theme-toggle { padding: 6px 8px; font-size: 12px; }
 }
+/* ---------- Instagram replica card ----------
+   Geometry copied from the real feed (40px avatar, 1:1 media, action row above the
+   caption) so approval happens against the thing that will actually be posted.
+   Colours come from the theme tokens, so the replica reads correctly in day/night. */
+.ig-card {
+  width: 100%; max-width: 470px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: 12px; overflow: hidden;
+  box-shadow: var(--shadow-sm); font-size: 13.5px; color: var(--text);
+}
+.ig-card.compact { max-width: 340px; font-size: 12.5px; }
+
+.ig-head { display: flex; align-items: center; gap: 10px; padding: 11px 14px; }
+.ig-avatar {
+  flex: 0 0 auto; border-radius: 50%; overflow: hidden; display: grid; place-items: center;
+  background: var(--accent-soft); color: var(--accent-ink); font-weight: 800;
+  font-size: 14px; border: 1px solid var(--border);
+}
+.ig-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ig-id { flex: 1 1 auto; min-width: 0; }
+.ig-handle { font-weight: 700; letter-spacing: -.01em; line-height: 1.2; }
+.ig-handle.inline { font-weight: 700; }
+.ig-sub { font-size: 11px; color: var(--muted); margin-top: 1px; }
+.ig-more { color: var(--muted); flex: 0 0 auto; }
+
+.ig-media {
+  background: var(--panel-2);
+  /* The feed is 1:1. A landscape source must be cropped, not stretched: the point of
+     the replica is showing what followers will see, not what the file happens to be. */
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+}
+.ig-card.compact .ig-media { aspect-ratio: 4 / 5; }
+.ig-media img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ig-media-empty {
+  height: 100%; display: grid; place-items: center; gap: 4px;
+  box-shadow: inset 0 0 0 1px var(--border); text-align: center; padding: 16px;
+}
+
+.ig-actions {
+  display: flex; align-items: center; gap: 16px; padding: 9px 14px 2px;
+  color: var(--text); cursor: default;
+}
+.ig-act { display: grid; place-items: center; opacity: .85; }
+.ig-act.right { margin-left: auto; }
+
+.ig-body { padding: 0 14px 12px; }
+.ig-likes { font-size: 13px; margin-top: 4px; }
+.ig-caption { margin: 6px 0 0; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ig-caption-text { color: var(--text); }
+
+.ig-meta {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  margin-top: 9px; font-size: 11px; color: var(--muted);
+}
+.ig-flag {
+  display: inline-flex; align-items: center; gap: 4px; font-weight: 700;
+  padding: 2px 7px; border-radius: 999px; font-size: 10.5px;
+}
+.ig-flag.ok { background: var(--ok-soft); color: var(--ok); }
+.ig-flag.warn { background: var(--warn-soft); color: var(--warn); }
+
+.ig-link {
+  display: inline-flex; align-items: center; gap: 3px; color: var(--accent);
+  text-decoration: none; font-weight: 600;
+}
+.ig-link:hover { text-decoration: underline; }
+.ig-soft { color: var(--muted); }
+
+.ig-foot { border-top: 1px solid var(--border); padding: 10px 14px; }
+.ig-foot.actions { background: var(--panel-2); display: flex; gap: 8px; flex-wrap: wrap; }
+
+.ig-reading-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); gap: 8px;
+}
+.ig-reading-grid > div { display: grid; gap: 1px; }
+.ig-reading-grid .k {
+  font-size: 9.5px; text-transform: uppercase; letter-spacing: .06em;
+  color: var(--muted); font-weight: 700;
+}
+.ig-reading-grid b { font-size: 13px; font-variant-numeric: tabular-nums; }
+.ig-reading.compact .ig-reading-grid b { font-size: 12px; }
+.ig-reading-note { margin: 8px 0 0; font-size: 12px; color: var(--muted); font-style: italic; }
+.ig-reading.empty { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }

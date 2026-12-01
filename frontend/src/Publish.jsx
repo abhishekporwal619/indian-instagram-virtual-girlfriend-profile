@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import InstagramPreview from "./InstagramPreview.jsx";
 import { api, assetUrl } from "./api.js";
 
 // The publish workbench. Publishing policy allows two lanes: the official Graph API
@@ -67,6 +68,8 @@ export default function Publish({ notify = () => {}, onChanged = () => {}, reloa
   const [plan, setPlan] = useState(null);
   const [confirmPairing, setConfirmPairing] = useState(false);
   const [paired, setPaired] = useState(null);
+  // The packet rendered as a post: the last look before the operator pastes it.
+  const [preview, setPreview] = useState(null);
 
   const load = useCallback(async () => {
     try {
@@ -81,6 +84,19 @@ export default function Publish({ notify = () => {}, onChanged = () => {}, reloa
 
   // The header Refresh button bumps reloadToken; this page has no second Refresh.
   useEffect(() => { load(); }, [load, reloadToken]);
+
+  // The replica for the open packet. Best-effort: if it fails the packet still works,
+  // because the caption text and download link below are the actual hand-off.
+  useEffect(() => {
+    if (!packet?.id) { setPreview(null); return; }
+    let alive = true;
+    // A replica failure must never take the packet down with it.
+    Promise.resolve()
+      .then(() => api.contentPreview(packet.id))
+      .then((c) => { if (alive) setPreview(c); })
+      .catch(() => { if (alive) setPreview(null); });
+    return () => { alive = false; };
+  }, [packet?.id]);
 
   const openPacket = async (id) => {
     setBusy(true);
@@ -321,6 +337,13 @@ export default function Publish({ notify = () => {}, onChanged = () => {}, reloa
             <p className="small" style={{ color: "var(--bad)" }}>
               Blocked: {packet.blocked.join("; ")} — do not post this item.
             </p>
+          )}
+
+          {preview && (
+            <div style={{ marginTop: 12 }}>
+              <div className="sub">How it will look on Instagram</div>
+              <InstagramPreview card={preview} hideReading />
+            </div>
           )}
 
           <div className="grid cols-2" style={{ marginTop: 10 }}>

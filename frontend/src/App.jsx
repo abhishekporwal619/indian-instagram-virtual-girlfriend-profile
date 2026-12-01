@@ -4,6 +4,7 @@ import Management from "./Management.jsx";
 import JobMonitor from "./JobMonitor.jsx";
 import ReviewDrawer from "./ReviewDrawer.jsx";
 import Publish from "./Publish.jsx";
+import FeedbackCapture from "./FeedbackCapture.jsx";
 
 // The studio has 18 sections. A flat tab strip made them hard to scan, so the
 // navigation is grouped by what the operator is trying to do. The flat list is
@@ -14,6 +15,7 @@ const NAV_GROUPS = [
     { name: "Approval queue", icon: "check" },
     { name: "Content", icon: "layers" },
     { name: "Publish", icon: "send" },
+    { name: "Feedback", icon: "spark" },
     { name: "Inbox", icon: "inbox" },
     { name: "Library", icon: "book" },
   ] },
@@ -434,13 +436,16 @@ export default function App() {
   const personaTts = voice?.persona_defaults?.[voicePersona] || { language: "en", mood: "warm" };
   const ttsLanguage = voiceLanguage || personaTts.language;
   const ttsMood = voiceMood || personaTts.mood;
-  const ttsReady = voiceEngine === "kokoro"
-    ? Boolean(voice?.kokoro?.available)
-    : voiceEngine === "chatterbox"
-      ? Boolean(voice?.expressive?.available)
-      : voiceEngine === "piper"
-        ? Boolean(voice?.available)
-        : Boolean(voice?.kokoro?.available || voice?.expressive?.available || voice?.available);
+  const ttsReady = voiceEngine === "indicf5"
+    ? Boolean(voice?.indicf5?.available)
+    : voiceEngine === "kokoro"
+      ? Boolean(voice?.kokoro?.available)
+      : voiceEngine === "chatterbox"
+        ? Boolean(voice?.expressive?.available)
+        : voiceEngine === "piper"
+          ? Boolean(voice?.available)
+          : Boolean(voice?.indicf5?.available || voice?.kokoro?.available
+              || voice?.expressive?.available || voice?.available);
 
   const loadVoice = useCallback(async () => {
     try {
@@ -1134,17 +1139,29 @@ export default function App() {
             <div className="grid cols-2">
               <div className="card">
                 <h3>Reel voiceover</h3>
-                {voice?.kokoro?.available ? (
+                {voice?.indicf5?.available || voice?.kokoro?.available ? (
                   <p className="small">
-                    Voice ready — Kokoro 82M on{" "}
-                    <strong>{voice.kokoro.device || "cpu"}</strong>
-                    {voice.kokoro.loaded ? " (model loaded)" : " (loads on first render)"}.
-                    Warm female, {voice.kokoro_voices?.en || "af_heart"} (English) ·{" "}
-                    {voice.kokoro_voices?.hi || "hf_alpha"} (Hindi), −16 LUFS.
+                    {voice?.indicf5?.available
+                      ? <>
+                          Hindi voice ready — IndicF5 on{" "}
+                          <strong>{voice.indicf5.device || "local"}</strong>
+                          {voice.indicf5.loaded ? " (model loaded)" : " (loads on first render)"}
+                          {" — cloned from Ananya's Hindi reference."}{" "}
+                          Hinglish is transliterated and spoken here too, word-exact;
+                          English uses Chatterbox
+                          {voice?.expressive?.available ? "" : " (not running)"}.
+                        </>
+                      : <>
+                          Voice ready — Kokoro 82M on{" "}
+                          <strong>{voice.kokoro.device || "cpu"}</strong>
+                          {voice.kokoro.loaded ? " (model loaded)" : " (loads on first render)"}.
+                          Warm female, {voice.kokoro_voices?.en || "af_heart"} (English) ·{" "}
+                          {voice.kokoro_voices?.hi || "hf_alpha"} (Hindi), −16 LUFS.
+                        </>}
                   </p>
                 ) : voice?.expressive?.available ? (
                   <p className="small">
-                    Expressive voice ready — Chatterbox multilingual v3 on{" "}
+                    Expressive voice ready — Chatterbox multilingual v2 on{" "}
                     <strong>{voice.expressive.device || "local"}</strong>
                     {voice.expressive.loaded ? " (model loaded)" : " (loads on first render)"}.
                     Hindi, English and Hinglish.
@@ -1176,9 +1193,10 @@ export default function App() {
                   <label className="small">
                     Engine
                     <select value={voiceEngine} onChange={(e) => setVoiceEngine(e.target.value)}>
-                      <option value="auto">Auto — warm female when available</option>
+                      <option value="auto">Auto — best voice for the language</option>
+                      <option value="indicf5">IndicF5 — Hindi + Hinglish (cloned, studio)</option>
                       <option value="kokoro">Kokoro — warm female (CPU, EN + Hindi)</option>
-                      <option value="chatterbox">Chatterbox — expressive (GPU)</option>
+                      <option value="chatterbox">Chatterbox — expressive (GPU, English; Hinglish if the IndicF5 switch is off)</option>
                       <option value="piper">Piper — fast CPU (English)</option>
                     </select>
                   </label>
@@ -1490,7 +1508,7 @@ export default function App() {
                   <table>
                     <thead>
                       <tr>
-                        <th></th><th>kind</th><th>status</th><th>label</th>
+                        <th></th><th>kind</th><th>status</th><th title="Why the content gate or consistency check blocked this item">reason</th><th>label</th>
                         <th title="Hover a preview to read the full caption">preview</th>
                         <th>consistency</th>{hasPublished && <th>posted as</th>}<th></th>
                       </tr>
@@ -1503,7 +1521,14 @@ export default function App() {
                             : <span className="small muted">—</span>}</td>
                           <td><span className="tag">{c.kind}</span></td>
                           <td><span className={`tag ${c.status === "published" ? "green" : c.status === "rejected" ? "red" : "blue"}`}>{c.status}</span>
-                            {c.detail?.staging_only && <span className="tag" title="Blender scene render: staging only, not persona media (R10)">staging only</span>}</td>
+                            {c.staging_only && <span className="tag" title="Blender scene render: staging only, not persona media (R10)">staging only</span>}</td>
+                          <td className="small">
+                            {c.status === "rejected" && c.rejection_reason
+                              ? <span className="rejection-reason" title={c.rejection_reason}>{c.rejection_reason}</span>
+                              : c.status === "rejected"
+                                ? <span className="muted">no reason recorded</span>
+                                : <span className="muted">—</span>}
+                          </td>
                           <td>{c.disclosure
                             ? <span className="tag green">AI label</span>
                             : <span className="tag red">missing</span>}</td>
@@ -1543,6 +1568,10 @@ export default function App() {
         {tab === "Publish" && (
           <Publish notify={setToast} onChanged={() => { refresh(); }} reloadToken={reloadToken}
                    onFindItem={(id) => { setContentQuery(id); setContentStatus("all"); setTab("Content"); }} />
+        )}
+
+        {tab === "Feedback" && (
+          <FeedbackCapture notify={setToast} reloadToken={reloadToken} />
         )}
 
         {tab === "Inbox" && (

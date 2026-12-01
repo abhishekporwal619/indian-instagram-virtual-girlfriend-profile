@@ -1,17 +1,15 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { api, assetUrl } from "./api.js";
+import InstagramPreview from "./InstagramPreview.jsx";
 
 /**
- * ReviewDrawer — Queue review drawer with caption editing and lineage.
- * 
- * Shows:
- * - Asset preview (image/video)
- * - Caption text
- * - Consistency score with pass/fail indicator
- * - Disclosure label path
- * - Edit lineage (all versions)
- * - Actions: Approve, Reject, Edit caption
- * 
+ * ReviewDrawer — Queue review drawer: the draft as an Instagram post, plus lineage.
+ *
+ * The top of the drawer is the replica (see InstagramPreview.jsx): handle, media, and
+ * the disclosure-applied caption exactly as it will appear. Everything else — score,
+ * lineage, actions — supports the one question the drawer exists to ask: approve this
+ * as a post, or send it back?
+ *
  * Approve acts on the selected version id; approving a superseded version is refused.
  */
 
@@ -21,10 +19,30 @@ export default function ReviewDrawer({ content, onClose, onDecide }) {
   const [busy, setBusy] = useState(false);
   const [lineage, setLineage] = useState(null);
   const [toast, setToast] = useState("");
+  // The replica card is fetched, not derived: the backend applies the disclosure line
+  // and resolves media the same way the publish hand-off does, so what is shown here
+  // is what the operator will paste.
+  const [preview, setPreview] = useState(null);
+  const [previewError, setPreviewError] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
 
   // The queue endpoint exposes `content_item_id` (and `queue_id`); the content
   // endpoint exposes `id`. Accept either so the drawer works from both places.
   const contentId = content?.content_item_id ?? content?.id ?? null;
+
+  const loadPreview = useCallback(async () => {
+    if (!contentId) return;
+    try {
+      setPreview(await api.contentPreview(contentId));
+      setPreviewError("");
+    } catch (e) {
+      setPreviewError(e.message);
+    }
+  }, [contentId]);
+
+  useEffect(() => {
+    loadPreview();
+  }, [loadPreview, reloadKey]);
 
   useEffect(() => {
     if (contentId) {
@@ -58,8 +76,6 @@ export default function ReviewDrawer({ content, onClose, onDecide }) {
   if (!content) return null;
 
   const scoreThreshold = window.__studio?.consistency_threshold ?? 0.62;
-  const pass = content.consistency_score && content.consistency_score >= scoreThreshold;
-
   const handleApprove = async () => {
     if (!selectedVersion) {
       notify("No version selected");
@@ -98,10 +114,12 @@ export default function ReviewDrawer({ content, onClose, onDecide }) {
     try {
       setBusy(true);
       const result = await api.contentEdit(contentId, editCaption);
-      notify(`Caption edited (new version: ${result.id})`);
-      // Reload content to get the new version
+      notify(`Caption edited — new version saved. Preview refreshed.`);
+      // Keep the drawer open: an edit is not a decision. The point of editing is to
+      // look at the new caption in the replica and *then* approve or reject it.
       await onDecide?.(contentId, "edit");
-      onClose?.();
+      setReloadKey((k) => k + 1);
+      void result;
     } catch (e) {
       notify(`Edit failed: ${e.message}`);
     } finally {
@@ -114,21 +132,55 @@ export default function ReviewDrawer({ content, onClose, onDecide }) {
     setEditCaption(version.caption || "");
   };
 
+  // The replica, plus a raw-asset fallback so a preview failure never leaves the
+  // operator approving blind: if the card cannot load, the image and caption text
+  // still appear (unstyled, clearly labelled as the fallback view).
   const renderPreview = () => {
-    if (!content.payload_path) {
-      return <span className="tag muted">no asset</span>;
+    if (preview) {
+      return (
+        <InstagramPreview
+          card={preview}
+          footer={
+            <>
+              <button
+                className="btn sm ok"
+                onClick={handleApprove}
+                disabled={busy || !selectedVersion}
+              >
+                Approve this post
+              </button>
+              <button
+                className="btn sm danger"
+                onClick={handleReject}
+                disabled={busy || !selectedVersion}
+              >
+                Reject
+              </button>
+            </>
+          }
+        />
+      );
     }
-    return (
-      <img
-        className="preview-image"
-        src={assetUrl(content.payload_path)}
-        alt="draft preview"
-        onError={(e) => {
-          e.currentTarget.style.display = "none";
-          return <span className="tag red">file missing</span>;
-        }}
-      />
-    );
+    if (previewError) {
+      return (
+        <div className="stack" style={{ gap: 8 }}>
+          <span className="tag amber">replica unavailable — showing raw asset</span>
+          <span className="small muted">{previewError}</span>
+          {content.payload_path ? (
+            <img
+              className="preview-image"
+              src={assetUrl(content.payload_path)}
+              alt="draft preview"
+              onError={(e) => { e.currentTarget.style.display = "none"; }}
+            />
+          ) : (
+            <span className="tag muted">no asset</span>
+          )}
+          <p className="caption-text">{content.caption || "(no caption)"}</p>
+        </div>
+      );
+    }
+    return <span className="tag muted">loading preview…</span>;
   };
 
   const renderLineage = () => {
@@ -205,16 +257,14 @@ export default function ReviewDrawer({ content, onClose, onDecide }) {
         </div>
 
         <div className="modal-body">
-          {/* Asset preview */}
+          {/* The post itself — this is the review */}
           <div className="preview-section">
-            <div className="sub">Asset Preview</div>
+            <div className="sub">How it will look on Instagram</div>
             {renderPreview()}
-          </div>
-
-          {/* Caption */}
-          <div className="caption-section">
-            <div className="sub">Caption</div>
-            <p className="caption-text">{content.caption || "(no caption)"}</p>
+            <p className="small muted" style={{ marginTop: 8 }}>
+              One post per cycle. Approving this does not publish it — you post it
+              yourself and record what it did, and the next draft learns from that.
+            </p>
           </div>
 
           {/* Scores */}

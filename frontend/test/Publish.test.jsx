@@ -13,6 +13,7 @@ vi.mock('../src/api.js', () => ({
     publishManual: vi.fn(),
     publishPairingPlan: vi.fn(),
     publishPairing: vi.fn(),
+    contentPreview: vi.fn(),
   },
 }));
 
@@ -101,6 +102,27 @@ describe('Publish workbench', () => {
       note: '',
     }));
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
+  });
+
+  it('shows the packet as the post it will become', async () => {
+    api.contentPreview.mockResolvedValue({
+      id: 'c-1', kind: 'image', status: 'approved',
+      created_at: '2026-11-30T10:00:00+00:00',
+      persona: { slug: 'aria', handle: '@aria', name: 'Aria', avatar: '' },
+      media: { url: '/assets/media/p.png', filename: 'p.png' },
+      caption: 'Delhi rooftop\n\nAI-generated character',
+      has_disclosure: true, permalink: '', published: false,
+      readings: [], reading: null, reading_count: 0, handoff_required: true,
+    });
+    render(<Publish />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Build packet' }));
+
+    const panel = await screen.findByTestId('publish-packet');
+    await waitFor(() => expect(panel.querySelector('.ig-card')).toBeTruthy());
+    expect(panel.textContent).toContain('How it will look on Instagram');
+    expect(panel.querySelector('.ig-handle').textContent).toBe('@aria');
+    // A not-yet-posted packet must not display engagement.
+    expect(panel.querySelector('.ig-likes').textContent).toMatch(/not posted yet/i);
   });
 
   it('keeps recording disabled when the packet is blocked', async () => {

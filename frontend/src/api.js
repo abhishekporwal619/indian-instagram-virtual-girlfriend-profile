@@ -49,6 +49,13 @@ export const api = {
   content: (params = {}) => http.get("/content", { params }).then((r) => r.data),
   contentEdit: (id, caption) => http.post(`/content/${id}/edit`, { caption }).then((r) => r.data),
   contentLineage: (id) => http.get(`/content/${id}/lineage`).then((r) => r.data),
+  // The same item drawn as an Instagram card — what review approves against.
+  contentPreview: (id) => http.get(`/content/${id}/preview`).then((r) => r.data),
+  // Live posts still waiting for a human-recorded reading (the feedback loop's inbox).
+  feedbackPosts: (persona, limit = 30) => http.get(`/feedback/${persona}/posts`, { params: { limit } }).then((r) => r.data),
+  feedback: (body) => http.post("/feedback", body).then((r) => r.data),
+  // What the studio has learned so far, plus the exact block injected into the next brief.
+  feedbackSummary: (persona) => http.get(`/feedback/${persona}`).then((r) => r.data),
   queue: (persona) => http.get("/approval-queue", { params: { persona_slug: persona } }).then((r) => r.data),
   decide: (payload) => http.post("/approve", payload).then((r) => r.data),
   batch: (payload) => http.post("/batch-approve", payload).then((r) => r.data),
