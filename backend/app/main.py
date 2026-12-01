@@ -20,6 +20,7 @@ from sqlmodel import Session, select
 from .api import (
     audit_router,
     blender_router,
+    browser_router,
     core_router,
     library_router,
     management_router,
@@ -98,6 +99,7 @@ app.include_router(management_router)
 app.include_router(library_router)
 app.include_router(audit_router)
 app.include_router(blender_router)
+app.include_router(browser_router)
 
 
 # ----------------------------------------------------------------------------- seed

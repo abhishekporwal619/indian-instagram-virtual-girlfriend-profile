@@ -107,6 +107,13 @@ export const api = {
   // Blender: local headless renders -> approval queue (drafts only)
   blenderStatus: () => http.get("/blender/status").then((r) => r.data),
   blenderRender: (payload) => http.post("/blender/render", payload).then((r) => r.data),
+  // Browser automation: drive a real browser window to post Reels
+  browserCalibration: () => http.get("/browser/calibration").then((r) => r.data),
+  browserUpdateCalibration: (points) => http.post("/browser/calibration", { points }).then((r) => r.data),
+  browserCalibrate: (windowTitle = "Instagram") => http.post("/browser/calibrate/interactive", { window_title: windowTitle }).then((r) => r.data),
+  browserFindWindow: (titleSubstring = "Instagram") => http.get("/browser/window/find", { params: { title_substring: titleSubstring } }).then((r) => r.data),
+  browserActivateWindow: (titleSubstring = "Instagram") => http.post("/browser/window/activate", { title_substring: titleSubstring }).then((r) => r.data),
+  browserPublish: (contentId, windowTitle = "Instagram", scheduleAt) => http.post("/browser/publish", { content_id: contentId, window_title: windowTitle, schedule_at: scheduleAt }).then((r) => r.data),
   // Phase 3: local Piper TTS. Renders a WAV on this machine only — nothing is
   // uploaded, nothing enters the approval queue, and no publish path exists.
   voiceStatus: () => http.get("/voice/status").then((r) => r.data),

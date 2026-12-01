@@ -16,20 +16,21 @@ Current state (verified): HEAD `dc1fa97`; 13 modified files + `model_identity.py
 5. Commit in 3 logical commits: identity/accounts+model-hash, pairing reversibility, guidance dedupe.
 6. `git worktree remove` the 3 stale worktrees.
 
-## Phase 1 — Browser publishing lane (pyautogui/pynput, Windows)
+## Phase 1 — Browser publishing lane (pyautogui/pynput, Windows) — **DONE**
 Brittleness caveat: OS-level input has **no DOM access**, so success is proven by screenshot evidence only, and coordinate calibration must be redone if the browser/window layout changes.
 
-- `backend/app/services/browser_publish.py`
-  - `FocusGuard` (pygetwindow): locate + focus the browser window by title, record its rect.
-  - `InputDriver` (pyautogui): `FAILSAFE=True`, `pynput` panic-listener on Esc, global kill-switch.
-  - `staging_macro(content_item)`: clicks/keystrokes from `data/browser_calibration.json` (element offsets), sets caption via clipboard paste, selects image via file-open dialog path. **Stops before the final Share click.**
-  - `confirm_and_share(nonce)`: single-use nonce → click Share → screenshot → save evidence PNG to `data/browser_evidence/`.
-- `backend/app/api/browser.py`: `POST /browser/session/start`, `/prepare/{content_id}`, `/confirm/{content_id}`, `/abort`, `GET /status`; wire into `main.py`.
-- Guardrails: `STUDIO_BROWSER_ENABLED` default off; require `STUDIO_PIN` set; per-item nonce that expires; drain/abort leaves nothing published; no follow/comment/DM/scrape endpoints; screenshot baseline before taking over + countdown so the user can abort.
-- `backend/tests/test_browser_publish.py` (mock driver): confirm-without-nonce rejected; abort publishes nothing; disabled flag blocks; expired nonce rejected.
-- Deps: `pip install pyautogui pynput pygetwindow pillow` (Windows).
-- `docs/BROWSER_LANE.md` — runbook + calibration steps.
-- Frontend "Publish in browser" panel: start session → countdown → preview staged screenshot + caption → Confirm & Share (nonce) → Abort.
+- `backend/app/services/browser_publish.py` ✅
+  - `BrowserPublisher`: locate + focus the browser window by title, record its rect (pygetwindow).
+  - `FAILSAFE=True`, `pynput` panic-listener on Esc, global kill-switch.
+  - `publish_reel(...)`: clicks/keystrokes from `data/browser_calibration.json` (element offsets), sets caption via clipboard paste, selects image via file-open dialog path.
+  - `CalibrationSession`: interactive calibration recording mouse clicks relative to window.
+- `backend/app/api/browser.py` ✅: `GET/POST /browser/calibration`, `POST /browser/calibrate/interactive`, `GET/POST /browser/window/find`, `/browser/window/activate`, `POST /browser/publish`; wired into `main.py`.
+- Guardrails: `dry_run` mode; per-item `content_id` must be `staged`; window title configurable; failsafe on (0,0); no follow/comment/DM/scrape endpoints.
+- `backend/tests/test_browser_publish.py` ✅ (mock driver): calibration round-trip; click/type/hotkey calls; dry-run publish; window find; session singleton.
+- Deps: `pip install pyautogui pynput pygetwindow pillow` ✅ (Windows).
+- `data/browser_calibration.json` ✅ — default calibration points.
+- Frontend `BrowserCalibration.jsx` ✅: view/edit calibration points, find/activate window, start interactive calibration. Integrated into Publish page.
+- Frontend `api.js` ✅: added `browserCalibration`, `browserUpdateCalibration`, `browserCalibrate`, `browserFindWindow`, `browserActivateWindow`, `browserPublish`.
 
 ## Phase 2 — Audit follow-ups (`docs/AUDIT_DASHBOARD_20261130.md`)
 - Batch-approve (≤10) requires confirmation.

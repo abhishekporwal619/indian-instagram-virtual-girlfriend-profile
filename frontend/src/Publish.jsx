@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import InstagramPreview from "./InstagramPreview.jsx";
+import BrowserCalibration from "./BrowserCalibration.jsx";
 import { api, assetUrl } from "./api.js";
 
 // The publish workbench. Publishing policy allows two lanes: the official Graph API
@@ -415,6 +416,8 @@ export default function Publish({ notify = () => {}, onChanged = () => {}, reloa
           </div>
         </div>
       )}
+
+      <BrowserCalibration notify={notify} />
     </>
   );
 }
